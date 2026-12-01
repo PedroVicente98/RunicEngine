@@ -65,7 +65,7 @@ using Runic::Simulation::ScheduleSlot;
 using Runic::Simulation::SimulationLayer;
 using Runic::Simulation::SimulationRuntime;
 using Runic::Simulation::TickContext;
-using Runic::Simulation::TickDomain;
+// using Runic::Simulation::TickDomain;
 
 constexpr const char *kProgramName = "RunicServer";
 // RunicServer's own flag: the layer demo of slice check 2.
