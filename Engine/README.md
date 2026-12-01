@@ -13,7 +13,7 @@ umbrella target); it has no code of its own.
 | Group | Modules |
 | --- | --- |
 | [Foundation](Foundation/README.md) | Core 1 · Application 1 · Events 4 · Content 9 · Assets 9 |
-| [SimulationCore](SimulationCore/README.md) | Simulation 3 · ECS 4 · World 4 · Physics 7 |
+| [SimulationCore](SimulationCore/README.md) | Simulation 3 · ECS 4 · World 4 · Physics 7 · Streaming 11c |
 | GameplayAPI | Gameplay 14 · Combat 16 · GameplayFlow 29 · Quest 30 |
 | Scripting | Scripting 37a |
 | WorldSystems | Environment 25 · Perception 25 · Navigation 31 · AI 32 · Water 40 |
