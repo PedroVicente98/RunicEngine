@@ -115,7 +115,7 @@ Release unless said, one thread, on the 2-core build machine.
 | D3 | A duplicate keeps the first definition; `Find` reports nothing and `Resolve` reports | A reference is where a typo is noticed | The last wins |
 | D4 | Loose files and a text catalog until ASSET-2's packages; one header with a version, a kind and a checksum | The proof needs no packages; a person can read the catalog and a diff shows a cook | Packages now |
 | D5 | Collision stored as shapes and triangles, not Jolt's binary shapes; Physics builds the mesh shape at load | Physics cannot read Jolt's binary state (an interface change); for these sizes the build is fast | Jolt's binary shapes, with a Physics package that reads them |
-| D6 | One collision per asset and scale (scales equal to a thousandth share), so a runtime never scales a shape; negative scales refused | Jolt's scaled shapes and mirrored triangles are not in Physics | Scaled shapes at runtime |
+| D6 | One collision per asset and scale (scales equal to a thousandth share), so a runtime never scales a shape; negative scales refused. **Owner, 2026-12-01: mirrored placements must cook correctly; fixed before this branch is merged** (see "Before the merge" below) | Jolt's scaled shapes and mirrored triangles are not in Physics | Scaled shapes at runtime |
 | D7 | One cell per scene, one file for client and server, until COOK-3's 64 m cells and client/server split | The first proof is one test cell | Cells now |
 | D8 | GodotTools hands the Cooker plain data; the Cooker links no Godot | No second importer, and the Cooker runs on build machines | The Cooker reads Godot resources |
 | D9 | Collision is the mesh itself or the convention's meshes; convex hulls and simplified meshes are reported as not cooked yet | Physics has no convex shape and meshoptimizer is not fetched yet | Fall back silently |
@@ -127,6 +127,62 @@ Release unless said, one thread, on the 2-core build machine.
 | D15 | The menu and the export cook the world scene (or the edited scene while there is none); `--runic-cook-scene=` names others; `--runic-cook` waits for the imports and a second more | Matches the plan's World.tscn; build machines name what they cook | Cook every scene in Content |
 | D16 | The editor loads each cook into its local world | The server view then shows the cooked collision, as RunicDocs' editor loop does | A separate "preview" world |
 | D17 | The RunicClient does not draw cooked meshes yet; the mesh renders through Godot in the editor | Drawing cooked meshes in the client is GDB-5's (slice 22) | A debug-mesh path in the client now |
+
+## Before the merge: mirrored placements (owner, 2026-12-01)
+
+The owner's decision, after a forced-error run on 2026-11-19: **a mirrored placement must cook and behave correctly,
+with no restriction**, and this is fixed on this branch before slices 3 to 11 are merged. It replaces the refusal in
+D6. Level artists mirror meshes routinely (one half of a gate, mirrored for the other half), and Godot already draws
+them correctly, so the cook must match what the editor shows.
+
+**What happens today.** A mesh placed with a negative scale is refused by the Cooker's input check
+(`Cooker/Source/Inputs/InputChecks.cpp`: "has the scale (x, y, z): each part must be positive (a mirrored placement
+is not cooked yet)"), the cook writes nothing and `--runic-cook` exits with code 1. The message quotes the scale
+Godot works out of the node's basis (`SceneReader.cpp`, `basis.get_scale()`): for any mirrored basis Godot reports
+all three parts negative and moves the rest into the rotation, so a mirror on X alone is reported as
+`(-1, -1, -1)`. A mirrored `RunicCollider3D` already cooks exactly (`RunicCollider3D::ToCookedShape` takes the
+scale's absolute value; box, sphere and capsule are symmetric through their centre), and stays as it is.
+
+**Why a mesh needs work.** A triangle's corners are stored counter-clockwise seen from outside; that order is how
+Physics tells outside from inside. A mirror reverses the order of every triangle, so mirrored triangles used as they
+are would make inside-out collision.
+
+**What to build** (a COOK-1 follow-up, with the GDT-4 reader where it must change; its own commits, named after the
+packages):
+
+1. **Accept mirrored scales.** The input check refuses only a zero or non-finite scale part. A mirrored placement is
+   one whose scale has an odd number of negative parts (its basis has a negative determinant). Two negative parts
+   are a rotation and must cook as one.
+2. **Mirror the collision when it is cooked.** For a mirrored placement, the collision's vertices are scaled with
+   their signs and the corner order of every triangle is reversed, so every triangle faces outward again. Welding and
+   the sliver filter (D10) run after the mirror. The `-rcol` meshes of a mirrored owner are mirrored with it.
+3. **One collision per asset and signed scale.** D6's sharing rule keys on the scale with its signs, so a mirrored
+   and an unmirrored placement of the same asset get two collisions, and two placements mirrored the same way share
+   one. Collision IDs stay stable and stay derived from the content ID and the scale (D2).
+4. **One way to read a mirror.** The reader and the Cooker agree on one decomposition of a mirrored basis into a
+   rotation and a signed scale (Godot's: all three parts negative, the rest in the rotation, or a normalized one such
+   as "only X negative"), documented in `EditorCook.hpp` and `CookInput.hpp`, so the cooked pose equals the node's
+   transform exactly, whichever of the equivalent forms the artist typed.
+5. **Runtimes need nothing new.** The cooked collision already carries the mirror in its triangles, and the cell's
+   pose carries only a rotation, so the editor's local world, RunicServer's cooked walk and the Cooker's tests load it
+   as they load any collision. A message that still mentions a mirror is wrong and is removed.
+6. **Note for GDB-5 (slice 22).** When the client draws cooked meshes, a mirrored instance must render with its
+   culling flipped (Godot's RenderingServer does this for a transform with a negative determinant); its test should
+   include a mirrored placement.
+
+**Done when** (acceptance tests, in `RunicCookerTests` and the Godot-side `EditorCook` tests):
+
+- The test region cooks with its geometry mirrored on X alone, on X and Z (a rotation), and on all three axes; each
+  cook succeeds and writes the collision the node's transform describes, to the millimetre.
+- A character walks the mirrored ramp onto the mirrored platform and stops at the wall, as the mirror image of the
+  unmirrored walk (the same distance walked, the end point mirrored), 8,600 km from the origin.
+- Every cooked triangle of a mirrored placement faces outward (its normal points away from the mesh's inside), and a
+  ray from outside hits it from the front.
+- A mirrored and an unmirrored placement of one asset make two collisions; two placements mirrored alike share one.
+  Two cooks of the same scene give the same bytes.
+- A `-rcol` child of a mirrored mesh is mirrored with its owner.
+- A mirrored `RunicCollider3D` still cooks unchanged.
+- A zero scale part is still refused, and its message names the node and the axis.
 
 ## Notes for other packages and for the plan
 

@@ -63,6 +63,13 @@ At the same time, RunicGame's `preview/slices-3-11` moved its RunicEngine submod
 RunicPlatform pin stays at b077b5f, the Platform's `slice/1` head: these slices did not change the Platform, and in a
 RunicGame build the Engine comes from RunicGame's own pin, not the Platform's.
 
+## Before the merge
+
+Work the owner asked for, to be done on this branch before slices 3 to 11 are merged:
+
+- **Mirrored placements cook correctly** (owner, 2026-12-01): slice 9's D6 refused them. Scope and acceptance tests:
+  [slice-09-first-cooker-proof.md › Before the merge](slice-09-first-cooker-proof.md#before-the-merge-mirrored-placements-owner-2026-12-01).
+
 ## How this differs from the normal pipeline
 
 - **No owner review between steps.** The pipeline has the owner approve each contract before code and each slice's
