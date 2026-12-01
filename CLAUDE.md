@@ -2,8 +2,8 @@
 
 RunicEngine is the public (MIT) C++20 engine of a three-repository MMORPG project:
 
-- **RunicEngine** (this repo) — generic real-time and game mechanisms: 26 modules in seven groups
-  (Foundation, Simulation core, GameplayAPI, World systems, Networking, Presentation, Tools), the
+- **RunicEngine** (this repo) — generic real-time and game mechanisms: 28 modules in eight groups
+  (Foundation, Simulation core, GameplayAPI, Scripting, World systems, Networking, Presentation, Tools), the
   entry point and layers, the RunicEditor (the Godot editor through LibGodot) and the Cooker. It pins
   Godot and godot-cpp and builds libgodot from source.
 - **RunicPlatform** (`../RunicPlatform`, MIT) — realtime transport, Protobuf contracts, server
