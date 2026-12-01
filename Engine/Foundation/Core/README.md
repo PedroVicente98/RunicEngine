@@ -1,6 +1,6 @@
 # Runic::Core
 
-Foundation · Headless: yes · Packages: CORE-1, CORE-2, CORE-3, CORE-4, CORE-5, CORE-6, CORE-7, CORE-8 · Status:
+Foundation · Headless: yes · Packages: CORE-1, CORE-2, CORE-3, CORE-4, CORE-5, CORE-6, CORE-7, CORE-8, CORE-9 · Status:
 CORE-1 implemented (slice 1); contract in [ARCHITECTURE.md](ARCHITECTURE.md)
 
 **Holds** (RunicDocs › Repositories, build targets and processes › Engine modules): Plain ID types, time types, math (GLM), world-space types (WorldPosition, WorldDelta), memory, logging, config, worker pool, metrics registry, debug-stream registry; RenderData (plain render structs shared by the Client, GodotBridge and debug tools, including DebugGeometry and the debug-draw API)
@@ -23,6 +23,7 @@ CORE-1 implemented (slice 1); contract in [ARCHITECTURE.md](ARCHITECTURE.md)
 | [`Source/WorkerPool/`](Source/WorkerPool/README.md) | The worker pool every simulation runs its phases on; Jolt's job system is adapted onto it inside Physics (PHYS-4), so no library owns threads. | CORE-2 (slice 3) |
 | [`Source/Metrics/`](Source/Metrics/README.md) | The metrics registry: per-tick timings and counters per clock domain. | CORE-2 (slice 3) |
 | [`Source/DebugStreams/`](Source/DebugStreams/README.md) | The debug-stream registry where modules publish traces; the Diagnostics layer streams them to the RunicEditor's live attach. | CORE-2 (slice 3) |
+| [`Source/Inspection/`](Source/Inspection/README.md) | The field vocabulary (plain field descriptions that component descriptions, data schemas and inspection records share) and the inspection-provider registry the docks read, locally or through the attach. | CORE-9 (slice 11b) |
 | [`Source/RenderData/`](Source/RenderData/README.md) | The code behind `Public/RenderData/` (namespace `Runic::RenderData`): the double-buffered RenderFrame, DebugGeometry and the debug-draw API that turns shapes into lines and triangles, then each render-data kind as the package that first needs it adds it (mesh, skinned, anchors; lights, environment, volumes; water and field grids; effects). | CORE-3 (slice 2), CORE-4 (slice 22), CORE-5 (slice 25a), CORE-6 (slice 42a), CORE-7 (slice 44+) |
 | `Tests/` | GoogleTest tests, registered with CTest; one test executable per module. | every package |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The module contract: purpose, public API, ownership, allowed and forbidden dependencies, threading, work packages and their status. | exists (CORE-1 contract) |

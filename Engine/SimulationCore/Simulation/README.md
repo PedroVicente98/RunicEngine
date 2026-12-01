@@ -1,6 +1,6 @@
 # Runic::Simulation
 
-Simulation core · Headless: yes · Packages: SIM-1, SIM-2, SIM-3, SIM-4, SIM-5, SIM-6, SIM-7, SIM-8 · Status:
+Simulation core · Headless: yes · Packages: SIM-1, SIM-2, SIM-3, SIM-4, SIM-5, SIM-6, SIM-7, SIM-8, SIM-9, SIM-10, SIM-11, SIM-12, SIM-13, SIM-14 · Status:
 empty until SIM-1 (slice 3) starts the module
 
 **Holds** (RunicDocs › Repositories, build targets and processes › Engine modules): SimulationRuntime: multi-rate scheduler, phases, barriers, commands, event flush, worker integration, client prediction subset, the replication registry, the service port (outgoing durable operations, accepted results applied at safe ticks; header-only Runic::SimulationPort target); the physics bridge (transforms and Physics handles in Flecs, sync around the step); the Simulation layer
@@ -13,12 +13,15 @@ empty until SIM-1 (slice 3) starts the module
 | --- | --- | --- |
 | `Public/` | The module's API: the only headers other modules may include, by their path under `Public/` (flat unless noted below). No library types, except an approved exception recorded in `ARCHITECTURE.md`. | every package that adds API |
 | [`SimulationPort/`](SimulationPort/README.md) | Headers of the header-only `Runic::SimulationPort` interface target: the service port the Platform's services-bridge layer implements. | SIM-5 (slice 27) |
-| [`Source/Scheduler/`](Source/Scheduler/README.md) | The SimulationRuntime's multi-rate scheduler: the 60 Hz master clock, the 30, 20 and 10 Hz domains, TickContext, DomainTickCount and domain metrics. | SIM-1 (slice 3) |
+| [`Source/Scheduler/`](Source/Scheduler/README.md) | The SimulationRuntime's multi-rate scheduler: the 60 Hz master clock, the 30, 20 and 10 Hz domains, TickContext, DomainTickCount and domain metrics. | SIM-1 (slice 3), SIM-13 (slice 11b) |
 | [`Source/SimulationLayer/`](Source/SimulationLayer/README.md) | The Simulation layer: the Application layer that drives the SimulationRuntime inside a process's LayerStack (GameServer, the RunicEditor's local world). | SIM-1 (slice 3) |
 | [`Source/Phases/`](Source/Phases/README.md) | Phases in a fixed order, barriers, and the event flush at each barrier. | SIM-2 (slice 5) |
 | [`Source/Commands/`](Source/Commands/README.md) | Commands and the command queue, deferred mutation: the only door player and AI input has into the world. | SIM-2 (slice 5) |
-| [`Source/Workers/`](Source/Workers/README.md) | Phases on the worker pool, per-worker buffers and the deterministic merge; the physics step runs through PHYS-4. | SIM-3 (slice 10) |
-| [`Source/PhysicsBridge/`](Source/PhysicsBridge/README.md) | The physics bridge: Flecs holds transforms and opaque Physics handles; a sync phase writes kinematic targets before the step and transforms back after it; contacts become facts for the next phase. | SIM-8 (slice 7) |
+| [`Source/DevelopmentCommands/`](Source/DevelopmentCommands/README.md) | The development command queue: set a component field by name; set, toggle, clear, give a value to or retarget a state; applied in the Commands phase, development builds only, each write logged. | SIM-9 (slice 11b) |
+| [`Source/Inspection/`](Source/Inspection/README.md) | The simulation's inspection providers: the world summary, entities with their components and states, queries, command queues, physics bodies and the server-view geometry. | SIM-10 (slice 11b) |
+| [`Source/SpatialIndex/`](Source/SpatialIndex/README.md) | The runtime spatial index of entities: World's index kept from their WorldTransform after movement, on the worker pool, with the entities that moved this tick. | SIM-12 (slice 11d) |
+| [`Source/Workers/`](Source/Workers/README.md) | Phases on the worker pool, per-worker buffers and the deterministic merge; the physics step runs through PHYS-4. | SIM-3 (slice 10), SIM-14 (slice 38) |
+| [`Source/PhysicsBridge/`](Source/PhysicsBridge/README.md) | The physics bridge: Flecs holds transforms and opaque Physics handles; a sync phase writes kinematic targets before the step and transforms back after it; contacts become facts for the next phase. | SIM-8 (slice 7), SIM-11 (slice 11d), SIM-14 (slice 38) |
 | [`Source/Prediction/`](Source/Prediction/README.md) | The client prediction subset: selected systems run on the client with RunicGame::Shared. | SIM-4 (slice 14) |
 | [`Source/Replication/`](Source/Replication/README.md) | The replication registry: modules register replicated components and world-state values; Network encodes only what is registered. | SIM-6 (slice 13) |
 | [`Source/ServicePort/`](Source/ServicePort/README.md) | The service port's implementation: an outbox of durable operations with stable IDs and an inbox of accepted results drained at safe ticks. | SIM-5 (slice 27) |

@@ -16,7 +16,7 @@ empty until ASSET-1 (slice 9) starts the module
 | [`Source/Cache/`](Source/Cache/README.md) | The asset cache shared by client and server. | ASSET-1 (slice 9) |
 | [`Source/CookedFormats/`](Source/CookedFormats/README.md) | Loading the native cooked formats (meshes, collision); the Cooker links each runtime module's writer. | ASSET-1 (slice 9) |
 | [`Source/Packages/`](Source/Packages/README.md) | Random-access packages and manifests with Zstandard decompression; client and server package selection. | ASSET-2 (slice 21) |
-| [`Source/Streaming/`](Source/Streaming/README.md) | Asynchronous streaming: cells load from a package without stalling a tick or a frame. | ASSET-2 (slice 21) |
+| [`Source/Streaming/`](Source/Streaming/README.md) | Asynchronous reads on I/O threads for Runic::Streaming: cells load from a package without stalling a tick or a frame. | ASSET-2 (slice 21) |
 | `Tests/` | GoogleTest tests, registered with CTest; one test executable per module. | every package |
 | `ARCHITECTURE.md` | The module contract: purpose, public API, ownership, allowed and forbidden dependencies, threading, work packages and their status. | the first package's contract session |
 | `CMakeLists.txt` | One `runic_add_module(...)` call. | the first package |

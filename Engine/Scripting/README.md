@@ -6,7 +6,7 @@ C++ systems configured by data. Headless.
 
 | Module | Target | First package | Headless |
 | --- | --- | --- | --- |
-| [Scripting](Scripting/README.md) | `Runic::Scripting` | SCR-1 (slice 37a) | yes |
+| [Scripting](Scripting/README.md) | `Runic::Scripting` | SCR-1 (slice 11e) | yes |
 
 A group is a folder (and at most an umbrella target): it has no code of its own. Every module lives at
 `Engine/Scripting/<Module>/` with the same shape; see [the Engine README](../README.md).

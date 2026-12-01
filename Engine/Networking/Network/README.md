@@ -1,6 +1,6 @@
 # Runic::Network
 
-Networking · Headless: yes · Packages: NET-1, NET-2, NET-3, NET-4, NET-5, NET-6, NET-7, NET-8, NET-9, NET-10 · Status:
+Networking · Headless: yes · Packages: NET-1, NET-2, NET-3, NET-4, NET-5, NET-6, NET-7, NET-8, NET-9, NET-10, NET-11 · Status:
 empty until NET-1 (slice 12) starts the module
 
 **Holds** (RunicDocs › Repositories, build targets and processes › Engine modules): Transport interface (header-only Runic::NetworkTransport target), ingress and egress queues, all wire encoding (snapshots, quantization, deltas, simulation-link messages such as ghost deltas and transfers), interest and priority budgets, prediction and reconciliation, parallel replication, world transitions; the Network and Diagnostics layers
@@ -20,7 +20,7 @@ empty until NET-1 (slice 12) starts the module
 | [`Source/Interest/`](Source/Interest/README.md) | Interest: candidates by cell, priority and budgets, visibility tiers applied, detail levels and the client's focus hint; later occlusion-aware interest. | NET-4 (slice 25), NET-10 (slice 44+) |
 | [`Source/SimulationLinks/`](Source/SimulationLinks/README.md) | Ghost deltas and transfer messages over simulation-to-simulation links. | NET-5 (slice 36) |
 | [`Source/ParallelReplication/`](Source/ParallelReplication/README.md) | Parallel replication and the degradation order. | NET-6 (slice 38) |
-| [`Source/DiagnosticsLayer/`](Source/DiagnosticsLayer/README.md) | The Diagnostics layer: network and replication metrics into the Core registry, and the RunicEditor attach channel (development and staging builds only). | NET-7 (slice 39) |
+| [`Source/DiagnosticsLayer/`](Source/DiagnosticsLayer/README.md) | The Diagnostics layer: network and replication metrics into the Core registry, and the RunicEditor attach channel (development and staging builds only). | NET-7 (slice 13), NET-11 (slice 39) |
 | [`Source/WorldTransitions/`](Source/WorldTransitions/README.md) | World transitions: leaving one world's simulation after a checkpoint and joining another with a new connect ticket. | NET-8 (slice 44+) |
 | [`Source/Integrity/`](Source/Integrity/README.md) | The client-integrity channel for a commercial anti-cheat provider, on its own lane. | NET-9 (slice 44+) |
 | `Tests/` | GoogleTest tests, registered with CTest; one test executable per module. | every package |

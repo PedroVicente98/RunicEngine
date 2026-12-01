@@ -1,6 +1,6 @@
 # Runic::Application
 
-Foundation · Headless: yes · Packages: APP-1 · Status:
+Foundation · Headless: yes · Packages: APP-1, APP-2 · Status:
 APP-1 implemented (slice 1); contract in [ARCHITECTURE.md](ARCHITECTURE.md)
 
 **Holds** (RunicDocs › Repositories, build targets and processes › Engine modules): Entry point, Application, ApplicationHost (Run and RunFrame), LayerStack, loop policies, application events; no window class (the window comes from Godot)
@@ -12,7 +12,7 @@ APP-1 implemented (slice 1); contract in [ARCHITECTURE.md](ARCHITECTURE.md)
 | Folder | Holds | Packages |
 | --- | --- | --- |
 | `Public/` | The module's API: the only headers other modules may include, by their path under `Public/` (flat unless noted below). No library types, except an approved exception recorded in `ARCHITECTURE.md`. | every package that adds API |
-| [`Source/EntryPoint/`](Source/EntryPoint/README.md) | The Engine-owned `main()`: it reads the command line (UTF-8 on every platform), calls the `CreateApplication` each program defines, and hands the result to the ApplicationHost. | APP-1 (slice 1) |
+| [`Source/EntryPoint/`](Source/EntryPoint/README.md) | The Engine-owned `main()`: it reads the command line (UTF-8 on every platform), calls the `CreateApplication` each program defines, and hands the result to the ApplicationHost. | APP-1 (slice 1), APP-2 (slice 11a) |
 | [`Source/Host/`](Source/Host/README.md) | ApplicationHost: `Run()` repeats `RunFrame()` under the loop policy, and `RunFrame()` is one complete frame (drain queued events, update bottom-up, render bottom-up, apply layer changes), so a host that does not own the loop can still drive one frame at a time. | APP-1 (slice 1) |
 | [`Source/Layers/`](Source/Layers/README.md) | Layer and LayerStack: layers and overlays as separate ranges owned through `unique_ptr`; push, pop and replace queued and applied at the frame's one safe point; each layer's time measured. | APP-1 (slice 1) |
 | [`Source/AppEvents/`](Source/AppEvents/README.md) | Application events (key, mouse, resize, focus, quit, connection state): dispatched top-down until handled, with no heap allocation per event; queued events drained once per frame. | APP-1 (slice 1) |

@@ -1,6 +1,6 @@
 # Runic::World
 
-Simulation core · Headless: yes · Packages: WORLD-1, WORLD-2, WORLD-3 · Status:
+Simulation core · Headless: yes · Packages: WORLD-1, WORLD-2, WORLD-3, WORLD-4 · Status:
 empty until WORLD-1 (slice 4) starts the module
 
 **Holds** (RunicDocs › Repositories, build targets and processes › Engine modules): Region-local origins and conversions over Core’s 64-bit world-space types (real Y, 1 cm minimum unit), the world registry (what each WorldId is), Regions, Sectors, sparse 3D Cells, authored volumes (including indivisible ones), spatial index and exact XYZ queries, activation volumes and streaming state
@@ -15,7 +15,7 @@ empty until WORLD-1 (slice 4) starts the module
 | [`Source/Coordinates/`](Source/Coordinates/README.md) | Region-local origins and conversions on top of Core's WorldPosition (64-bit, real Y, 1 cm minimum unit). | WORLD-1 (slice 4) |
 | [`Source/Partition/`](Source/Partition/README.md) | The world registry (what each WorldId is: one seamless world with its coordinate space, origin and partition; instances are InstanceIds of a world), Regions, Sectors and sparse 3D Cell keys. | WORLD-1 (slice 4) |
 | [`Source/SpatialIndex/`](Source/SpatialIndex/README.md) | The sparse 3D index (XZ columns holding only occupied Y cells), exact XYZ candidate queries (radius, box, ellipsoid) and membership updates. | WORLD-2 (slice 11) |
-| [`Source/Volumes/`](Source/Volumes/README.md) | Authored volumes (caves, rule areas, indivisible volumes) with point-in-volume queries; the volume kind picks the backend. | WORLD-2 (slice 11) |
+| [`Source/Volumes/`](Source/Volumes/README.md) | Authored volumes (caves, rule areas, indivisible volumes) with point-in-volume queries; the volume kind picks the backend. | WORLD-2 (slice 11), WORLD-4 (slice 11d) |
 | [`Source/Activation/`](Source/Activation/README.md) | Activation volumes (asymmetric ellipsoids per player), their union, prepare, commit and release hysteresis, and load and unload requests per cell. | WORLD-3 (slice 21) |
 | `Tests/` | GoogleTest tests, registered with CTest; one test executable per module. | every package |
 | `ARCHITECTURE.md` | The module contract: purpose, public API, ownership, allowed and forbidden dependencies, threading, work packages and their status. | the first package's contract session |
