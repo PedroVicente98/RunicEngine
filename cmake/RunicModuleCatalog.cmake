@@ -50,11 +50,17 @@ runic_catalog_module(Simulation
     GROUP SimulationCore
     ALLOWS Runic::Core Runic::Application Runic::ECS Runic::Events Runic::World Runic::Physics Runic::Content
     HEADLESS yes)
+# Cell streaming (decided 2026-12-01): puts cooked cells into a simulation through content handlers that modules
+# register; World decides which cells, Assets reads them, the Cooker only writes them.
+runic_catalog_module(Streaming
+    GROUP SimulationCore
+    ALLOWS Runic::Core Runic::Assets Runic::World Runic::Physics Runic::Simulation
+    HEADLESS yes)
 
 # ---- GameplayAPI ----
 runic_catalog_module(Gameplay
     GROUP GameplayAPI
-    ALLOWS Runic::Simulation Runic::Environment
+    ALLOWS Runic::Simulation Runic::Environment Runic::Streaming
     HEADLESS yes)
 runic_catalog_module(Combat
     GROUP GameplayAPI
@@ -69,6 +75,13 @@ runic_catalog_module(Quest
     ALLOWS Runic::GameplayFlow Runic::DistributedSimulation
     HEADLESS yes)
 
+# ---- Scripting ----
+runic_catalog_module(Scripting
+    GROUP Scripting
+    ALLOWS Runic::Gameplay Runic::GameplayFlow Runic::Quest Runic::Simulation Runic::Content
+    THIRD_PARTY lua
+    HEADLESS yes)
+
 # ---- World systems ----
 runic_catalog_module(Perception
     GROUP WorldSystems
@@ -76,7 +89,7 @@ runic_catalog_module(Perception
     HEADLESS yes)
 runic_catalog_module(Navigation
     GROUP WorldSystems
-    ALLOWS Runic::World Runic::Simulation Runic::Assets
+    ALLOWS Runic::World Runic::Simulation Runic::Assets Runic::Streaming
     THIRD_PARTY detour
     HEADLESS yes)
 runic_catalog_module(AI
@@ -91,7 +104,7 @@ runic_catalog_module(Environment
     HEADLESS yes)
 runic_catalog_module(Water
     GROUP WorldSystems
-    ALLOWS Runic::World Runic::Physics Runic::Simulation Runic::Gameplay Runic::Environment Runic::DistributedSimulation
+    ALLOWS Runic::World Runic::Physics Runic::Simulation Runic::Gameplay Runic::Environment Runic::DistributedSimulation Runic::Streaming
     HEADLESS yes)
 
 # ---- Networking ----
@@ -107,7 +120,7 @@ runic_catalog_module(DistributedSimulation
 # ---- Presentation (never reached by a headless target) ----
 runic_catalog_module(Client
     GROUP Presentation
-    ALLOWS Runic::Application Runic::Simulation Runic::Network Runic::Perception Runic::Environment Runic::Water Runic::Animation Runic::Audio Runic::Assets
+    ALLOWS Runic::Application Runic::Simulation Runic::Network Runic::Perception Runic::Environment Runic::Water Runic::Animation Runic::Audio Runic::Assets Runic::Streaming
     HEADLESS no)
 runic_catalog_module(GodotBridge
     GROUP Presentation
@@ -133,7 +146,7 @@ runic_catalog_module(GodotTools
     HEADLESS never-shipped)
 runic_catalog_module(Cooker
     GROUP Tools
-    ALLOWS Runic::Core Runic::Content Runic::Assets Runic::World Runic::Physics Runic::Navigation Runic::Water
+    ALLOWS Runic::Core Runic::Content Runic::Assets Runic::World Runic::Physics Runic::Navigation Runic::Water Runic::Scripting
     THIRD_PARTY jolt recast meshoptimizer zstd
     HEADLESS tool)
 
