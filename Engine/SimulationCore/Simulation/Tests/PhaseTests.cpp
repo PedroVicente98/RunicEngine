@@ -157,7 +157,7 @@ TEST(Barriers, AFactEmittedBetweenStepsIsReadableInTheNextStepsFirstPhase) {
     std::size_t read = 0;
     AddRealtime(runtime, RealtimePhase::Commands,
                 [&](const TickContext &) { read += reader.Take().size(); });
-    hits.Emit({3}); // a safe point between steps, such as the application of a service result
+    hits.Emit({3}); // the TickBoundary between steps, such as the application of a service result
     runtime.RunMasterTick();
     EXPECT_EQ(read, 1u);
 }

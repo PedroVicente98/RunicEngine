@@ -14,7 +14,7 @@
 // to visualize: "Cells and interest: AABBs, grid cells, colored boundaries"). Everything near an
 // origin comes out as plain camera-relative lines in a Core DebugGeometry, each 64-bit position
 // brought down relative to the origin one at a time, so a cell 6,000 km out is drawn to the
-// millimetre. GodotBridge draws the geometry; World never sees Godot.
+// millimetre. The Renderer draws the geometry; Spatial never sees it.
 
 namespace Runic::Spatial {
 

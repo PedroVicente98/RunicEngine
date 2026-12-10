@@ -24,7 +24,7 @@ AppEvent Click() { return AppEvent{MouseButtonEvent{MouseButton::Left, true, 10.
 
 } // namespace
 
-TEST(LayerStack, NothingChangesBeforeTheSafePoint) {
+TEST(LayerStack, NothingChangesBeforeTheEndOfFrame) {
     Journal journal;
     NullContext context;
     LayerStack stack;
@@ -87,7 +87,7 @@ TEST(LayerStack, EventsGoTopDownUntilHandled) {
     stack.DetachAll();
 }
 
-TEST(LayerStack, PopAndReplaceWaitForTheSafePoint) {
+TEST(LayerStack, PopAndReplaceWaitForTheEndOfFrame) {
     Journal journal;
     NullContext context;
     LayerStack stack;
@@ -115,7 +115,7 @@ TEST(LayerStack, PopAndReplaceWaitForTheSafePoint) {
     stack.DetachAll();
 }
 
-TEST(LayerStack, ChangesAskedWhileApplyingWaitForTheNextSafePoint) {
+TEST(LayerStack, ChangesAskedWhileApplyingWaitForTheNextEndOfFrame) {
     Journal journal;
     NullContext context;
     LayerStack stack;

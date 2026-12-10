@@ -152,7 +152,7 @@ TEST(ApplicationHost, TheTopLayerPacesTheOtherLoop) {
               Duration(10'000'000)); // Now() advanced 2 ms per frame after the start
 }
 
-TEST(ApplicationHost, AStopTakesEffectAfterTheFramesSafePoint) {
+TEST(ApplicationHost, AStopTakesEffectAfterTheEndOfFrame) {
     Rig rig(Spec(LoopPolicy::Fixed(60)));
     RecordingLayer &a = rig.Push("A");
     a.onUpdate = [&rig](LayerContext &context, const FrameTime &time) {

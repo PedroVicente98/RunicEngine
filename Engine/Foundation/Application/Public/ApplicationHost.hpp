@@ -29,12 +29,12 @@ class ApplicationHost {
     // Returns the exit code: kCleanExit for a clean stop, kLayerFailedExit when a layer failed to
     // attach.
     int Run();
-    // Attaches the layers pushed before Run: the first safe point. On failure the layers that
+    // Attaches the layers pushed before Run: the first EndOfFrame. On failure the layers that
     // attached are kept for Shutdown, which detaches them, and the exit code becomes
     // kLayerFailedExit.
     Core::Result<void> Start();
     // One complete frame: the queued events top-down, updates bottom-up, renders bottom-up, then
-    // the safe point.
+    // the EndOfFrame.
     void RunFrame(const FrameTime &time);
     // Detaches every layer, top-down, then calls Application::OnStopped. Safe to call twice.
     void Shutdown();

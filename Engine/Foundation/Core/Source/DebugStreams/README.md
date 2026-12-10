@@ -1,6 +1,6 @@
 # Runic::Core › Source/DebugStreams
 
-The debug-stream registry where modules publish traces; the Diagnostics layer streams them to the RunicEditor's live attach.
+The debug-stream registry where modules publish traces; the AttachChannel streams them to the RunicEditor's live attach.
 
 - **Filled by:** CORE-2 (slice 3)
 - **Status:** CORE-2 (slice 3) wrote `DebugStreamRegistry.cpp`: the streams and their record rings behind `Public/DebugStreamRegistry.hpp`

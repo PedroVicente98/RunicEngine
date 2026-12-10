@@ -9,7 +9,7 @@
 //       domain
 //   RunicServer --quit-after 120 --layer-demo
 //       slice 1: neutral probe layers show a push, a replacement and a pop, each applied at a
-//       frame's safe point (the CTest programs.runic_server)
+//       frame's EndOfFrame (the CTest programs.runic_server)
 //   RunicServer --quit-after 120 --clock-demo --set simulation.workers=2
 //       slice 3: a neutral probe system in every slot of the scheduler says when it first runs,
 //       which shows the order of a master step (the CTest programs.runic_server_clock)

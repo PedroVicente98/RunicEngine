@@ -192,7 +192,7 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
 - A simulation builds one `WorkerPool` (SIM-1) and runs its phases on it; Physics adapts Jolt's job system onto the
   same pool (PHYS-4), so no library owns threads.
 - Modules register their metrics and debug streams in the registries the program gives them. The Platform's exporter
-  walks `MetricsRegistry::Count` and `Read` (PBND-3); the Diagnostics layer enables streams and reads them with a
+  walks `MetricsRegistry::Count` and `Read` (PBND-3); the AttachChannel enables streams and reads them with a
   cursor per reader (NET-7).
 - A program builds one `ProcessConfig`, lets each module it composes declare its settings, calls `LoadForProcess`
   with its command line and stops with the error if it fails (RunicServer, SIM-1). The Platform's server bindings and
@@ -287,7 +287,7 @@ range).
 - More setting kinds (a decimal number, a duration, a list), each with the package that first needs it.
 - Reloading a development flag while the process runs, if a tool needs it; today the configuration is read once.
 - A listing of every setting with its help (`--help`), built on `Count` and `Describe`.
-- Changing a pool's worker count at a safe point between ticks (RunicDocs › Threading model), when a process resizes
+- Changing a pool's worker count at a TickBoundary (RunicDocs › Threading model), when a process resizes
   its CPU allotment; today the count is fixed when the pool is built.
 - A lock-free or work-stealing queue, if the queue's mutex shows in a profile (slice 38, battle scale).
 - Worker-busy time per slot, for the worker-utilization metric, next to the job counts the pool keeps today.

@@ -1,6 +1,6 @@
 # Runic::Application › Source/Layers
 
-Layer and LayerStack: layers and overlays as separate ranges owned through `unique_ptr`; push, pop and replace queued and applied at the frame's one safe point; each layer's time measured.
+Layer and LayerStack: layers and overlays as separate ranges owned through `unique_ptr`; push, pop and replace queued and applied at the frame's EndOfFrame; each layer's time measured.
 
 - **Filled by:** APP-1 (slice 1)
 - **Status:** has code since APP-1 (`Layer.cpp`, `LayerStack.cpp`)

@@ -1,4 +1,4 @@
-// ApplicationHost (ApplicationHost.hpp): the loop, the frame and the one safe point per frame.
+// ApplicationHost (ApplicationHost.hpp): the loop, the frame and the EndOfFrame of each frame.
 
 #include "ApplicationHost.hpp"
 
@@ -121,7 +121,7 @@ void ApplicationHost::RunFrame(const FrameTime &time) {
     layers.UpdateBottomUp(time);
     layers.RenderBottomUp();
     ++m_Frames;
-    // The frame's one safe point.
+    // The frame's EndOfFrame.
     if (layers.HasPendingChanges()) {
         if (Core::Result<void> applied = layers.ApplyPendingChanges(*m_Context); !applied) {
             RUNIC_LOG_ERROR("{}: {}", m_Application->Spec().name, applied.GetError().message);

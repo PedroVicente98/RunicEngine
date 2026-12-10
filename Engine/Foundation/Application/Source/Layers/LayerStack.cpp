@@ -1,4 +1,4 @@
-// LayerStack (LayerStack.hpp): two ranges and a queue of changes applied only at the safe point.
+// LayerStack (LayerStack.hpp): two ranges and a queue of changes applied only at the EndOfFrame.
 
 #include "LayerStack.hpp"
 

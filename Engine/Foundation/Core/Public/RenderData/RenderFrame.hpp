@@ -7,7 +7,7 @@
 #include "RenderData/ShapeInstances.hpp"
 #include "WorldSpace.hpp"
 
-// One frame of render data: what the client extracts and only GodotBridge reads (RunicDocs › Render
+// One frame of render data: what the client extracts and only the Renderer reads (RunicDocs › Render
 // data, extraction and world UI › RenderData in Core). Camera-relative: the frame carries one
 // 64-bit origin and every position inside it is a 32-bit float relative to that origin. Later
 // packages add their kinds next to debug, physics and shapes (CORE-4 to CORE-7).

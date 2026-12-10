@@ -9,7 +9,7 @@
 #include "RenderData/RenderFrame.hpp"
 
 // How frames move from the thread that writes them (extraction) to the thread that draws them
-// (GodotBridge) without either ever waiting (RunicDocs › RenderData in Core › Double-buffered;
+// (the Renderer) without either ever waiting (RunicDocs › RenderData in Core › Double-buffered;
 // slice 2 decision D1). The writer fills one frame while the reader holds another, and a third slot
 // carries the newest published frame between them: publishing and reading are one atomic exchange
 // each, never a lock. A reader that falls behind skips to the newest frame; a reader that is ahead

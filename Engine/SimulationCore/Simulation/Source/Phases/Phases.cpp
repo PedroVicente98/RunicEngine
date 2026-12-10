@@ -35,7 +35,7 @@ Core::Duration SimulationRuntime::State::RunPhase(const std::vector<Detail::Syst
 
 void SimulationRuntime::State::Barrier() {
     // Nothing is held back between phases; what remains is to follow entities destroyed between
-    // steps and to flush what was emitted outside a phase (by code that runs at a safe point).
+    // steps and to flush what was emitted outside a phase (by code that runs at the TickBoundary).
     FollowEntities();
     hub.Flush();
 }

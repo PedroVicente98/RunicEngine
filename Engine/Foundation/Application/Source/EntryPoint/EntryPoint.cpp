@@ -18,7 +18,7 @@ namespace {
 
 std::atomic<ApplicationHost *> g_Host{nullptr};
 
-// SIGINT and SIGTERM ask for a stop at the next safe point; only atomics are touched here.
+// SIGINT and SIGTERM ask for a stop at the next EndOfFrame; only atomics are touched here.
 void OnStopSignal(int) {
     if (ApplicationHost *host = g_Host.load()) {
         host->RequestStop(kCleanExit);

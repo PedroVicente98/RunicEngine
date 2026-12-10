@@ -22,7 +22,7 @@ CORE-1 implemented (slice 1); CORE-3 implemented (slice 2); CORE-2 and CORE-8 im
 | [`Source/Config/`](Source/Config/README.md) | Process configuration: typed settings read once at start from defaults, a configuration file, the environment and the command line, in that order of precedence (worker count, ports, paths, development flags); an unknown key or a bad value is reported with its source. | CORE-8 (slice 3) |
 | [`Source/WorkerPool/`](Source/WorkerPool/README.md) | The worker pool every simulation runs its phases on; Jolt's job system is adapted onto it inside Physics (PHYS-4), so no library owns threads. | CORE-2 (slice 3) |
 | [`Source/Metrics/`](Source/Metrics/README.md) | The metrics registry: per-tick timings and counters per clock domain. | CORE-2 (slice 3) |
-| [`Source/DebugStreams/`](Source/DebugStreams/README.md) | The debug-stream registry where modules publish traces; the Diagnostics layer streams them to the RunicEditor's live attach. | CORE-2 (slice 3) |
+| [`Source/DebugStreams/`](Source/DebugStreams/README.md) | The debug-stream registry where modules publish traces; the AttachChannel streams them to the RunicEditor's live attach. | CORE-2 (slice 3) |
 | `Tests/` | GoogleTest tests, registered with CTest; one test executable per module. | every package |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The module contract: purpose, public API, ownership, allowed and forbidden dependencies, threading, work packages and their status. | exists (CORE-1 contract) |
 | [`CMakeLists.txt`](CMakeLists.txt) | One `runic_add_module(...)` call, plus the public `GLM_FORCE_EXPLICIT_CTOR` definition and the platform's thread library (CORE-2). | exists (CORE-1 contract) |

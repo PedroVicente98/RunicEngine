@@ -3,7 +3,7 @@
 Simulation core · Headless: yes · Packages: SIM-1, SIM-2, SIM-3, SIM-4, SIM-5, SIM-6, SIM-7, SIM-8 · Status:
 SIM-1 implemented (slice 3), SIM-2 implemented (slice 5), SIM-8 implemented (slice 7), SIM-3 implemented (slice 10); contract in [ARCHITECTURE.md](ARCHITECTURE.md)
 
-**Holds** (RunicDocs › Repositories, build targets and processes › Engine modules): SimulationRuntime: multi-rate scheduler, phases, barriers, commands, event flush, worker integration, client prediction subset, the replication registry, the service port (outgoing durable operations, accepted results applied at safe ticks; header-only Runic::SimulationPort target); the physics bridge (transforms and Physics handles in Flecs, sync around the step); the Simulation layer
+**Holds** (RunicDocs › Repositories, build targets and processes › Engine modules): SimulationRuntime: multi-rate scheduler, phases, barriers, commands, event flush, worker integration, client prediction subset, the replication registry, the service port (outgoing durable operations, accepted results applied at the TickBoundary; header-only Runic::SimulationPort target); the physics bridge (transforms and Physics handles in Flecs, sync around the step); the Simulation layer
 
 **May depend on** (a ceiling; `cmake/RunicModuleCatalog.cmake` enforces it): Core, Application, ECS, Events, World, Physics, Content
 
@@ -31,7 +31,7 @@ Not created yet: each folder appears with the package that fills it, which takes
 | `SimulationPort/` | Headers of the header-only `Runic::SimulationPort` interface target: the service port the Platform's services-bridge layer implements. | SIM-5 (slice 27) |
 | `Source/Prediction/` | The client prediction subset: selected systems run on the client with RunicGame::Shared. | SIM-4 (slice 14) |
 | `Source/Replication/` | The replication registry: modules register replicated components and world-state values; Network encodes only what is registered. | SIM-6 (slice 13) |
-| `Source/ServicePort/` | The service port's implementation: an outbox of durable operations with stable IDs and an inbox of accepted results drained at safe ticks. | SIM-5 (slice 27) |
+| `Source/ServicePort/` | The service port's implementation: an outbox of durable operations with stable IDs and an inbox of accepted results drained at the TickBoundary. | SIM-5 (slice 27) |
 | `Source/BehaviorCounters/` | Behavior counters: small per-player counters kept in fixed memory and flushed as one summary per player per interval through the service port. | SIM-7 (slice 39) |
 
 

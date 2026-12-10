@@ -7,7 +7,7 @@
 #include <string_view>
 
 // The debug-stream registry: named streams where modules publish traces, each record a run of
-// bytes whose meaning the publisher and its tool share. The Diagnostics layer reads the streams
+// bytes whose meaning the publisher and its tool share. The AttachChannel reads the streams
 // and sends them to the RunicEditor's live attach (RunicDocs › Modules, work packages › CORE-2,
 // NET-7). A stream nobody listens to is disabled, and publishing to it costs one atomic load.
 // Like the metrics registry, it is an object the program owns, not a global.

@@ -12,7 +12,7 @@ Source: RunicDocs › Architecture › Application and LayerStack (Engine); Repo
 
 Every executable is an Application on the Engine's ApplicationHost: a stack of layers that receives events top-down
 and is updated and rendered bottom-up, while the simulation's own order stays inside its scheduler. This module owns
-the entry point, the host's loop and frame, the LayerStack and its one safe point per frame, the loop policies and the
+the entry point, the host's loop and frame, the LayerStack and its EndOfFrame, the loop policies and the
 application events. There is no window class: the window comes from Godot through the GodotLayer (GodotBridge).
 
 ## Public API
@@ -26,7 +26,7 @@ Namespace `Runic::Application`, with no exception (slice 1 decision D2): the cla
 | `Application.hpp` | `ApplicationSpec` (name, loop policy at `Core::kMasterTicksPerSecond` by default, frame limit or `kRunUntilStopped`) and `Application` (its layers, `OnStopped`) |
 | `ApplicationHost.hpp` | `ApplicationHost`: `Run`, `Start`, `RunFrame(const FrameTime&)`, `Shutdown`, `RequestStop` |
 | `Layer.hpp` | `Layer` (attach, detach, event, update, render), `LayerContext` (what a layer may ask of the host) and the exit codes `kCleanExit` and `kLayerFailedExit` |
-| `LayerStack.hpp` | `LayerStack`: layers and overlays as separate ranges, changes queued for the safe point |
+| `LayerStack.hpp` | `LayerStack`: layers and overlays as separate ranges, changes queued for the EndOfFrame |
 | `AppEvent.hpp` | `AppEvent` over key, mouse button, mouse motion, wheel, resize, focus and quit-request events, each type with its `kName`; `AppEventName`; `kNoKey`, `kNoModifiers` and the modifier bits |
 | `FrameTime.hpp` | `FrameTime`: the frame number, the delta and the time since the first frame, in `Core::Duration` |
 | `LoopPolicy.hpp` | `LoopPolicy::Fixed(hz)` and `LoopPolicy::PacedByTopLayer()`; `LoopClock` and `MakeSystemClock` |
@@ -42,8 +42,8 @@ source file, while its body stays the Engine's (`Detail::RunMain`) and `EntryPoi
 
 - `main()`'s behavior: the console log sink (Info and below to stdout, warnings and errors to stderr), SIGINT and
   SIGTERM as a stop request, `CreateApplication`, then the host.
-- The frame: the queued events top-down, every `OnUpdate` bottom-up, every `OnRender` bottom-up, then the safe point,
-  the only place layers change. A stop request ends the loop after the current frame's safe point.
+- The frame: the queued events top-down, every `OnUpdate` bottom-up, every `OnRender` bottom-up, then the EndOfFrame,
+  the only place layers change. A stop request ends the loop after the current frame's EndOfFrame.
 - The loop: `Fixed` sleeps until frame n's deadline, `TickRate::TimeOfTick(n)` after the start, so late frames never
   shift the schedule; `PacedByTopLayer` never sleeps and measures the frame on the monotonic clock.
 - The event queue: 256 events in a `Core::FixedRingBuffer`, drained once per frame; a full queue drops and counts.
@@ -90,7 +90,7 @@ LayerStack, which owns the layers. A layer may keep the context for as long as i
 
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
-| APP-1 | Entry point, Application, ApplicationHost, Layer, LayerStack with queued changes at safe points, application events, loop policies, RunFrame; the Engine's RunicServer program on the entry point (fixed 60 Hz loop) | Layer order, events top-down until handled, updates bottom-up, safe-point push and pop, no allocation per event; RunicServer starts and stops cleanly | **Implemented** (slice 1): `RunicApplicationTests` (21 tests) and `programs.runic_server`; awaiting the verify step |
+| APP-1 | Entry point, Application, ApplicationHost, Layer, LayerStack with changes queued to the EndOfFrame, application events, loop policies, RunFrame; the Engine's RunicServer program on the entry point (fixed 60 Hz loop) | Layer order, events top-down until handled, updates bottom-up, safe-point push and pop, no allocation per event; RunicServer starts and stops cleanly | **Implemented** (slice 1): `RunicApplicationTests` (21 tests) and `programs.runic_server`; awaiting the verify step |
 
 ## Future extensions
 

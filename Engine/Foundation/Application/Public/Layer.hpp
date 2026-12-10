@@ -14,7 +14,7 @@ class CommandLine;
 class Layer;
 
 // The exit codes the Engine stops with: a clean stop, and a layer that failed to attach or to
-// change at a safe point. A program may add its own.
+// change at the EndOfFrame. A program may add its own.
 inline constexpr int kCleanExit = 0;
 inline constexpr int kLayerFailedExit = 1;
 
@@ -32,11 +32,11 @@ class LayerContext {
     // Queues an event, dispatched top-down at the start of the next frame. A full queue drops it
     // and counts the drop.
     virtual void PostEvent(const AppEvent &event) = 0;
-    // The loop ends after the current frame's safe point. The first request's exit code wins.
+    // The loop ends after the current frame's EndOfFrame. The first request's exit code wins.
     // Thread-safe.
     virtual void RequestStop(int exitCode) = 0;
 
-    // Layer changes, applied in the order asked at the frame's safe point, never during a frame.
+    // Layer changes, applied in the order asked at the frame's EndOfFrame, never during a frame.
     virtual void PushLayer(std::unique_ptr<Layer> layer) = 0;
     virtual void PushOverlay(std::unique_ptr<Layer> overlay) = 0;
     virtual void PopLayer(const Layer &layer) = 0; // detached, then destroyed

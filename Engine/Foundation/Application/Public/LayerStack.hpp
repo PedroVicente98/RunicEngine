@@ -11,7 +11,7 @@ namespace Runic::Application {
 
 // The layers of one application: layers bottom to top, then overlays, which always sit above every
 // layer. Pushes, pops and replacements are queued and applied only by ApplyPendingChanges, the
-// frame's one safe point, so no layer changes while the stack is being walked.
+// frame's EndOfFrame, so no layer changes while the stack is being walked.
 class LayerStack {
   public:
     LayerStack();
@@ -25,8 +25,8 @@ class LayerStack {
     void ReplaceLayer(const Layer &current, std::unique_ptr<Layer> replacement);
     bool HasPendingChanges() const noexcept;
 
-    // The safe point: applies the queued changes in the order they were asked for; changes asked
-    // for meanwhile wait for the next safe point. A layer that fails to attach is destroyed; the
+    // The EndOfFrame: applies the queued changes in the order they were asked for; changes asked
+    // for meanwhile wait for the next EndOfFrame. A layer that fails to attach is destroyed; the
     // first such error is returned after the remaining changes are applied.
     Core::Result<void> ApplyPendingChanges(LayerContext &context);
 
