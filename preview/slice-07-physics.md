@@ -108,7 +108,9 @@ Release, far from the origin, one thread, on the 2-core build machine.
 | 1,000 crates and 1,000 walking characters pushing them | 5.1 ms per realtime tick, nearly all Jolt |
 | A key event through the map (60 actions, 60 bindings) | 215 ns; the movement helpers 6 ns |
 
-## Decisions that await the owner
+## Decisions and the owner's verdict
+
+The owner's verdict on these decisions (2026-12-10, at the merge into `main`): each row records what the preview's code does. A row without a mark stays as it is. A row marked **Changes (v5)** says what it becomes and in which slice (v5 numbering); **Obsolete (v5)** no longer applies; **Decided (v5)** was the owner's choice. The full list is in the Plan's review of slices 1 to 11.
 
 | # | Decision taken | Why | The alternative |
 | --- | --- | --- | --- |
@@ -116,18 +118,18 @@ Release, far from the origin, one thread, on the 2-core build machine.
 | D2 | Two collision steps per 30 Hz step | Jolt is most stable at 60 Hz collision steps | One |
 | D3 | One contact fact per body pair (began, ended), none per sub-shape and no "persisted" fact; a pair stays touching while its bodies sleep | Facts, not a stream; a crate asleep on a plate still presses it | Jolt's raw callbacks |
 | D4 | Four Engine layers (static, moving, character, sensor) in two broad-phase groups; characters do not meet characters by default | The Engine's minimum; MMOs rarely body-block players | A character layer that meets itself |
-| D5 | A character is a capsule given by radius and height, shapes shared per size; no inner body, so bodies and sensors do not see characters and character contacts are not facts yet | Stage A: walking needs no more | A registry shape; an inner body now |
+| D5 | **Changes (v5):** the PHYS-6 (slice 25) gives the character an inner body. *Preview:* A character is a capsule given by radius and height, shapes shared per size; no inner body, so bodies and sensors do not see characters and character contacts are not facts yet | Stage A: walking needs no more | A registry shape; an inner body now |
 | D6 | A move lasts one step; on the ground the character takes the ground's velocity plus the move; in the air it keeps its horizontal velocity (no air control); a jump is a speed the caller gives, taken only from settled walkable ground | Jolt's sample without inertia; movement values are GPL-1 and GPL-2's | Air control, inertia |
 | D7 | Characters update before the bodies, every step, moved or not | A platform's velocity carries its riders before it moves (RunicDocs) | After |
 | D8 | Characters block each other and never push | One character must not shove another off a ledge | Jolt's default (a walker pushes a stander) |
 | D9 | Characters near each other are found through Physics' own 4 m column grid | Linear cost; World's spatial index (WORLD-2) is for gameplay volumes | WORLD-2's index |
 | D10 | Physics is opt-in per runtime and the runtime owns the bridge; only the bridge adds and removes its components | A world without physics pays nothing; one owner of the handles | Always on |
-| D11 | A destroyed entity is noticed by comparing the counts of the bridge's components with what it keeps, at every barrier | Runic::ECS has no removal hook; the check is 0.2 µs | An ECS removal hook (an interface change) |
+| D11 | **Changes (v5):** the ECS-4 (slice 24) removal hooks. *Preview:* A destroyed entity is noticed by comparing the counts of the bridge's components with what it keeps, at every barrier | Runic::ECS has no removal hook; the check is 0.2 µs | An ECS removal hook (an interface change) |
 | D12 | PostPhysics writes a character's position only; its rotation is the entity's own. Static bodies never follow their entity | An upright capsule turns nothing; statics never move | Write the rotation too |
 | D13 | The more specific binding wins (not an exact modifier match); a chord holds in any order; one flat preset is active | W walks with Shift held unless Shift+W is bound | Exact matches; stacked contexts |
-| D14 | "Layouts" read as keyboard layouts: nothing to do, since Godot passes the logical key | A binding to W follows the letter | Physical keys (GodotBridge would pass the physical code too) |
+| D14 | **Decided (v5):** the GLFW key position, with the local key name on screen (decision 17). *Preview:* "Layouts" read as keyboard layouts: nothing to do, since Godot passes the logical key | A binding to W follows the letter | Physical keys (GodotBridge would pass the physical code too) |
 | D15 | The Input layer handles no event; focus loss releases every action | Layers below may still want input; a release may go to the UI | Mapped events handled |
-| D16 | RunicClient's default scene is slice 7's walk; slice 5's runs with `--moving-scene`; R toggles walking on its own | The client shows the newest slice; a scripted key is a one-frame tap, so the check needs a toggle | A held scripted key |
+| D16 | **Changes (v5):** timed scripted keys (slice 15). *Preview:* RunicClient's default scene is slice 7's walk; slice 5's runs with `--moving-scene`; R toggles walking on its own | The client shows the newest slice; a scripted key is a one-frame tap, so the check needs a toggle | A held scripted key |
 
 ## Notes for other packages and for the plan
 

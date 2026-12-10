@@ -105,7 +105,9 @@ gain.
 | An empty `ParallelEach` (gather plus 391 chunks) | 3 µs on 1 worker, 15–28 µs on 2 to 4 |
 | `ParallelOutput` push plus merge, per record | 3.7–4.4 ns on 1 worker, 5.4–6.2 ns on 2, 7.7–7.9 ns on 4 (the first fill grows the buffers once: 0.7–2.2 ms for 100,000) |
 
-## Decisions that await the owner
+## Decisions and the owner's verdict
+
+The owner's verdict on these decisions (2026-12-10, at the merge into `main`): each row records what the preview's code does. A row without a mark stays as it is. A row marked **Changes (v5)** says what it becomes and in which slice (v5 numbering); **Obsolete (v5)** no longer applies; **Decided (v5)** was the owner's choice. The full list is in the Plan's review of slices 1 to 11.
 
 | # | Decision taken | Why | The alternative |
 | --- | --- | --- | --- |

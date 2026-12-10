@@ -123,7 +123,9 @@ Release unless said, far from the origin, one thread, on the 2-core build machin
 A frame's geometry holds 65,536 vertices a batch: about 900 boxes drawn as Jolt's wireframes. Past that, Core counts
 what it dropped and the dock says so.
 
-## Decisions that await the owner
+## Decisions and the owner's verdict
+
+The owner's verdict on these decisions (2026-12-10, at the merge into `main`): each row records what the preview's code does. A row without a mark stays as it is. A row marked **Changes (v5)** says what it becomes and in which slice (v5 numbering); **Obsolete (v5)** no longer applies; **Decided (v5)** was the owner's choice. The full list is in the Plan's review of slices 1 to 11.
 
 | # | Decision taken | Why | The alternative |
 | --- | --- | --- | --- |
@@ -133,14 +135,14 @@ what it dropped and the dock says so.
 | D4 | Colors: static grey, moving blue, asleep dark blue, sensors cyan, characters green, velocities white; faces at alpha 64 | Core's debug palette | Others |
 | D5 | A large shape is one of 256 triangles or more, cached once with its wireframe in the color it had first | Terrains and buildings; a crate is cheaper as lines | Another threshold; a color per instance |
 | D6 | The client's layer is visible at the start, the server view is not; the server view reuses the overlay material | Collision is what slice 8 shows; on top is a choice | Off at the start |
-| D7 | The client's physics extractor lives in RunicClient | A program shows the slice; a Client package should own a reusable `engine:physics_geometry` extractor | A Client extractor now (a Client package) |
-| D8 | Until the Cooker (slice 9), the editor's "cooked collision" is the local simulation's own physics, which GDT-4 fills from cooked cells | There is no cooked data before COOK-1 | Wait for slice 9 |
+| D7 | **Changes (v5):** the CLI-11 (slice 24), reusable. *Preview:* The client's physics extractor lives in RunicClient | A program shows the slice; a Client package should own a reusable `engine:physics_geometry` extractor | A Client extractor now (a Client package) |
+| D8 | **Obsolete (v5):** the Cooker exists. *Preview:* Until the Cooker (slice 9), the editor's "cooked collision" is the local simulation's own physics, which GDT-4 fills from cooked cells | There is no cooked data before COOK-1 | Wait for slice 9 |
 | D9 | The editor's layer draws over the visuals by default; a switch makes it depth-tested | "Draws over the visual": a rock without collision shows | Depth-tested by default |
-| D10 | Viewport picking is a dock button and the next forwarded click; any other button gives up | No shortcut taken from the editor's own selection | A modifier on the editor's click |
-| D11 | Picking uses the shapes' bounds (exact for boxes and spheres), leaves meshes to the list, until PHYS-5's rays | Physics has no ray query before slice 15 | Wait for PHYS-5 |
+| D10 | **Changes (v5):** the viewport's own click. *Preview:* Viewport picking is a dock button and the next forwarded click; any other button gives up | No shortcut taken from the editor's own selection | A modifier on the editor's click |
+| D11 | **Changes (v5):** the PHYS-5 rays (slice 25). *Preview:* Picking uses the shapes' bounds (exact for boxes and spheres), leaves meshes to the list, until PHYS-5's rays | Physics has no ray query before slice 15 | Wait for PHYS-5 |
 | D12 | The editor's layer and list follow the editor camera's 16 m cell, 250 m out | A camera moving inside a cell redraws nothing | The whole world |
 | D13 | `EditorToolsSpec::editedSceneOrigin` says where the edited scene stands in the world: the world's origin until region tools | Region tools (GDT-8) open a region at its own origin | Ask now |
-| D14 | The dock binds check methods for tests through Godot, and the editor harness is shared by the editor tests | Its class is private; tests use only Godot's reflection and Public headers | Public check methods |
+| D14 | **Changes (v5):** the RunicEditor's own test harness. *Preview:* The dock binds check methods for tests through Godot, and the editor harness is shared by the editor tests | Its class is private; tests use only Godot's reflection and Public headers | Public check methods |
 
 ## Notes for other packages and for the plan
 

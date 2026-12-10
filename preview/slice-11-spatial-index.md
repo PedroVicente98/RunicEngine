@@ -108,7 +108,9 @@ is a memory read through its slot. That is the shape activation and interest que
 will ask for cells, not members, and the members' boxes could be stored beside the cells' slots when a consumer needs
 it (in the contract's future extensions).
 
-## Decisions that await the owner
+## Decisions and the owner's verdict
+
+The owner's verdict on these decisions (2026-12-10, at the merge into `main`): each row records what the preview's code does. A row without a mark stays as it is. A row marked **Changes (v5)** says what it becomes and in which slice (v5 numbering); **Obsolete (v5)** no longer applies; **Decided (v5)** was the owner's choice. The full list is in the Plan's review of slices 1 to 11.
 
 | # | Decision taken | Why | The alternative |
 | --- | --- | --- | --- |
@@ -116,10 +118,10 @@ it (in the contract's future extensions).
 | D2 | Queries are a sphere, a box and an axis-aligned ellipsoid (radii on x, y, z), exact against members' boxes, boundaries included | The Done when's three shapes; an activation ellipsoid is wider than tall, not turned | Oriented boxes and turned ellipsoids now |
 | D3 | Results in cell order (x, z, y), then entry order; a member in several cells reported from the first one inside the query's range | A fixed order with no per-query state, so queries run on many threads | Sorted by entity; a visited stamp per member |
 | D4 | A query wider than the grid walks the grid's columns instead of the range's | A 3,000 km query would otherwise look up billions of columns | Cap the query size |
-| D5 | Membership is the caller's to update; the scene does it in PostPhysics, the runtime has no index of its own yet | Who needs the runtime's index (combat, interest) is a later package's | A Simulation-owned index updated from every `WorldTransform` |
+| D5 | **Changes (v5):** the runtime keeps its own index (SIM-12, slice 25). *Preview:* Membership is the caller's to update; the scene does it in PostPhysics, the runtime has no index of its own yet | Who needs the runtime's index (combat, interest) is a later package's | A Simulation-owned index updated from every `WorldTransform` |
 | D6 | Volume parts are boxes, spheres and upright cylinders; a volume is their union, placed at a 64-bit origin with a rotation | Enough for caves (tunnels and chambers), areas and islands | Convex hulls or meshes |
 | D7 | A kind is a rule area unless it is solid (a static body) or follows an entity (a sensor); both at once is refused | RunicDocs' table names three backends and no moving solid | A kinematic body for moving solids |
-| D8 | World lists the volumes that need a Physics body and makes none; the Simulation's bridge will make them | World cannot link Physics (Physics may depend on World) | Physics reads World's volumes |
+| D8 | **Changes (v5):** the Simulation creates the bodies (SIM-11, slice 25). *Preview:* World lists the volumes that need a Physics body and makes none; the Simulation's bridge will make them | World cannot link Physics (Physics may depend on World) | Physics reads World's volumes |
 | D9 | `VolumesAt` answers for rule areas only; a sensor's or a solid's point test is `IsInside` | Sensors and solids are found by Physics contacts and queries | All backends in `VolumesAt` |
 | D10 | Volume IDs are a slot and its generation; kinds are numbered in the order they were added | Streaming adds and removes volumes for ever | Monotonic IDs |
 | D11 | The debug colors: cells dim gray, members orange, queries magenta, rule areas orange, sensors cyan, solids blue, indivisible bounds white | RunicDocs' palette | Colors by kind (the Game's) |

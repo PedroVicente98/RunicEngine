@@ -124,7 +124,9 @@ changes in a tick cost about a millisecond as toggles and a third of that as con
 milliseconds as plain tags, and the tags leave 2,000 entities spread over 256 storages. A DontFragment relation is
 not cheaper to write than a fragmenting one (both about 180 ns); it is chosen for keeping the entity where it is.
 
-## Decisions that await the owner
+## Decisions and the owner's verdict
+
+The owner's verdict on these decisions (2026-12-10, at the merge into `main`): each row records what the preview's code does. A row without a mark stays as it is. A row marked **Changes (v5)** says what it becomes and in which slice (v5 numbering); **Obsolete (v5)** no longer applies; **Decided (v5)** was the owner's choice. The full list is in the Plan's review of slices 1 to 11.
 
 | # | Decision taken | Why | The alternative |
 | --- | --- | --- | --- |
@@ -135,7 +137,7 @@ not cheaper to write than a fragmenting one (both about 180 ns); it is chosen fo
 | D5 | State facts leave ECS through a `StateFactSink`; Simulation will put them into event buffers (SIM-2) | ECS-2 needs EVT-1, but the catalog lets ECS link Core only, and "a package's Needs never grants a link" | Add `Runic::Events` to ECS's row (an owner decision in RunicDocs) |
 | D6 | Entities are attached to their state storage by whoever spawns them; an unattached entity moves once at its first write | "Flags never move the entity" can only hold once the storage is there | Every entity gets all state storage at creation |
 | D7 | A `Value` is a 64-bit integer; it reports entering when first given and exiting when cleared, not each new number | RunicDocs names reputation and counters; StateEntered and StateExited are the two facts it defines | A decimal; a fact per change |
-| D8 | A relation has one target at a time; when the target is destroyed it ends without a fact | Flecs removes the pair with the target; a fact would need an observer | Many targets; an exit fact |
+| D8 | **Changes (v5):** the ECS-4 (slice 24) reports the exit, and a "dismounted" trigger fires when the mount dies. *Preview:* A relation has one target at a time; when the target is destroyed it ends without a fact | Flecs removes the pair with the target; a fact would need an observer | Many targets; an exit fact |
 | D9 | One event sequence per simulation, shared by all its buffers; IDs are given at the flush, buffers in creation order | An ID alone must identify an event; a fixed order is what makes replay give the same IDs | A sequence per buffer plus a buffer ID |
 | D10 | A buffer is bounded (16,384 events by default); a reader that falls further behind misses the oldest and is told | A reader that never reads must not grow memory without limit; a durable consumer checks `Missed()` | Unbounded |
 | D11 | Cell and sector sizes are whole metres; a world's origin is where its cell grid starts | Every boundary is then an exact 64-bit value, which is what makes the cell round trip exact | Fractional sizes |

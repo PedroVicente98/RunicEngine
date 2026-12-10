@@ -108,22 +108,24 @@ cleanly with GCC and clang under `-Wall -Wextra -Wpedantic -Werror`.
 
 The dock's Godot side (rebuilding two trees) was not measured; at 500 rows it is what the editor does for its own docks.
 
-## Decisions that await the owner
+## Decisions and the owner's verdict
+
+The owner's verdict on these decisions (2026-12-10, at the merge into `main`): each row records what the preview's code does. A row without a mark stays as it is. A row marked **Changes (v5)** says what it becomes and in which slice (v5 numbering); **Obsolete (v5)** no longer applies; **Decided (v5)** was the owner's choice. The full list is in the Plan's review of slices 1 to 11.
 
 | # | Decision taken | Why | The alternative |
 | --- | --- | --- | --- |
-| D1 | New is a plugin menu (Project › Tools › Runic: make this a Runic project) on a project the project manager made, plus `RunicEditor --runic-new-project <folder> <name>` | Open decision 2's recommendation: the plugin first; the command line serves scripts and tests | A patch of Godot's project manager |
-| D2 | The template lives in `GodotTools/Source/Project/Template/runic-mmo` and the build stages it in `<build>/templates/` | A package writes in its module; `templates/` is where a distribution keeps it | A `templates/` folder at the repository's root (a layout change in RunicDocs) |
-| D3 | godot-cpp is linked PUBLIC by GodotTools | RunicGame::Editor's row allows GodotTools only; the approved exception is what lets the game's library reach godot-cpp | Give the Editor row godot-cpp as a third party |
-| D4 | The manifest is read by GodotTools' own strict JSON reader | The row allows no JSON library, and the model must work without Godot running | Godot's JSON class (Godot running only) |
+| D1 | **Changes (v5):** the RunicEditor project manager, plus `--new-project`. *Preview:* New is a plugin menu (Project › Tools › Runic: make this a Runic project) on a project the project manager made, plus `RunicEditor --runic-new-project <folder> <name>` | Open decision 2's recommendation: the plugin first; the command line serves scripts and tests | A patch of Godot's project manager |
+| D2 | **Changes (v5):** `Engine/Editor/ProjectManager/Source/Templates/runic-mmo`. *Preview:* The template lives in `GodotTools/Source/Project/Template/runic-mmo` and the build stages it in `<build>/templates/` | A package writes in its module; `templates/` is where a distribution keeps it | A `templates/` folder at the repository's root (a layout change in RunicDocs) |
+| D3 | **Obsolete (v5):** there is no godot-cpp. *Preview:* godot-cpp is linked PUBLIC by GodotTools | RunicGame::Editor's row allows GodotTools only; the approved exception is what lets the game's library reach godot-cpp | Give the Editor row godot-cpp as a third party |
+| D4 | **Changes (v5):** the same reader, in Foundation/Content, for the `.runicproject`. *Preview:* The manifest is read by GodotTools' own strict JSON reader | The row allows no JSON library, and the model must work without Godot running | Godot's JSON class (Godot running only) |
 | D5 | A manifest member the Engine does not know is an error | A typo must not be silently ignored | Ignore unknown members (forward compatibility) |
-| D6 | New keeps an existing `project.godot` and fills `{{GAME_NAME}}` in the template's text files | The editor has that file open and would overwrite it | Replace it |
-| D7 | The watcher loads the library itself when Godot has not, and reloads after a change has settled for half a second | Headless editors get no focus events, which is when Godot reloads by itself; a half-written library must not load | Rely on Godot's focus-in reload only |
+| D6 | **Changes (v5):** New writes the `.runicproject` and refuses a project that already exists. *Preview:* New keeps an existing `project.godot` and fills `{{GAME_NAME}}` in the template's text files | The editor has that file open and would overwrite it | Replace it |
+| D7 | **Changes (v5):** the editor always loads the library; the half-second wait stays. *Preview:* The watcher loads the library itself when Godot has not, and reloads after a change has settled for half a second | Headless editors get no focus events, which is when Godot reloads by itself; a half-written library must not load | Rely on Godot's focus-in reload only |
 | D8 | The IDE bridge rewrites only files carrying its marker (`runicGenerated`) and the `compile_commands.json` link it made | Never destroy a developer's own files | Overwrite |
 | D9 | The dock shows a page of 500 entities in handle order and refreshes four times a second | A dock is not for 100,000 rows | Paging and search |
 | D10 | The spike plugin and `Source/Spike` are deleted | Its README said GDT-2 deletes it | Keep both plugins |
 | D11 | RunicGame's library entry point is `Source/Editor/GameEditorLibrary.cpp`, outside `Source/`, compiled only into the shared library; the library goes to `Build/bin/` for every preset | Module sources become the static library; `game_editor.gdextension` names one path | A planned folder for library entries (a layout change) |
-| D12 | RunicGame's first marker is `GameMarker3D` (a node with a name, no rule) | GAME-1 asks for the library target, not for game design | Wait for a package that needs a real marker |
+| D12 | **Changes (v5):** an entity with a marker component, in the scene's Flecs Script section. *Preview:* RunicGame's first marker is `GameMarker3D` (a node with a name, no rule) | GAME-1 asks for the library target, not for game design | Wait for a package that needs a real marker |
 | D13 | RunicGame's manifest names Engine 0.1.0 and its executables | The Engine's version today | — |
 
 ## Notes for other packages and for the plan

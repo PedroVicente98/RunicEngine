@@ -136,7 +136,9 @@ frame that adds or removes shapes is not free; and a rebase with 50,000 instance
 
 Precision: at 4 km a float's step is 0.49 mm, at 20 km 1.95 mm; that is why the presenter rebases.
 
-## Decisions that await the owner
+## Decisions and the owner's verdict
+
+The owner's verdict on these decisions (2026-12-10, at the merge into `main`): each row records what the preview's code does. A row without a mark stays as it is. A row marked **Changes (v5)** says what it becomes and in which slice (v5 numbering); **Obsolete (v5)** no longer applies; **Decided (v5)** was the owner's choice. The full list is in the Plan's review of slices 1 to 11.
 
 | # | Decision taken | Why | The alternative |
 | --- | --- | --- | --- |
@@ -153,10 +155,10 @@ Precision: at 4 km a float's step is 0.49 mm, at 20 km 1.95 mm; that is why the 
 | D11 | An entity's `RenderInstanceId` is a component (`RenderIdentity`) its maker fills | The client world has no `GlobalEntityId` until replication | Derive it from the local entity (not allowed to leave the process in RunicDocs' sense) |
 | D12 | The camera's up is +Y, and -Z when it looks straight down | A view along +Y has no up | Keep the last up |
 | D13 | The Presentation layer empties the frame's debug geometry; the shape list has exactly one writer, which empties it | Several extractors add debug geometry; the shape writer's change detection needs one writer | A layer-level reset of every kind |
-| D14 | A rebase happens strictly past 4 km and moves every instance in one frame | RunicDocs' sketch | Spread a rebase over frames, or rebase in a frame where little else happens: 39 ms at 50,000 instances (Debug) |
+| D14 | **Changes (v5):** no rebase: 64-bit positions per cell, and a camera-relative offset every frame. *Preview:* A rebase happens strictly past 4 km and moves every instance in one frame | RunicDocs' sketch | Spread a rebase over frames, or rebase in a frame where little else happens: 39 ms at 50,000 instances (Debug) |
 | D15 | On a match by ID, a place within 1 mm of where the presenter put the shape is not a move | Two frame origins round the same place differently | Always set the transform on a match by ID |
 | D16 | A capsule gets a mesh per size, to the millimetre; other kinds are unit meshes scaled; materials are lit | Scaling a capsule turns its ends into ellipsoids; lit shapes read as 3D | Unshaded colors; capsules scaled |
-| D17 | The presenter converts places up to 14 km from its origin to floats itself | A shape at the edge of a frame (10 km from the camera) with the camera 4 km from the origin; `ToLocal` stops at 10 km | Shorten the frame's reach to 6 km |
+| D17 | **Changes (v5):** the renderer converts, with no 14 km limit. *Preview:* The presenter converts places up to 14 km from its origin to floats itself | A shape at the edge of a frame (10 km from the camera) with the camera 4 km from the origin; `ToLocal` stops at 10 km | Shorten the frame's reach to 6 km |
 | D18 | RunicClient keeps slice 2's scene as an extractor beside the walkers | The slice 2 CTest keeps checking the debug view | Replace it |
 
 ## Notes for other packages and for the plan

@@ -136,7 +136,9 @@ The scheduler itself is free next to the work it will schedule: a 30 Hz tick has
 step is under a microsecond. The pool's queue is one mutex; at a few hundred jobs per tick that is tens of
 microseconds, and it only matters if a profile of slice 38 (battle scale) says so.
 
-## Decisions that await the owner
+## Decisions and the owner's verdict
+
+The owner's verdict on these decisions (2026-12-10, at the merge into `main`): each row records what the preview's code does. A row without a mark stays as it is. A row marked **Changes (v5)** says what it becomes and in which slice (v5 numbering); **Obsolete (v5)** no longer applies; **Decided (v5)** was the owner's choice. The full list is in the Plan's review of slices 1 to 11.
 
 The pipeline would have stopped for each of these in a contract session.
 

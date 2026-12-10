@@ -106,7 +106,9 @@ Release unless said, one thread, on the 2-core build machine.
 | Cooking that mesh placed 100 times (welding, Jolt's build, the files) | 108 ms |
 | The editor's cook of the test region, read from Godot (debug build) | 3 ms |
 
-## Decisions that await the owner
+## Decisions and the owner's verdict
+
+The owner's verdict on these decisions (2026-12-10, at the merge into `main`): each row records what the preview's code does. A row without a mark stays as it is. A row marked **Changes (v5)** says what it becomes and in which slice (v5 numbering); **Obsolete (v5)** no longer applies; **Decided (v5)** was the owner's choice. The full list is in the Plan's review of slices 1 to 11.
 
 | # | Decision taken | Why | The alternative |
 | --- | --- | --- | --- |
@@ -115,18 +117,18 @@ Release unless said, one thread, on the 2-core build machine.
 | D3 | A duplicate keeps the first definition; `Find` reports nothing and `Resolve` reports | A reference is where a typo is noticed | The last wins |
 | D4 | Loose files and a text catalog until ASSET-2's packages; one header with a version, a kind and a checksum | The proof needs no packages; a person can read the catalog and a diff shows a cook | Packages now |
 | D5 | Collision stored as shapes and triangles, not Jolt's binary shapes; Physics builds the mesh shape at load | Physics cannot read Jolt's binary state (an interface change); for these sizes the build is fast | Jolt's binary shapes, with a Physics package that reads them |
-| D6 | One collision per asset and scale (scales equal to a thousandth share), so a runtime never scales a shape; negative scales refused. **Owner, 2026-12-01: mirrored placements must cook correctly; fixed before this branch is merged** (see "Before the merge" below) | Jolt's scaled shapes and mirrored triangles are not in Physics | Scaled shapes at runtime |
+| D6 | **Changes (v5):** a mirrored placement cooks its own collision: fixed first on `phase/a`, while the Godot reader still exists; the Cooker's part carries over to slice 12. *Preview:* One collision per asset and scale (scales equal to a thousandth share), so a runtime never scales a shape; negative scales refused. **Owner, 2026-12-01: mirrored placements must cook correctly; fixed before this branch is merged** (see "Before the merge" below) | Jolt's scaled shapes and mirrored triangles are not in Physics | Scaled shapes at runtime |
 | D7 | One cell per scene, one file for client and server, until COOK-3's 64 m cells and client/server split | The first proof is one test cell | Cells now |
-| D8 | GodotTools hands the Cooker plain data; the Cooker links no Godot | No second importer, and the Cooker runs on build machines | The Cooker reads Godot resources |
+| D8 | **Changes (v5):** the Runic Importer hands the data over; the Cooker still links no renderer. *Preview:* GodotTools hands the Cooker plain data; the Cooker links no Godot | No second importer, and the Cooker runs on build machines | The Cooker reads Godot resources |
 | D9 | Collision is the mesh itself or the convention's meshes; convex hulls and simplified meshes are reported as not cooked yet | Physics has no convex shape and meshoptimizer is not fetched yet | Fall back silently |
 | D10 | Welding to a 0.1 mm grid, dropping triangles under 10⁻⁸ m² | Exporters split vertices at seams; Jolt would drop the slivers silently | Exact welding only |
 | D11 | A full cook replaces the previous one; a wrong input writes nothing | A cooked folder is always one consistent cook | Write what is valid |
-| D12 | The collision preset is per file (the Import dock's global options), not per mesh node | One option a file is enough for the proof; per node needs the Advanced Import Settings | Per node now |
-| D13 | The naming convention is `-rcol` (and `-rcol` followed by anything), for a parent or a sibling, and wins over the file's preset | Godot's `-col` makes Godot physics bodies, which are not in the build; an artist's collision mesh is explicit | `UCX_` prefixes; Godot's suffixes |
-| D14 | A mesh's AssetId hashes its file's Godot UID and its node path; its name comes from the path under the content folder, in snake case | Godot gives UIDs to files, not to the meshes inside them | Extract every mesh to its own file |
-| D15 | The menu and the export cook the world scene (or the edited scene while there is none); `--runic-cook-scene=` names others; `--runic-cook` waits for the imports and a second more | Matches the plan's World.tscn; build machines name what they cook | Cook every scene in Content |
-| D16 | The editor loads each cook into its local world | The server view then shows the cooked collision, as RunicDocs' editor loop does | A separate "preview" world |
-| D17 | The RunicClient does not draw cooked meshes yet; the mesh renders through Godot in the editor | Drawing cooked meshes in the client is GDB-5's (slice 22) | A debug-mesh path in the client now |
+| D12 | **Changes (v5):** per file, in the asset's `.runicmeta`; per mesh later. *Preview:* The collision preset is per file (the Import dock's global options), not per mesh node | One option a file is enough for the proof; per node needs the Advanced Import Settings | Per node now |
+| D13 | **Changes (v5):** Godot's `-col`, `-colonly` and `-convcolonly`; `-rcol` stays as an alias (decision 4). *Preview:* The naming convention is `-rcol` (and `-rcol` followed by anything), for a parent or a sibling, and wins over the file's preset | Godot's `-col` makes Godot physics bodies, which are not in the build; an artist's collision mesh is explicit | `UCX_` prefixes; Godot's suffixes |
+| D14 | **Changes (v5):** the AssetId from the `.runicmeta` plus the node path; markers get an explicit ID (WORLD-4). *Preview:* A mesh's AssetId hashes its file's Godot UID and its node path; its name comes from the path under the content folder, in snake case | Godot gives UIDs to files, not to the meshes inside them | Extract every mesh to its own file |
+| D15 | **Changes (v5):** `runic-cook` cooks the `.runicproject`'s worlds; `--world <name>` picks others. *Preview:* The menu and the export cook the world scene (or the edited scene while there is none); `--runic-cook-scene=` names others; `--runic-cook` waits for the imports and a second more | Matches the plan's World.tscn; build machines name what they cook | Cook every scene in Content |
+| D16 | **Changes (v5):** through Streaming (STREAM-1, slice 24). *Preview:* The editor loads each cook into its local world | The server view then shows the cooked collision, as RunicDocs' editor loop does | A separate "preview" world |
+| D17 | **Changes (v5):** both draw through the Runic renderer, in slice 12. *Preview:* The RunicClient does not draw cooked meshes yet; the mesh renders through Godot in the editor | Drawing cooked meshes in the client is GDB-5's (slice 22) | A debug-mesh path in the client now |
 
 ## Before the merge: mirrored placements (owner, 2026-12-01)
 

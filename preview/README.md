@@ -44,7 +44,7 @@ every slice ends with its note's commit.
   directly. CTest cannot list it, because its discovery script is not found. The same happens against `slice/2`, so
   this branch did not cause it; it is the Platform's to look at.
 - **Where the plan goes next.** Slice 12 (Transport) is the Platform's GameNetworkingSockets transport, so this branch
-  ends here. The notes' "Decisions that await the owner" tables are the review list: about a dozen per slice, each with
+  ends here. The notes' decision tables were the review list: about a dozen per slice, each with
   its reason and its alternative.
 
 ## After the check (2026-11-19)
@@ -70,11 +70,21 @@ Work the owner asked for, to be done on this branch before slices 3 to 11 are me
 - **Mirrored placements cook correctly** (owner, 2026-12-01): slice 9's D6 refused them. Scope and acceptance tests:
   [slice-09-first-cooker-proof.md › Before the merge](slice-09-first-cooker-proof.md#before-the-merge-mirrored-placements-owner-2026-12-01).
 
+## The owner's review and the merge (2026-12-10)
+
+The owner reviewed slices 1 to 11 on this branch, and they merge into `main` as they are, Godot included, to close
+the preview before Phase A (RunicDocs › Vertical-slice roadmap › Phase A starts). The branch left 123 decisions in
+these notes: 94 stay as the code does them, 26 change in a named slice of the v5 roadmap, 2 no longer apply and 1 was
+the owner's choice. Each note's table, now "Decisions and the owner's verdict", marks the 29 that do not stay.
+Slice numbers in the marks are v5's; these notes keep their preview numbers (preview slice 3 is v5 slice 6, and so
+on, as the roadmap's "Was" column says). The mirrored-placements fix is the first work on `phase/a`, before slice 0
+removes Godot. From here on the work is on `phase/a` and its notes are in `phase-a/`.
+
 ## How this differs from the normal pipeline
 
 - **No owner review between steps.** The pipeline has the owner approve each contract before code and each slice's
   walkthrough before the next slice. Here every step ran without those stops, so every design choice the pipeline
-  would have asked about is listed under "Decisions that await the owner" in the slice's note. They are choices, not
+  would have asked about is listed under "Decisions and the owner's verdict" in the slice's note. They are choices, not
   facts: any of them may change when the slice is built for real.
 - **Slice notes live here**, not in GitHub issues: one file per slice with its brief (what was built, the decisions)
   and its walkthrough (the order to read the code in, one tick or frame traced through it, what each test proves, the
