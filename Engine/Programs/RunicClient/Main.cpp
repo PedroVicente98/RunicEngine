@@ -1,31 +1,77 @@
 // RunicClient: the Engine's own game-agnostic client (RunicDocs › Repositories, build targets and
 // processes › Processes). Engine slices show their client results here; it is never shipped.
 //
-// Slice 0 (Build without Godot): the client stands on the Engine's entry point with an empty layer
-// stack and a frame loop paced like a display; it opens no window. WIN-1 (slice 1) puts the window
-// layer at the bottom of its stack, and the renderer slices draw into it.
+// Slice 1 (Window and layers): the window layer (WIN-1, SDL3) at the bottom of the stack, and an
+// event log layer above it that writes every key, text, composition, resize, focus and gamepad
+// event it receives. The renderer slices draw into the window.
 //
-//   RunicClient --quit-after 60
-//       runs 60 frames and exits with code 0 (the CTest programs.runic_client)
+//   RunicClient                      opens a window; close it to exit with code 0
+//   RunicClient --quit-after 60      runs 60 frames and exits (the CTest programs.runic_client,
+//                                    on SDL's offscreen driver)
+//   RunicClient --headless           opens no window (programs.runic_client_headless)
+//   RunicClient --text-input         turns text input on over the whole window, so an input
+//                                    method's composition and committed text are logged
 
 #include "Application.hpp"
 #include "EntryPoint.hpp"
+#include "Layer.hpp"
 #include "Log.hpp"
+#include "WindowLayer.hpp"
 
 #include <cstdint>
 #include <memory>
+#include <string_view>
 #include <utility>
 
 namespace {
 
-using Runic::Application::Application;
-using Runic::Application::ApplicationSpec;
-using Runic::Application::CommandLine;
-using Runic::Application::LoopPolicy;
+using namespace Runic::Application;
+using Runic::Window::TextInputArea;
+using Runic::Window::WindowLayer;
+using Runic::Window::WindowLayerSpec;
 
 constexpr const char *kProgramName = "RunicClient";
-// Until a window paces the loop with its swap chain, frames run at a display's usual rate.
+constexpr const char *kWindowTitle = "RunicClient";
+constexpr std::string_view kTextInputFlag = "--text-input";
+// Until the Renderer paces the loop with its swapchain, frames run at a display's usual rate.
 constexpr std::uint32_t kFramesPerSecond = 60;
+
+// Logs the events that reach it and handles none, so a close request still stops the client.
+class EventLogLayer final : public Layer {
+  public:
+    EventLogLayer(WindowLayer &window, bool textInput) : Layer("EventLog"), m_Window(window), m_TextInput(textInput) {}
+
+    Runic::Core::Result<void> OnAttach(LayerContext &) override {
+        if (m_TextInput && m_Window.GetWindow() != nullptr) {
+            const auto size = m_Window.GetWindow()->DrawableSize();
+            m_Window.GetWindow()->StartTextInput(
+                TextInputArea{0, 0, static_cast<std::int32_t>(size.width), static_cast<std::int32_t>(size.height), 0});
+            RUNIC_LOG_INFO("RUNIC: text input on");
+        }
+        return {};
+    }
+
+    void OnEvent(AppEvent &event) override {
+        if (const KeyEvent *key = event.As<KeyEvent>()) {
+            RUNIC_LOG_INFO("RUNIC: event Key scancode={} key={} modifiers={} {}{}", key->scancode, key->key,
+                           key->modifiers, key->pressed ? "down" : "up", key->repeat ? " repeat" : "");
+        } else if (const TextInputEvent *text = event.As<TextInputEvent>()) {
+            RUNIC_LOG_INFO("RUNIC: event TextInput \"{}\"", text->text.View());
+        } else if (const TextEditingEvent *editing = event.As<TextEditingEvent>()) {
+            RUNIC_LOG_INFO("RUNIC: event TextEditing \"{}\" cursor={}", editing->text.View(), editing->cursor);
+        } else if (const WindowResizeEvent *resize = event.As<WindowResizeEvent>()) {
+            RUNIC_LOG_INFO("RUNIC: event WindowResize {}x{}", resize->width, resize->height);
+        } else if (const GamepadDeviceEvent *pad = event.As<GamepadDeviceEvent>()) {
+            RUNIC_LOG_INFO("RUNIC: event GamepadDevice {} {}", pad->device, pad->connected ? "connected" : "gone");
+        } else if (!event.Is<MouseMoveEvent>() && !event.Is<GamepadAxisEvent>()) {
+            RUNIC_LOG_INFO("RUNIC: event {}", AppEventName(event));
+        }
+    }
+
+  private:
+    WindowLayer &m_Window;
+    bool m_TextInput = false;
+};
 
 } // namespace
 
@@ -33,7 +79,14 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
     ApplicationSpec spec{kProgramName, LoopPolicy::Fixed(kFramesPerSecond),
                          command.QuitAfterFrames().value_or(ApplicationSpec::kRunUntilStopped)};
     auto application = std::make_unique<Application>(std::move(spec));
-    RUNIC_LOG_INFO("RUNIC: {} started (no window until slice 1)", kProgramName);
+    WindowLayerSpec windowSpec;
+    windowSpec.window.title = kWindowTitle;
+    windowSpec.headless = command.Has(Runic::Window::kHeadlessFlag);
+    auto window = std::make_unique<WindowLayer>(std::move(windowSpec));
+    WindowLayer &windowLayer = *window;
+    application->PushLayer(std::move(window));
+    application->PushLayer(std::make_unique<EventLogLayer>(windowLayer, command.Has(kTextInputFlag)));
+    RUNIC_LOG_INFO("RUNIC: {} started", kProgramName);
     return application;
 }
 
