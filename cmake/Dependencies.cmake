@@ -8,7 +8,7 @@ include_guard(GLOBAL)
 # The library IDs are the ones catalog rows list (THIRD_PARTY) and the public-header exceptions name. A package that
 # first links a library without a recipe adds its recipe here, pinned the same way.
 #
-# Presentation libraries (GLFW, Vulkan headers, Dear ImGui, RmlUi...) join with the packages that first link them
+# Presentation libraries (SDL3, Vulkan headers, Dear ImGui, RmlUi...) join with the packages that first link them
 # (WIN-1, REN-1, DEV-1...); Godot is never linked: its code is copied once and rewritten (RunicDocs › Godot-derived
 # code).
 

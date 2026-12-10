@@ -96,9 +96,9 @@ runic_fixture_test(native_target_not_allowed FIXTURE "${F}/native_target_not_all
 
 # ---- headless check ----
 runic_fixture_test(headless_module FIXTURE "${F}/headless_module" EXPECT configure-fail
-    REGEX "RUNIC: headless target Fixture::Alpha reaches presentation target fake_glfw through")
+    REGEX "RUNIC: headless target Fixture::Alpha reaches presentation target fake_sdl through")
 runic_fixture_test(headless_executable FIXTURE "${F}/headless_executable" EXPECT configure-fail
-    REGEX "RUNIC: headless target FixtureServer reaches presentation target fake_glfw through")
+    REGEX "RUNIC: headless target FixtureServer reaches presentation target fake_sdl through")
 runic_fixture_test(headless_executable_clean FIXTURE "${F}/headless_executable" EXPECT pass
     ARGS "-DFIXTURE_CLEAN=ON"
     REGEX "RUNIC: link checks passed")

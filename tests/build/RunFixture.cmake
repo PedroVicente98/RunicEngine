@@ -11,7 +11,7 @@
 #   build-fail      configure succeeds, the build fails and its output matches EXPECT_REGEX
 # EXPECT_REGEX on a passing fixture must match the configure output.
 # TEST_REGEX: run CTest after the build; its output must match (for example a discovered test name).
-# ABSENT: paths relative to WORK that must not exist after configure (for example _deps/glfw-build).
+# ABSENT: paths relative to WORK that must not exist after configure (for example _deps/sdl3-build).
 # ARGS and ABSENT use "|" as separator so they survive add_test().
 # Every fixture gets -DRUNIC_BUILD_TESTS_NESTED=ON: a repository configured as a fixture never registers
 # its own tests/build/ again, so the tests cannot recurse.

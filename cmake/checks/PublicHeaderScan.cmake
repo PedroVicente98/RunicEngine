@@ -46,7 +46,7 @@ _library(meshoptimizer "^meshoptimizer\\.h$" "meshopt_" "")
 _library(bgfx "^(bgfx|bx|bimg)/" "bgfx::" "")
 _library(rmlui "^RmlUi/" "Rml::" "")
 _library(imgui "^imgui" "ImGui::" "")
-_library(glfw "^GLFW/" "glfw[A-Z]" "")
+_library(sdl "^SDL3?/" "SDL_[A-Za-z]" "")
 
 function(_scan_row_value module field out_var)
     set(value "")

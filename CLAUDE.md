@@ -47,7 +47,7 @@ disagree, RunicDocs wins: report the difference. This repository's own documents
 - **Header paths are unique.** Headers are included by their path under `Public/`, and configure fails when two
   modules (or interface targets) of the three repositories export the same path, case ignored: name files after
   what they hold (`PhysicsWorld.hpp`), or put them under a folder the architecture defines.
-- **Public headers carry no library types** (Flecs, Jolt, GLFW, Vulkan, RmlUi, ImGui, BehaviorTree.CPP, Detour,
+- **Public headers carry no library types** (Flecs, Jolt, SDL, Vulkan, RmlUi, ImGui, BehaviorTree.CPP, Detour,
   GameNetworkingSockets). Exactly two exceptions are approved: GLM types under Runic names in Math, and
   BehaviorTree.CPP node base types for Game custom AI nodes. Flecs has none: modules use the Runic API, and the Flecs
   world is reachable only through the opt-in `Runic::ECSNative` target (discouraged). Record a used exception in the
@@ -57,7 +57,7 @@ disagree, RunicDocs wins: report the difference. This repository's own documents
   are the exception). Every derived file carries Godot's MIT header and its line of origin. Third-party code is never
   edited: only Godot's is copied and rewritten. Presentation reads only the extracted RenderFrame, never Flecs, Jolt or
   domain modules.
-- **Headless modules** never link Window, Renderer, Text, UI, Audio, Animation, Camera, DevOverlay, ImGui, GLFW,
+- **Headless modules** never link Window, Renderer, Text, UI, Audio, Animation, Camera, DevOverlay, ImGui, SDL,
   Vulkan or editor code; the configure-time headless check fails the build if they do.
 - **Folders.** A package creates the folders it fills (`Engine/<Group>/<Module>/` with `Public/`,
   `Source/<Subsystem>/`, `Tests/`; `Engine/Programs/` for the Engine's executables), each with a README naming what it

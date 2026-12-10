@@ -204,7 +204,7 @@ runic_mark_presentation(<target>...)   # targets a headless target must never re
 runic_check_headless(<target>...)      # executables and libraries that must stay headless
 ```
 
-- Marked presentation: every module whose row is not `yes` (Window, Renderer, Text, UI, Client, Camera, Animation, Audio, DevOverlay, the tools and the editor modules). Each later package that brings a presentation library (GLFW, Vulkan, ImGui, RmlUi, an audio backend) marks it in the same change.
+- Marked presentation: every module whose row is not `yes` (Window, Renderer, Text, UI, Client, Camera, Animation, Audio, DevOverlay, the tools and the editor modules). Each later package that brings a presentation library (SDL3, Vulkan, ImGui, RmlUi, an audio backend) marks it in the same change.
 - At the end of configure (a deferred call in the top-level directory) every target registered with `runic_check_headless` and every `HEADLESS` module has its full link closure walked (`LINK_LIBRARIES` and `INTERFACE_LINK_LIBRARIES`, through `$<LINK_ONLY:…>`). Reaching a marked target fails configure with the chain, for example `RUNIC: headless target RunicGameServer reaches presentation target Runic::Renderer through Runic::Client`.
 - Unique public header paths (BUILD-2): at the end of configure, every header (`.h`, `.hh`, `.hpp`, `.hxx`, `.inl`, `.ipp`) under each module's `Public/` and each interface target's folder is compared by its path under that root, without case (Windows and macOS file systems ignore it). Two roots exporting one path fail configure, for example `RUNIC: header path RenderData/RenderFrame.hpp is exported by both Runic::Core and RunicGame::Client: …`. RunicGame configures the three repositories together, so its builds compare all three.
 - When every deferred check passes, configure prints `RUNIC: public header paths are unique (<n> headers)` and `RUNIC: link checks passed (<n> targets)`.
@@ -222,7 +222,7 @@ Fetches GoogleTest (decision 2), sets `INSTALL_GTEST OFF` and `gtest_force_share
 
 | Script | Input | Fails when |
 | --- | --- | --- |
-| `PublicHeaderScan.cmake` | `-DROOT=<repo> -DCATALOG=<file>` | A header under a module's `Public/` includes or names a library (Flecs, GLM, Jolt, BehaviorTree.CPP, Detour/Recast, GameNetworkingSockets, gRPC, NATS, Agones, Protobuf, Prometheus, Zstandard, meshoptimizer, bgfx, RmlUi, ImGui, GLFW) without the module's approved exception; or any file of a module uses godot-cpp (the Engine links no Godot) |
+| `PublicHeaderScan.cmake` | `-DROOT=<repo> -DCATALOG=<file>` | A header under a module's `Public/` includes or names a library (Flecs, GLM, Jolt, BehaviorTree.CPP, Detour/Recast, GameNetworkingSockets, gRPC, NATS, Agones, Protobuf, Prometheus, Zstandard, meshoptimizer, bgfx, RmlUi, ImGui, SDL) without the module's approved exception; or any file of a module uses godot-cpp (the Engine links no Godot) |
 | `SourceIncludeScan.cmake` | `-DROOT=<repo>` | Any file includes a path inside another module's `Source/` |
 | `CatalogSync.cmake` | `-DCATALOG=<file> -DDOCS=<RunicDocs note> -DTABLE=<engine\|platform\|game>` | A module, its group, an allowed module dependency or its Headless value differs between the catalog and its table in RunicDocs › Repositories, build targets and processes |
 | `DocsCheck.cmake` | `-DCHANGED=<file> -DROOT=<repo> [-DRULES=<file>]` | A code change under a module folder has no change to that module's `ARCHITECTURE.md` (its contract and package status; a README-only change needs none) |
