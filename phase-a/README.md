@@ -14,7 +14,7 @@ was built, how the code is organized, how to read and run it, the decisions take
 
 | Slice | Packages | Status | Note |
 | --- | --- | --- | --- |
-| 0 · Build without Godot | BUILD-1, BUILD-2, MATH-1 | In progress | — |
+| 0 · Build without Godot | BUILD-1, BUILD-2, MATH-1 | Done (10 December 2026) | [slice-00](slice-00-build-without-godot.md) |
 | 1 · Window and layers | CORE-1, APP-1, WIN-1 | Not started | — |
 | G1 · RunicGame on the Engine | GAME-0 (RunicGame) | Not started | — |
 | 2 · Render device | REN-1 | Not started | — |
@@ -44,3 +44,9 @@ was built, how the code is organized, how to read and run it, the decisions take
 ## Open items for the owner
 
 Collected here as they come up, and repeated in the slice notes.
+
+- Slice 0: RunicDocs `52a937b` and `033ee50` (the Engine and Game module tables) wait on local `main` for your OK to
+  push; the submodule pins in RunicPlatform and RunicGame move when the phase merges; RunicGame's
+  `runic.project.json` stays until GAME-1.
+- Pushes: `main` in the four repositories (the preview merges of 2026-12-10) and every `phase/a` branch are local
+  only; nothing is pushed without your OK.
