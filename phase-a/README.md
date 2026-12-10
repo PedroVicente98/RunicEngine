@@ -16,7 +16,7 @@ was built, how the code is organized, how to read and run it, the decisions take
 | --- | --- | --- | --- |
 | 0 · Build without Godot | BUILD-1, BUILD-2, MATH-1 | Done (10 December 2026) | [slice-00](slice-00-build-without-godot.md) |
 | 1 · Window and layers | CORE-1, APP-1, WIN-1 | Done (10 December 2026) | [slice-01](slice-01-window-and-layers.md) |
-| G1 · RunicGame on the Engine | GAME-0 (RunicGame) | Not started | — |
+| G1 · RunicGame on the Engine | GAME-0 (RunicGame) | Done (10 December 2026) | [slice-G1](slice-G1-runicgame-on-the-engine.md) |
 | 2 · Render device | REN-1 | Not started | — |
 | 3 · Shaders | REN-2 | Not started | — |
 | 4 · First lit scene | REN-3 | Not started | — |
