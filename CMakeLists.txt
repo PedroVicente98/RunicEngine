@@ -6,14 +6,11 @@ set_property(GLOBAL PROPERTY RUNIC_ENGINE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR
 
 # ---- 1. What this configuration builds ----------------------------------------------------------------------
 option(RUNIC_ENGINE_BUILD_TESTS "Module tests (GoogleTest), the BUILD-1 acceptance tests and the scans" ${PROJECT_IS_TOP_LEVEL})
-option(RUNIC_ENGINE_ENABLE_PRESENTATION "Godot as a library: godot-cpp, libgodot, Runic::GodotBridge" ${PROJECT_IS_TOP_LEVEL})
-option(RUNIC_ENGINE_BUILD_TOOLS "The RunicEditor and Runic::GodotTools (never shipped)" ${PROJECT_IS_TOP_LEVEL})
+option(RUNIC_ENGINE_ENABLE_PRESENTATION "Presentation modules (Window, Renderer, Text, UI, Audio...) and RunicClient" ${PROJECT_IS_TOP_LEVEL})
+option(RUNIC_ENGINE_BUILD_TOOLS "Tools and editor modules: the Cooker, the Importer, the RunicEditor (never shipped)" ${PROJECT_IS_TOP_LEVEL})
 option(RUNIC_ENGINE_BUILD_PROGRAMS "The Engine's own RunicServer, RunicClient and RunicBot (never shipped)" ${PROJECT_IS_TOP_LEVEL})
 set(RUNIC_ENGINE_MODULES "ALL" CACHE STRING
     "Engine modules to configure: ALL, or module and interface-target names (plus what their catalog rows allow)")
-if(RUNIC_ENGINE_BUILD_TOOLS AND NOT RUNIC_ENGINE_ENABLE_PRESENTATION)
-    message(FATAL_ERROR "RUNIC: the RunicEditor needs Godot; enable RUNIC_ENGINE_ENABLE_PRESENTATION or disable RUNIC_ENGINE_BUILD_TOOLS.")
-endif()
 if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 endif()
@@ -31,13 +28,6 @@ endif()
 # Recipes only (BUILD-2): a library is fetched when a configured module links it. The transitional Runic::Runtime
 # bundle went with slice 1 (decision D1), once RunicGame's executables linked per-module targets (GAME-0).
 include(Dependencies)
-if(RUNIC_ENGINE_ENABLE_PRESENTATION)
-    include(RunicGodot)
-    runic_godot_setup()
-    # A copy of the neutral spike project, so the editor's .godot/ import cache stays out of the sources.
-    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/tests/godot/SpikeProject" DESTINATION "${CMAKE_BINARY_DIR}/godot")
-    set_property(GLOBAL PROPERTY RUNIC_GODOT_SPIKE_PROJECT "${CMAKE_BINARY_DIR}/godot/SpikeProject")
-endif()
 
 # ---- 4. Modules (Engine/<Group>/<Module>/) and the Engine's programs (Engine/Programs/<Program>/) ---------
 add_subdirectory(Engine)

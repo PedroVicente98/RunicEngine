@@ -1,15 +1,14 @@
 # Public-header scan (BUILD-1; RunicDocs › Modules, work packages and the implementation contract › Automated
-# checks: "Library types in Public/, and Godot types outside GodotBridge and GodotTools").
+# checks: "Library types in Public/"; Godot itself is never linked: its code is copied once and rewritten in Runic
+# types, RunicDocs › Godot-derived code).
 #
 #   cmake -DROOT=<repository> -DCATALOG=<catalog file> -P PublicHeaderScan.cmake
 #
 # Fails when
 #   1. a header under a module's Public/ includes or names a third-party library, unless the module's catalog
-#      row lists the matching approved exception (glm in Core, BehaviorTree.CPP node base types, godot-cpp
-#      types in GodotTools). Flecs has no exception: the opt-in Runic::ECSNative target keeps its headers
+#      row lists the matching approved exception (glm in Math, BehaviorTree.CPP node base types). Flecs has no exception: the opt-in Runic::ECSNative target keeps its headers
 #      outside Public/;
-#   2. any file of a module includes or names Godot or godot-cpp, unless that module may use Godot: its row
-#      lists godot-cpp or libgodot as a third party, or allows Runic::GodotTools (the game's editor library).
+#   2. any file of a module includes or names godot-cpp or the GDExtension interface: the Engine links no Godot.
 cmake_minimum_required(VERSION 3.24)
 foreach(required ROOT CATALOG)
     if(NOT DEFINED ${required})
@@ -57,14 +56,9 @@ function(_scan_row_value module field out_var)
     set(${out_var} "${value}" PARENT_SCOPE)
 endfunction()
 
+# No module may use godot-cpp or link libgodot since slice 0 (BUILD-1, v5).
 function(_scan_module_may_use_godot module out_var)
-    _scan_row_value("${module}" THIRD_PARTY third)
-    _scan_row_value("${module}" ALLOWS allows)
-    set(may FALSE)
-    if("godot-cpp" IN_LIST third OR "libgodot" IN_LIST third OR "Runic::GodotTools" IN_LIST allows)
-        set(may TRUE)
-    endif()
-    set(${out_var} ${may} PARENT_SCOPE)
+    set(${out_var} FALSE PARENT_SCOPE)
 endfunction()
 
 runic_scan_files("${ROOT}" files)
@@ -104,7 +98,7 @@ foreach(file IN LISTS files)
 
         if(library STREQUAL "godot-cpp" AND NOT may_use_godot)
             list(APPEND errors
-                "RUNIC: ${file}: uses Godot (${hit}) in module ${module}: Godot and godot-cpp appear only in GodotBridge and GodotTools (and the game's editor library)")
+                "RUNIC: ${file}: uses Godot (${hit}) in module ${module}: the Engine links no Godot: derived code is copied and rewritten in Runic types")
             continue()
         endif()
         if(in_public)

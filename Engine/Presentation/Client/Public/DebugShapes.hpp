@@ -38,7 +38,7 @@ struct RenderIdentity {
 inline constexpr std::string_view kDebugShapeName = "engine:debug_shape";
 inline constexpr std::string_view kRenderIdentityName = "engine:render_identity";
 
-// Registers DebugShape and RenderIdentity (and World's components) in a world. Calling it again
+// Registers DebugShape and RenderIdentity (and Spatial's components) in a world. Calling it again
 // does nothing.
 void RegisterClientComponents(ECS::EntityWorld &world);
 
@@ -66,7 +66,7 @@ class DebugShapeExtractor final : public Extractor {
     DebugShapeStats Stats() const noexcept { return m_Stats; }
 
   private:
-    ECS::EntityQuery<const World::WorldTransform, const DebugShape, const RenderIdentity> m_Shapes;
+    ECS::EntityQuery<const Spatial::WorldTransform, const DebugShape, const RenderIdentity> m_Shapes;
     RenderData::ShapeInstanceWriter m_Writer;
     DebugShapeStats m_Stats;
 };

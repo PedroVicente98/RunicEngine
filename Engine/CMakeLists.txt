@@ -13,8 +13,8 @@ runic_add_catalog_modules(ROOT "${CMAKE_CURRENT_SOURCE_DIR}" LAYOUT GROUP
 
 # Engine/Programs/<Program>/ holds the executables the Engine owns. They are composition roots, not modules: no
 # catalog row, no Public/ folder. Each joins the build when its folder has a CMakeLists.txt, which the package that
-# shows its result writes (decided 2026-11-12: APP-1 creates RunicServer, GDB-1 creates RunicClient). RunicServer and
-# RunicBot need RUNIC_ENGINE_BUILD_PROGRAMS, RunicClient also presentation, the RunicEditor the tools.
+# shows its result writes (decided 2026-11-12). RunicServer and RunicBot need RUNIC_ENGINE_BUILD_PROGRAMS, RunicClient
+# also presentation, the RunicEditor and runic-cook the tools.
 macro(_runic_add_program program)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Programs/${program}/CMakeLists.txt")
         add_subdirectory(Programs/${program})
@@ -29,4 +29,5 @@ if(RUNIC_ENGINE_BUILD_PROGRAMS)
 endif()
 if(RUNIC_ENGINE_BUILD_TOOLS)
     _runic_add_program(RunicEditor)
+    _runic_add_program(runic-cook)
 endif()

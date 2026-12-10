@@ -38,7 +38,7 @@ SimulationRuntime::State::State(const SimulationSpec &spec)
     : id(spec.id), metrics(spec.metrics), workers(Core::WorkerPoolSpec{spec.workers}),
       states(entities), hub(spec.id), stateEntered(hub, kStateEnteredBufferName),
       stateExited(hub, kStateExitedBufferName), stateFacts(stateEntered, stateExited) {
-    World::RegisterWorldComponents(entities);
+    Spatial::RegisterWorldComponents(entities);
     states.SetFactSink(&stateFacts);
 }
 

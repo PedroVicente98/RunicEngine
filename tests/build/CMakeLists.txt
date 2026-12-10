@@ -154,7 +154,7 @@ if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND NOT CMAKE_HO
 endif()
 
 # ---- the Engine itself: headless configure, no presentation library configured ----
-# No godot-cpp build tree, no libgodot stage and no Godot stamp: the headless Engine never configures Godot.
+# No godot-cpp build tree and no libgodot: no configuration of the Engine builds Godot (v5, slice 0).
 runic_fixture_test(engine_headless_configure FIXTURE "${RUNIC_BUILD_TESTS_ENGINE}" EXPECT pass
     ARGS "-DRUNIC_ENGINE_ENABLE_PRESENTATION=OFF"
          "-DRUNIC_ENGINE_BUILD_TOOLS=OFF" "-DRUNIC_ENGINE_BUILD_TESTS=OFF"
@@ -182,18 +182,11 @@ runic_script_test(docs_check_complete
     SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/DocsCheck.cmake" EXPECT pass
     ARGS "-DROOT=${S}/docs_check" "-DCHANGED=${S}/docs_check/changes_with_docs.txt")
 
-# ---- v4: Godot appears only in GodotBridge and GodotTools ----
+# ---- No module uses godot-cpp (v5: Godot is never linked) ----
 runic_script_test(public_header_godot_outside
     SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/PublicHeaderScan.cmake" EXPECT fail
     REGEX "RUNIC:[^\n]*PhysicsView\\.cpp[^\n]*Godot"
     ARGS "-DROOT=${S}/godot_outside" "-DCATALOG=${S}/godot_outside/catalog.cmake")
-runic_script_test(public_header_godot_bridge
-    SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/PublicHeaderScan.cmake" EXPECT fail
-    REGEX "RUNIC:[^\n]*BridgeView\\.hpp[^\n]*godot-cpp"
-    ARGS "-DROOT=${S}/godot_bridge_public" "-DCATALOG=${S}/godot_bridge_public/catalog.cmake")
-runic_script_test(public_header_godot_tools
-    SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/PublicHeaderScan.cmake" EXPECT pass
-    ARGS "-DROOT=${S}/godot_tools_public" "-DCATALOG=${S}/godot_tools_public/catalog.cmake")
 
 # ---- CI hardening: every Action pinned to a full commit SHA (security requirement of BUILD-1) ----
 runic_script_test(workflow_pin_tag

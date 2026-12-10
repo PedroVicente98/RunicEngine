@@ -162,8 +162,8 @@ class SimulationRuntime {
     // thread, the simulation's driving thread.
     void RunMasterTick();
 
-    // The simulation's entities, with the world's components registered (World::WorldTransform,
-    // World::Region), and their states. Modules register their components, declare their states
+    // The simulation's entities, with the world's components registered (Spatial::WorldTransform,
+    // Spatial::Region), and their states. Modules register their components, declare their states
     // and make their queries here at setup; systems change them in their phases.
     ECS::EntityWorld &Entities() noexcept;
     ECS::EntityStates &States() noexcept;

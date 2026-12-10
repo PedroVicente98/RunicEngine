@@ -2,69 +2,32 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Engine: configure (debug)",
-      "type": "process",
-      "command": "cmake",
-      "args": ["--preset", "debug"],
-      "options": { "cwd": "${workspaceFolder}" },
-      "problemMatcher": []
-    },
-    {
-      "label": "Engine: build (debug)",
-      "detail": "Helpers, godot-cpp, GodotBridge, GodotTools, the RunicEditor, the tests; libgodot (editor and template) is built from external/godot on the first build",
-      "type": "process",
-      "command": "cmake",
-      "args": ["--build", "--preset", "debug"],
-      "options": { "cwd": "${workspaceFolder}" },
-      "dependsOn": "Engine: configure (debug)",
+      "label": "Engine: configure and build (debug)",
+      "type": "shell",
+      "command": "cmake --preset debug && cmake --build --preset debug",
       "group": { "kind": "build", "isDefault": true },
+      "detail": "Every configured module, presentation and tools included, the Engine's programs and the tests",
       "problemMatcher": ["$gcc"]
     },
     {
-      "label": "Engine: build libgodot (editor and template)",
-      "type": "process",
-      "command": "cmake",
-      "args": ["--build", "--preset", "libgodot"],
-      "options": { "cwd": "${workspaceFolder}" },
-      "dependsOn": "Engine: configure (debug)",
-      "problemMatcher": []
+      "label": "Engine: test (debug)",
+      "type": "shell",
+      "command": "ctest --preset debug",
+      "group": "test",
+      "detail": "Module tests, the build tests, the scans and the program checks"
     },
     {
-      "label": "Engine: test (all)",
-      "detail": "Module tests, the BUILD-1 acceptance tests, the scans and the Godot spike tests",
-      "type": "process",
-      "command": "ctest",
-      "args": ["--preset", "debug"],
-      "options": { "cwd": "${workspaceFolder}" },
-      "dependsOn": "Engine: build (debug)",
-      "group": { "kind": "test", "isDefault": true },
-      "problemMatcher": []
-    },
-    {
-      "label": "Engine: test (Godot spike: editor and runtime)",
-      "type": "process",
-      "command": "ctest",
-      "args": ["--preset", "godot"],
-      "options": { "cwd": "${workspaceFolder}" },
-      "dependsOn": "Engine: build (debug)",
-      "problemMatcher": []
-    },
-    {
-      "label": "Engine: test (checks)",
-      "detail": "Public-header scan, source-include scan, catalog sync, docs check, workflow pins",
-      "type": "process",
-      "command": "ctest",
-      "args": ["--preset", "checks"],
-      "options": { "cwd": "${workspaceFolder}" },
-      "dependsOn": "Engine: configure (debug)",
-      "problemMatcher": []
-    },
-    {
-      "label": "Engine: configure and build (headless)",
-      "detail": "Proves the Engine configures and builds with no Godot and no graphics library",
+      "label": "Engine: headless build and test",
       "type": "shell",
       "command": "cmake --preset headless && cmake --build --preset headless && ctest --preset headless",
-      "options": { "cwd": "${workspaceFolder}" },
+      "detail": "What a server is built from: no presentation and no tools",
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Engine: sanitizers (ASan+UBSan, then TSan)",
+      "type": "shell",
+      "command": "for p in asan tsan; do cmake --preset $p && cmake --build --preset $p && ctest --preset $p || exit 1; done",
+      "detail": "The headless modules and programs under AddressSanitizer with UBSan, then ThreadSanitizer",
       "problemMatcher": ["$gcc"]
     }
   ]

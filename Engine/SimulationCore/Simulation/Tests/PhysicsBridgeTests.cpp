@@ -44,7 +44,7 @@ WorldPosition At(WorldPosition origin, double x, double y, double z) {
 ECS::Entity Place(SimulationRuntime &runtime, WorldPosition position) {
     ECS::EntityWorld &entities = runtime.Entities();
     const ECS::Entity entity = entities.Create();
-    entities.Set(entity, World::WorldTransform{position});
+    entities.Set(entity, Spatial::WorldTransform{position});
     return entity;
 }
 
@@ -100,7 +100,7 @@ TEST(PhysicsBridge, TheCapsulesTransformMatchesItsCharacterAfterEveryStep) {
     AddRealtime(runtime, RealtimePhase::Queries, [&](const TickContext &) {
         const PhysicsCharacter &character = entities.Get<PhysicsCharacter>(walker);
         const WorldPosition feet = bridge.World().Character(character.handle).pose.position;
-        const WorldPosition transform = entities.Get<World::WorldTransform>(walker).position;
+        const WorldPosition transform = entities.Get<Spatial::WorldTransform>(walker).position;
         EXPECT_EQ(transform.x, feet.x); // exactly, every step
         EXPECT_EQ(transform.y, feet.y);
         EXPECT_EQ(transform.z, feet.z);
@@ -111,7 +111,7 @@ TEST(PhysicsBridge, TheCapsulesTransformMatchesItsCharacterAfterEveryStep) {
     }
     EXPECT_EQ(checked, kTwoSeconds);
     // It walked about 4 m in two seconds (less the first tick, before it had its character).
-    const WorldPosition end = entities.Get<World::WorldTransform>(walker).position;
+    const WorldPosition end = entities.Get<Spatial::WorldTransform>(walker).position;
     EXPECT_NEAR(end.x - kFarAway.x, kWalkMps * (kTwoSeconds - 1) / 30.0, 0.03);
     EXPECT_NEAR(end.y - kFarAway.y, 0.0, 0.03);
     // The move lasts one step: the bridge cleared it.
@@ -197,25 +197,25 @@ TEST(PhysicsBridge, KinematicTargetsGoInAndDynamicPosesComeOut) {
 
     // Gameplay slides the kinematic entity 1 m/s along +Z in the Movement phase.
     AddRealtime(runtime, RealtimePhase::Movement, [&](const TickContext &context) {
-        entities.Get<World::WorldTransform>(mover).position.z += context.dt;
+        entities.Get<Spatial::WorldTransform>(mover).position.z += context.dt;
     });
     AddRealtime(runtime, RealtimePhase::Queries, [&](const TickContext &) {
         const Physics::Pose crateBody =
             bridge.World().BodyPose(entities.Get<PhysicsBody>(crate).handle);
-        const World::WorldTransform &crateTransform = entities.Get<World::WorldTransform>(crate);
+        const Spatial::WorldTransform &crateTransform = entities.Get<Spatial::WorldTransform>(crate);
         EXPECT_EQ(crateTransform.position.y, crateBody.position.y); // written back exactly
         EXPECT_EQ(crateTransform.rotation, crateBody.rotation);
         const Physics::Pose doorBody =
             bridge.World().BodyPose(entities.Get<PhysicsBody>(mover).handle);
-        EXPECT_NEAR(doorBody.position.z, entities.Get<World::WorldTransform>(mover).position.z,
+        EXPECT_NEAR(doorBody.position.z, entities.Get<Spatial::WorldTransform>(mover).position.z,
                     1e-6); // reached its target
     });
     for (int tick = 0; tick < kTwoSeconds; ++tick) {
         RunRealtimeTick(runtime);
     }
     // The crate fell and rests on the floor; the door went where its entity went.
-    EXPECT_NEAR(entities.Get<World::WorldTransform>(crate).position.y - kFarAway.y, 0.5, 0.025);
-    EXPECT_NEAR(entities.Get<World::WorldTransform>(mover).position.z - kFarAway.z, 2.0, 1e-3);
+    EXPECT_NEAR(entities.Get<Spatial::WorldTransform>(crate).position.y - kFarAway.y, 0.5, 0.025);
+    EXPECT_NEAR(entities.Get<Spatial::WorldTransform>(mover).position.z - kFarAway.z, 2.0, 1e-3);
 }
 
 TEST(PhysicsBridge, AContactReachesTheNextPhaseAsAFact) {
@@ -286,7 +286,7 @@ TEST(PhysicsBridge, AnEntityGetsATransformFromItsDescriptionWhenItHasNone) {
     const ECS::Entity post = entities.Create();
     bridge.AddBody(post, desc);
     RunRealtimeTick(runtime);
-    EXPECT_EQ(entities.Get<World::WorldTransform>(post).position.y, 5.0);
+    EXPECT_EQ(entities.Get<Spatial::WorldTransform>(post).position.y, 5.0);
     EXPECT_EQ(bridge.World().BodyPose(entities.Get<PhysicsBody>(post).handle).position.z, 6.0);
 }
 

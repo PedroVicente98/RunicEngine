@@ -40,7 +40,7 @@ class ClientCamera {
     const CameraLens &Lens() const noexcept { return m_Lens; }
 
     // Takes the followed entity's place from world. An entity that is gone or has no
-    // World::WorldTransform ends the following and leaves the camera where it was.
+    // Spatial::WorldTransform ends the following and leaves the camera where it was.
     void Update(const ECS::EntityWorld &world) noexcept;
 
     Core::WorldPosition Eye() const noexcept { return m_Eye; }

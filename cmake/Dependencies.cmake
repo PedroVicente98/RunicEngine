@@ -2,14 +2,15 @@ include_guard(GLOBAL)
 
 # The Engine's pinned headless third parties as recipes (cmake/RunicThirdParty.cmake, BUILD-2). Nothing is fetched
 # here: a recipe runs once, when a configured module links its library. Every archive is pinned and SHA-256 checked. Sources live in external/<name>-<version>
-# (git-ignored, next to the Godot submodules); generated files and compiled libraries stay in each consumer's build
+# (git-ignored); generated files and compiled libraries stay in each consumer's build
 # tree. Each recipe is a function, so upstream build options stay out of consumer directories.
 #
 # The library IDs are the ones catalog rows list (THIRD_PARTY) and the public-header exceptions name. A package that
 # first links a library without a recipe adds its recipe here, pinned the same way.
 #
-# Presentation is Godot (cmake/RunicGodot.cmake): GLFW, bgfx, bx, bimg and Dear ImGui of the v3 architecture are no
-# longer part of the Engine (RunicDocs › Godot integration; Decisions log › Rendering, UI).
+# Presentation libraries (GLFW, Vulkan headers, Dear ImGui, RmlUi...) join with the packages that first link them
+# (WIN-1, REN-1, DEV-1...); Godot is never linked: its code is copied once and rewritten (RunicDocs › Godot-derived
+# code).
 
 # ---- Flecs 4.2.0: C++ bindings over the static C core (private to Runic::ECS) ----
 function(_runic_recipe_flecs)
@@ -23,7 +24,7 @@ function(_runic_recipe_flecs)
 endfunction()
 runic_third_party_recipe(flecs TARGETS flecs::flecs_static FETCH _runic_recipe_flecs)
 
-# ---- GLM 1.0.3: header-only mathematics (Core's approved public exception) ----
+# ---- GLM 1.0.3: header-only mathematics (Math's approved public exception) ----
 function(_runic_recipe_glm)
     set(GLM_BUILD_LIBRARY OFF)
     set(GLM_BUILD_TESTS OFF)

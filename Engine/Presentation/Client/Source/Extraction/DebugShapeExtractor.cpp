@@ -14,7 +14,7 @@ constexpr std::string_view kDrawableQueryName = "engine:debug_shapes";
 } // namespace
 
 void RegisterClientComponents(ECS::EntityWorld &world) {
-    World::RegisterWorldComponents(world);
+    Spatial::RegisterWorldComponents(world);
     if (!world.IsRegistered<DebugShape>()) {
         world.RegisterComponent<DebugShape>(kDebugShapeName);
     }
@@ -34,7 +34,7 @@ ECS::EntityWorld &Registered(ECS::EntityWorld &world) {
 
 DebugShapeExtractor::DebugShapeExtractor(ECS::EntityWorld &world, std::uint32_t capacity)
     : m_Shapes(Registered(world)
-                   .MakeQuery<const World::WorldTransform, const DebugShape, const RenderIdentity>(
+                   .MakeQuery<const Spatial::WorldTransform, const DebugShape, const RenderIdentity>(
                        kDrawableQueryName)),
       m_Writer(capacity) {}
 
@@ -43,7 +43,7 @@ void DebugShapeExtractor::Extract(const ExtractionView &view, RenderData::Render
         static_cast<double>(view.drawDistanceM) * static_cast<double>(view.drawDistanceM);
     DebugShapeStats stats;
     m_Writer.Begin(frame.shapes, view.origin);
-    m_Shapes.Each([&](ECS::Entity, const World::WorldTransform &transform, const DebugShape &shape,
+    m_Shapes.Each([&](ECS::Entity, const Spatial::WorldTransform &transform, const DebugShape &shape,
                       const RenderIdentity &identity) {
         const Core::WorldPosition center = transform.position + transform.rotation * shape.offset;
         if (Core::DistanceSq(center, view.camera) > drawDistanceSq) {

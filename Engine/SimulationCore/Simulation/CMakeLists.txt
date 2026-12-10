@@ -5,5 +5,5 @@
 # ARCHITECTURE.md.
 runic_add_module(Simulation
     GROUP SimulationCore
-    PUBLIC_DEPS Runic::Core Runic::Application Runic::ECS Runic::Events Runic::World Runic::Physics
+    PUBLIC_DEPS Runic::Core Runic::Application Runic::ECS Runic::Events Runic::Spatial Runic::Physics
     HEADLESS)

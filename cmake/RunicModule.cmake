@@ -22,14 +22,13 @@ include("${CMAKE_CURRENT_LIST_DIR}/RunicChecks.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/RunicTesting.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/RunicThirdParty.cmake")
 
-# The three approved public-header exceptions and the library each one lets through (RunicDocs › Module
-# contract, decided 2026-11-12): GLM math types in Core, BehaviorTree.CPP node base types for Game custom AI nodes,
-# godot-cpp types in GodotTools. Flecs has none: the Flecs world is reachable only through Runic::ECSNative (ECS-1).
+# The two approved public-header exceptions and the library each one lets through (RunicDocs › Module contract):
+# GLM types under Runic names in Math, BehaviorTree.CPP node base types for Game custom AI nodes. Flecs has none: the Flecs world is reachable only through Runic::ECSNative (ECS-1).
 # Constants live inside functions: this file is included once (include_guard), from whichever directory
 # comes first, so a directory-scope variable would be invisible to the Platform's and the Game's scopes.
 function(_runic_public_exceptions out_ids out_libraries)
-    set(${out_ids} "glm" "behaviortree-nodes" "godot-cpp" PARENT_SCOPE)
-    set(${out_libraries} "glm" "behaviortree" "godot-cpp" PARENT_SCOPE)
+    set(${out_ids} "glm" "behaviortree-nodes" PARENT_SCOPE)
+    set(${out_libraries} "glm" "behaviortree" PARENT_SCOPE)
 endfunction()
 
 function(_runic_public_exception_library exception out_var)

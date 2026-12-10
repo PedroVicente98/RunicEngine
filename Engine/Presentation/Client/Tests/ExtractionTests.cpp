@@ -47,7 +47,7 @@ ExtractionView ViewFrom(WorldPosition camera, float drawDistanceM = 100.0f) {
 ECS::Entity MakeDrawable(ECS::EntityWorld &world, std::uint64_t id, WorldPosition position,
                          const DebugShape &shape = {}) {
     const ECS::Entity entity = world.Create();
-    world.Set(entity, World::WorldTransform{position, World::kNoRotation});
+    world.Set(entity, Spatial::WorldTransform{position, Spatial::kNoRotation});
     world.Set(entity, shape);
     world.Set(entity, RenderIdentity{RenderInstanceId(id)});
     return entity;
@@ -128,7 +128,7 @@ TEST(DebugShapeExtractor, TheOffsetTurnsWithTheEntity) {
     shape.offset = Vec3(1.0f, 0.0f, 0.0f);
     const ECS::Entity entity = MakeDrawable(world, 1, {}, shape);
     const Core::Quat quarterTurnAboutY{0.70710678f, 0.0f, 0.70710678f, 0.0f};
-    world.Get<World::WorldTransform>(entity).rotation = quarterTurnAboutY;
+    world.Get<Spatial::WorldTransform>(entity).rotation = quarterTurnAboutY;
 
     RenderFrame frame(kSmallFrame);
     extractor.Extract(ViewFrom({}), frame);
@@ -143,10 +143,10 @@ TEST(DebugShapeExtractor, OnlyEntitiesWithAPlaceAShapeAndAnIdentityAreDrawn) {
     DebugShapeExtractor extractor(world, kSmallFrame.shapeInstances);
     MakeDrawable(world, 1, {});
     const ECS::Entity noIdentity = world.Create();
-    world.Set(noIdentity, World::WorldTransform{});
+    world.Set(noIdentity, Spatial::WorldTransform{});
     world.Set(noIdentity, DebugShape{});
     const ECS::Entity noShape = world.Create();
-    world.Set(noShape, World::WorldTransform{});
+    world.Set(noShape, Spatial::WorldTransform{});
     world.Set(noShape, RenderIdentity{RenderInstanceId(2)});
 
     RenderFrame frame(kSmallFrame);
@@ -196,7 +196,7 @@ TEST(DebugShapeExtractor, AnEntityThatMovesIsListedAsChanged) {
     extractor.Extract(ViewFrom({}), frame);
     const std::uint64_t revision = frame.shapes.Revision();
 
-    world.Get<World::WorldTransform>(walker).position.z += 0.5;
+    world.Get<Spatial::WorldTransform>(walker).position.z += 0.5;
     extractor.Extract(ViewFrom({}), frame);
     EXPECT_EQ(frame.shapes.Revision(), revision + 1);
     ASSERT_EQ(frame.shapes.Changed().size(), 1u);

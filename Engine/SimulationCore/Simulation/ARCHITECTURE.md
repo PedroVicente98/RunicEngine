@@ -160,7 +160,7 @@ Catalog row: Core, Application, ECS, Events, World, Physics, Content. SIM-1 link
 layer is an `Application::Layer`, and the public headers use Core's time, ID, pool, metrics and configuration types).
 SIM-2 adds ECS and Events (PUBLIC: `SimulationRuntime.hpp` hands out the `EntityWorld`, `EntityStates`, `EventHub` and
 two `EventBuffer`s) and World (PUBLIC: the runtime registers World's components on its entities, and every user of
-those entities places them with `World::WorldTransform` and `World::Region`). SIM-8 adds Physics (PUBLIC:
+those entities places them with `Spatial::WorldTransform` and `Spatial::Region`). SIM-8 adds Physics (PUBLIC:
 `PhysicsBridge.hpp` hands out the `PhysicsWorld` and puts its handles in components). The ECS native target is not
 linked; Content is not linked yet.
 

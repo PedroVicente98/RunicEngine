@@ -42,7 +42,7 @@ from that origin, and the frame alone describes what is drawn: GodotBridge needs
 Presentation layer reads the world. The layer empties the frame's debug geometry before its extractors run (the slot
 still holds what it carried three frames ago); every other kind is emptied by its one writer.
 
-**The shape rule:** an entity is drawn as a debug shape when it has a `World::WorldTransform`, a `DebugShape` and a
+**The shape rule:** an entity is drawn as a debug shape when it has a `Spatial::WorldTransform`, a `DebugShape` and a
 `RenderIdentity`, and its shape's center is within the draw distance (the lens's far plane) of the camera. The
 extractor writes it through a `RenderData::ShapeInstanceWriter`, so a shape that did not move in the world is
 unchanged however the camera moves, and a frame in which nothing moved keeps its revision.

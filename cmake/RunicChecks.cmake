@@ -1,7 +1,7 @@
 # Link checks run at the end of configure (BUILD-1). Contract: cmake/README.md.
 #
-#   runic_mark_presentation(<target>...)   targets a headless target must never reach (libgodot, godot-cpp,
-#                                          GodotBridge, GodotTools, an audio backend, editor code)
+#   runic_mark_presentation(<target>...)   targets a headless target must never reach (Window, Renderer,
+#                                          Text, UI, Audio, Animation, Camera, DevOverlay, ImGui, GLFW, Vulkan, editor code)
 #   runic_check_headless(<target>...)      executables and libraries that must stay headless (GameServer)
 #
 # At the end of configure every target registered with runic_check_headless and every module created with

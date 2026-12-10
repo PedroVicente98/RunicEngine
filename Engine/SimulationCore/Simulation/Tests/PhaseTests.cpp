@@ -288,10 +288,10 @@ TEST(Barriers, EventIdsComeFromTheSimulationInTheSameOrderOnEveryRun) {
 TEST(SimulationRuntime, OwnsAnEntityWorldWithTheWorldsComponentsRegistered) {
     SimulationRuntime runtime;
     ECS::EntityWorld &entities = runtime.Entities();
-    EXPECT_TRUE(entities.IsRegistered<World::WorldTransform>());
-    EXPECT_TRUE(entities.IsRegistered<World::Region>());
+    EXPECT_TRUE(entities.IsRegistered<Spatial::WorldTransform>());
+    EXPECT_TRUE(entities.IsRegistered<Spatial::Region>());
     const ECS::Entity entity = entities.Create();
-    entities.Set(entity, World::WorldTransform{});
-    EXPECT_TRUE(entities.Has<World::WorldTransform>(entity));
+    entities.Set(entity, Spatial::WorldTransform{});
+    EXPECT_TRUE(entities.Has<Spatial::WorldTransform>(entity));
     EXPECT_EQ(runtime.EventHub().BufferCount(), 2u); // the state facts
 }

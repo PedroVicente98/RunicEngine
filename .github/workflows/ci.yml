@@ -28,15 +28,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: godot-cpp (pinned submodule; libgodot is built in the godot job)
-        run: git submodule update --init --depth 1 external/godot-cpp
       - name: Tools
         run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Configure (warnings as errors)
         run: cmake --preset ci-${{ matrix.compiler }}
       - name: Build
         run: cmake --build --preset ci-${{ matrix.compiler }}
-      - name: Test (module, build and checks; Godot runtime tests skip without libgodot)
+      - name: Test (module, build, checks and programs)
         run: ctest --preset ci-${{ matrix.compiler }}
 
   headless:
@@ -53,38 +51,32 @@ jobs:
           persist-credentials: false
       - name: Tools
         run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Configure with no Godot and no graphics library (the configure-time headless check runs)
+      - name: Configure with no presentation and no tools (the configure-time headless check runs)
         run: cmake --preset headless -DRUNIC_DOCS_DIR="${{ github.workspace }}/RunicDocs"
       - name: Build
         run: cmake --build --preset headless
       - name: Checks (public headers, source includes, catalog sync, workflow pins)
         run: ctest --preset headless -L checks
 
-  godot:
-    name: godot (libgodot from source, GDT-1 spike)
+  sanitizers:
+    name: sanitizers-${{ matrix.preset }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [asan, tsan]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Godot and godot-cpp (pinned submodules)
-        run: git submodule update --init --depth 1 external/godot external/godot-cpp
       - name: Tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libwayland-bin
-      - name: SCons cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .scons-cache
-          key: scons-${{ runner.os }}-${{ hashFiles('scripts/godot/*', '.gitmodules') }}-${{ github.sha }}
-          restore-keys: |
-            scons-${{ runner.os }}-${{ hashFiles('scripts/godot/*', '.gitmodules') }}-
-            scons-${{ runner.os }}-
-      - name: Configure
-        run: cmake --preset ci-godot
-      - name: Build libgodot (editor and template) and the RunicEditor
-        run: cmake --build --preset ci-godot
-      - name: The RunicEditor opens with the test plugin and exits; Godot starts headless and exits
-        run: ctest --preset ci-godot
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Configure the headless modules under the sanitizer
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Module and program tests
+        run: ctest --preset ${{ matrix.preset }}
 
   docs:
     if: github.event_name == 'pull_request'

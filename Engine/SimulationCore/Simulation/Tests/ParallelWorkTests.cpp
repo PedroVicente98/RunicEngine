@@ -68,7 +68,7 @@ template <class T> void Append(std::string &out, const T &value) {
     out.append(bytes, sizeof(T));
 }
 
-void AppendTransform(std::string &out, const World::WorldTransform &transform) {
+void AppendTransform(std::string &out, const Spatial::WorldTransform &transform) {
     Append(out, transform.position.x);
     Append(out, transform.position.y);
     Append(out, transform.position.z);
@@ -147,7 +147,7 @@ Outcome RunScene(std::uint32_t workers) {
         const double x = (i % kMoverRows) * kMoverSpacingM - kBoxHalfM / 2.0;
         const double z = (i / kMoverRows) * kMoverSpacingM - kBoxHalfM / 2.0;
         entities.Set(mover,
-                     World::WorldTransform{{kOrigin.x + x, kOrigin.y + 50.0, kOrigin.z + z}});
+                     Spatial::WorldTransform{{kOrigin.x + x, kOrigin.y + 50.0, kOrigin.z + z}});
         const std::uint64_t mix = Mix(static_cast<std::uint64_t>(i), 0);
         const Vec3 velocity(static_cast<float>(mix % 9) - 4.0f, 0.0f,
                             static_cast<float>((mix >> 8) % 9) - 4.0f);
@@ -160,7 +160,7 @@ Outcome RunScene(std::uint32_t workers) {
         physics.AddShape("engine:test_floor", Physics::BoxShape(Vec3(40.0f, 1.0f, 40.0f))).Value();
     floor.layer = physics.Layers().Find(Physics::kStaticLayerName);
     const ECS::Entity floorEntity = entities.Create();
-    entities.Set(floorEntity, World::WorldTransform{{kOrigin.x, kOrigin.y - 1.0, kOrigin.z}});
+    entities.Set(floorEntity, Spatial::WorldTransform{{kOrigin.x, kOrigin.y - 1.0, kOrigin.z}});
     bridge.AddBody(floorEntity, floor);
     Physics::BodyDesc crate;
     crate.shape = physics.AddShape("engine:test_crate", Physics::BoxShape(Vec3(0.4f))).Value();
@@ -172,7 +172,7 @@ Outcome RunScene(std::uint32_t workers) {
         const double x = (i % 10) * 0.9 - 4.0 + (i / 50) * 0.3;
         const double y = 1.0 + (i / 10) * 0.9;
         const double z = ((i / 10) % 5) * 0.9 - 2.0;
-        entities.Set(entity, World::WorldTransform{{kOrigin.x + x, kOrigin.y + y, kOrigin.z + z}});
+        entities.Set(entity, Spatial::WorldTransform{{kOrigin.x + x, kOrigin.y + y, kOrigin.z + z}});
         bridge.AddBody(entity, crate);
         physical.push_back(entity);
     }
@@ -180,15 +180,15 @@ Outcome RunScene(std::uint32_t workers) {
     walker.layer = physics.Layers().Find(Physics::kCharacterLayerName);
     for (int i = 0; i < kCharacters; ++i) {
         const ECS::Entity entity = entities.Create();
-        entities.Set(entity, World::WorldTransform{
+        entities.Set(entity, Spatial::WorldTransform{
                                  {kOrigin.x - 12.0, kOrigin.y, kOrigin.z - 7.5 + i * 3.0}});
         bridge.AddCharacter(entity, walker);
         physical.push_back(entity);
     }
 
-    const auto movers = entities.MakeQuery<World::WorldTransform, Mover>("engine:test_movers");
+    const auto movers = entities.MakeQuery<Spatial::WorldTransform, Mover>("engine:test_movers");
     const auto walkers =
-        entities.MakeQuery<PhysicsCharacter, const World::WorldTransform>("engine:test_walkers");
+        entities.MakeQuery<PhysicsCharacter, const Spatial::WorldTransform>("engine:test_walkers");
     ParallelOutput<Hit> hits(runtime);
     ParallelOutput<Spawn> spawns(runtime);
     ParallelOutput<ECS::Entity> deaths(runtime);
@@ -200,7 +200,7 @@ Outcome RunScene(std::uint32_t workers) {
              ParallelEach(
                  runtime, movers, kDefaultEntitiesPerChunk,
                  [&](const ParallelChunk &chunk, ECS::Entity entity,
-                     World::WorldTransform &transform, Mover &mover) {
+                     Spatial::WorldTransform &transform, Mover &mover) {
                      WorldPosition &at = transform.position;
                      at.x += static_cast<double>(mover.velocity.x * tick.dt);
                      at.z += static_cast<double>(mover.velocity.z * tick.dt);
@@ -234,7 +234,7 @@ Outcome RunScene(std::uint32_t workers) {
              });
              spawns.Merge([&](Spawn &spawn) {
                  const ECS::Entity born = entities.Create();
-                 entities.Set(born, World::WorldTransform{spawn.at});
+                 entities.Set(born, Spatial::WorldTransform{spawn.at});
                  entities.Set(born, Mover{spawn.velocity, kStartHealth, 0});
                  ++outcome.spawns;
              });
@@ -245,7 +245,7 @@ Outcome RunScene(std::uint32_t workers) {
              // The walkers' moves, also from a parallel loop.
              ParallelEach(runtime, walkers, 1,
                           [&](const ParallelChunk &, ECS::Entity entity,
-                              PhysicsCharacter &character, const World::WorldTransform &) {
+                              PhysicsCharacter &character, const Spatial::WorldTransform &) {
                               const float turn =
                                   (entity.Raw() + tick.domainTick) % 40 < 20 ? 1.0f : -1.0f;
                               character.move.velocity = Vec3(kWalkMps, 0.0f, turn * kWalkMps);
@@ -281,7 +281,7 @@ Outcome RunScene(std::uint32_t workers) {
     }
 
     movers.Each(
-        [&](ECS::Entity entity, const World::WorldTransform &transform, const Mover &mover) {
+        [&](ECS::Entity entity, const Spatial::WorldTransform &transform, const Mover &mover) {
             Append(outcome.state, entity.Raw());
             AppendTransform(outcome.state, transform);
             Append(outcome.state, mover.velocity.x);
@@ -290,7 +290,7 @@ Outcome RunScene(std::uint32_t workers) {
             Append(outcome.state, mover.hits);
         });
     for (const ECS::Entity entity : physical) {
-        AppendTransform(outcome.state, entities.Get<World::WorldTransform>(entity));
+        AppendTransform(outcome.state, entities.Get<Spatial::WorldTransform>(entity));
     }
     return outcome;
 }
@@ -397,7 +397,7 @@ TEST(PhysicsBridge, ThePhysicsStepRunsOnTheRuntimesPool) {
     crate.layer = bridge.World().Layers().Find(Physics::kMovingLayerName);
     for (int i = 0; i < 20; ++i) {
         const ECS::Entity entity = runtime.Entities().Create();
-        runtime.Entities().Set(entity, World::WorldTransform{{i * 2.0, 0.0, 0.0}});
+        runtime.Entities().Set(entity, Spatial::WorldTransform{{i * 2.0, 0.0, 0.0}});
         bridge.AddBody(entity, crate);
     }
     const std::uint64_t before = JobsRunByThePool(runtime.Workers());

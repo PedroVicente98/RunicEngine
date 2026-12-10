@@ -81,16 +81,16 @@ TEST(ClientCamera, LookingStraightDownStillGivesAWholeRotation) {
 
 TEST(ClientCamera, FollowsAnEntityAndStopsWhenItIsGone) {
     ECS::EntityWorld world;
-    World::RegisterWorldComponents(world);
+    Spatial::RegisterWorldComponents(world);
     const ECS::Entity hero = world.Create();
-    world.Set(hero, World::WorldTransform{{100.0, 0.0, 200.0}, World::kNoRotation});
+    world.Set(hero, Spatial::WorldTransform{{100.0, 0.0, 200.0}, Spatial::kNoRotation});
     ClientCamera camera;
     camera.Follow(hero, Vec3(0.0f, 3.0f, 6.0f), Vec3(0.0f, 1.0f, 0.0f));
     camera.Update(world);
     EXPECT_EQ(camera.Eye(), (WorldPosition{100.0, 3.0, 206.0}));
     EXPECT_EQ(camera.Target(), (WorldPosition{100.0, 1.0, 200.0}));
 
-    world.Get<World::WorldTransform>(hero).position.x = 140.0;
+    world.Get<Spatial::WorldTransform>(hero).position.x = 140.0;
     camera.Update(world);
     EXPECT_EQ(camera.Eye().x, 140.0);
 
@@ -139,7 +139,7 @@ TEST(PresentationLayer, TheFrameAloneDescribesWhatIsDrawn) {
     layer.Extractors().Emplace<DebugShapeExtractor>(std::string(kDebugShapeExtractorName), *world,
                                                     kSmallFrame.shapeInstances);
     const ECS::Entity entity = world->Create();
-    world->Set(entity, World::WorldTransform{{3.0, 0.0, -4.0}, World::kNoRotation});
+    world->Set(entity, Spatial::WorldTransform{{3.0, 0.0, -4.0}, Spatial::kNoRotation});
     world->Set(entity, DebugShape{RenderData::ShapeKind::Box, Vec3(2.0f), Vec3(0.0f),
                                   RenderData::kDebugHarmful});
     world->Set(entity, RenderIdentity{RenderInstanceId(42)});
@@ -159,9 +159,9 @@ TEST(PresentationLayer, TheFrameAloneDescribesWhatIsDrawn) {
 TEST(PresentationLayer, TheCameraFollowsAnEntityOfTheClientWorld) {
     RenderData::RenderFrameExchange frames(kSmallFrame);
     ECS::EntityWorld world;
-    World::RegisterWorldComponents(world);
+    Spatial::RegisterWorldComponents(world);
     const ECS::Entity hero = world.Create();
-    world.Set(hero, World::WorldTransform{{500.0, 0.0, 0.0}, World::kNoRotation});
+    world.Set(hero, Spatial::WorldTransform{{500.0, 0.0, 0.0}, Spatial::kNoRotation});
     PresentationLayer layer({&frames, &world, nullptr});
     layer.Camera().Follow(hero, Vec3(0.0f, 2.0f, 4.0f), Vec3(0.0f));
     layer.OnUpdate(FrameNumber(0));
@@ -189,7 +189,7 @@ TEST(PresentationLayer, EntitiesMovedByCommandsAreDrawnWhereTheSimulationPutThem
     RegisterClientComponents(world);
     world.RegisterComponent<Velocity>("engine:test_velocity");
     Simulation::CommandQueue<Steer> steering(runtime, "engine:test_steer");
-    const auto moving = world.MakeQuery<World::WorldTransform, const Velocity>("engine:test_move");
+    const auto moving = world.MakeQuery<Spatial::WorldTransform, const Velocity>("engine:test_move");
     runtime.AddSystem({"engine:test_steering", Simulation::ScheduleSlot::Hz30Realtime,
                        [&](const Simulation::TickContext &) {
                            steering.Drain([&](const Steer &steer) {
@@ -199,7 +199,7 @@ TEST(PresentationLayer, EntitiesMovedByCommandsAreDrawnWhereTheSimulationPutThem
                        Simulation::RealtimePhase::Commands});
     runtime.AddSystem({"engine:test_movement", Simulation::ScheduleSlot::Hz30Realtime,
                        [&](const Simulation::TickContext &context) {
-                           moving.Each([&](ECS::Entity, World::WorldTransform &transform,
+                           moving.Each([&](ECS::Entity, Spatial::WorldTransform &transform,
                                            const Velocity &velocity) {
                                transform.position =
                                    transform.position + velocity.value * context.dt;
@@ -208,7 +208,7 @@ TEST(PresentationLayer, EntitiesMovedByCommandsAreDrawnWhereTheSimulationPutThem
                        Simulation::RealtimePhase::Movement});
 
     const ECS::Entity walker = world.Create();
-    world.Set(walker, World::WorldTransform{});
+    world.Set(walker, Spatial::WorldTransform{});
     world.Set(walker, Velocity{});
     world.Set(walker, DebugShape{});
     world.Set(walker, RenderIdentity{RenderInstanceId(1)});

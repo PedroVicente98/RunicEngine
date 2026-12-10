@@ -94,7 +94,7 @@ owner (the one system that writes it), whether it is observable, its visibility 
 
 ## Does not own
 
-- Which components exist: each module registers its own (the world's transform is Runic::World's, WORLD-1).
+- Which components exist: each module registers its own (the world's transform is Runic::Spatial's, WORLD-1).
 - When systems run: the scheduler is Runic::Simulation's (SIM-1); a system is a function that runs cached queries,
   registered with the `SimulationRuntime`. Flecs' own pipeline, systems and timers are never imported.
 - Events: Runic::Events (EVT-1). Global IDs and their mapping to entities: Core's ID types and, later, Network.

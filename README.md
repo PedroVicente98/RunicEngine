@@ -1,60 +1,43 @@
 # RunicEngine
 
-RunicEngine is an open-source (MIT) C++20 engine of generic mechanisms for a server-authoritative MMORPG: a headless multi-rate simulation on Flecs and Jolt, 64-bit world space, gameplay and combat toolkits, AI, water and environment, realtime replication and distributed simulation, client presentation, and the RunicEditor (the Godot editor through LibGodot) and the Cooker.
+RunicEngine is an open-source (MIT) C++20 standalone engine for large online games: a headless multi-rate simulation on Flecs and Jolt, 64-bit world space, gameplay and combat toolkits, AI, water and environment, realtime replication and distributed simulation, a renderer, text, audio and animation derived from Godot 4.7.2's code and rewritten in Runic types, the RunicEditor in ImGui, the Importer and the Cooker.
 
-It is one of three repositories. RunicGame (proprietary) builds its game on it; RunicPlatform (MIT) supplies the realtime transport, services and infrastructure and implements the Engine's interfaces. The Engine contains no game rules or content and depends on neither.
+It is one of three repositories. RunicGame (proprietary) is a project the RunicEditor opens; RunicPlatform (MIT) is the online backend that puts a game at scale, reached through the Engine's RunicPlatform plugin. The Engine contains no game rules or content, and its core depends on neither.
 
 ## Status
 
-Slice 0 (Build skeleton) is done: the module helpers and their checks, the v4 module catalog, GoogleTest, presets, CI,
-the x86-64-v3 baseline, Godot 4.7.2 and godot-cpp 10.0.0 pinned, libgodot built from source in the editor and template
-targets, and the RunicEditor opening the Godot editor through LibGodot with a test plugin (GDT-1). Slice 1
-(Application and layers) adds Runic::Core's first types (CORE-1), the entry point and the layer stack
-(Runic::Application, APP-1), the GodotLayer (GDB-1) and the Engine's own RunicServer and RunicClient. Slice 2 (Debug
-drawing) adds RenderData to Core (frames handed between threads without a lock, debug geometry and the debug-draw API,
-CORE-3) and GodotBridge's debug view with the development overlay (GDB-2). Only the folders in use are on `main`; the
-planned layout, every folder with its README, is on the `layout` branch ([Engine/README.md](Engine/README.md)). The
-build skeleton is described in [cmake/README.md](cmake/README.md); the plan and the status of every slice and package
-are in RunicDocs (Development).
+Version 5 of the architecture (9 December 2026) made the Engine standalone. The preview of version 4's slices 1 to 11
+(built on Godot) was merged into `main` on 10 December 2026, and Phase A rebuilds them without Godot on the branch
+`phase/a` (slice notes in `phase-a/`). Slice 0, Build without Godot, removes Godot, godot-cpp and SCons, moves the
+module catalog to the standalone layout, adds Runic::Math below Core and applies the name review (Runic::World is
+Runic::Spatial; EndOfFrame, TickBoundary and SyncPoint; Inspector and Panel). The build is described in
+[cmake/README.md](cmake/README.md); the plan and the status of every slice and package are in RunicDocs (Development).
 
 ## Build
 
-Requires CMake 3.24+, Ninja, a C++20 compiler (GCC 13+ or Clang 18+), Python 3.8+ and git. Godot is built with
-SCons, which the build installs into `external/scons-venv` (pinned and hash-checked) on first use; clang with lld
-is used for it when available. No X11, Wayland, Vulkan or audio development packages are needed: Godot loads those
-libraries at runtime.
+Requires CMake 3.24+, Ninja, a C++20 compiler (GCC 13+ or Clang 18+) and git.
 
 ```sh
-git submodule update --init --depth 1 external/godot external/godot-cpp
+cmake --preset debug && cmake --build --preset debug && ctest --preset debug          # everything, with the tests
+cmake --preset headless && cmake --build --preset headless && ctest --preset headless # what a server is built from
+cmake --preset asan && cmake --build --preset asan && ctest --preset asan             # headless, ASan and UBSan
+cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan             # headless, ThreadSanitizer
 
-cmake --preset debug
-cmake --build --preset debug        # the first build also compiles libgodot (several minutes)
-ctest --preset debug                # module, build, checks and Godot spike tests
-
-./build/debug/bin/RunicEditor                                                  # project manager
-./build/debug/bin/RunicEditor --editor --path build/debug/godot/SpikeProject   # editor + test plugin
-./build/debug/bin/RunicEditor --headless --editor --path build/debug/godot/SpikeProject --quit-after 120
-```
-
-Headless build (no Godot, no graphics library configured), as the server and the Platform use the Engine:
-
-```sh
-cmake --preset headless && cmake --build --preset headless && ctest --preset headless
+./build/debug/bin/RunicServer --quit-after 600    # the development server: the fixed 60 Hz loop
+./build/debug/bin/RunicClient --quit-after 600    # the development client (a window from slice 1)
 ```
 
 | Dependency | Pin |
 | --- | --- |
-| Godot | 4.7.2-stable (submodule `external/godot`), built as libgodot: editor and template targets, module lists in `scripts/godot/` |
-| godot-cpp | 10.0.0-stable (submodule `external/godot-cpp`), API 4.7 |
 | GoogleTest | 1.17.0 (tests only) |
-| Flecs | 4.2.0 (Runic::ECS, since ECS-1) |
-| GLM | 1.0.3 |
-| Jolt Physics | 5.6.0 in double precision, SIMD from the CPU baseline (Runic::Physics, since PHYS-1) |
+| Flecs | 4.2.0 (Runic::ECS) |
+| GLM | 1.0.3 (Runic::Math) |
+| Jolt Physics | 5.6.0 in double precision, SIMD from the CPU baseline (Runic::Physics) |
 
 Third-party archives are downloaded on configure into versioned folders in `external/` (git-ignored) with SHA-256
-checks and reused afterwards; when a pin moves, an existing build folder switches to the new folder on its next configure. Editors: open `Runic.code-workspace` for the Engine, Platform, Game and Docs folders;
-`.vscode/` has build and test tasks and launch configurations for RunicClient, RunicServer, the RunicEditor and
-the GodotBridge tests, each named after the program and what it shows.
+checks and reused afterwards; when a pin moves, an existing build folder switches to the new folder on its next
+configure. Editors: open `Runic.code-workspace` for the Engine, Platform, Game and Docs folders; `.vscode/` has build,
+test and sanitizer tasks and launch configurations for RunicServer and RunicClient.
 
 ## Documentation
 
@@ -62,8 +45,8 @@ The architecture, the roadmap and the status of every package live in one place,
 ([pedrovicente98.github.io/RunicDocs](https://pedrovicente98.github.io/RunicDocs/)): this repository keeps no copy.
 Next to the code:
 
-- [Engine/README.md](Engine/README.md) — the groups, modules and programs, which of them have folders, and the
-  `layout` branch that holds every planned folder; each module's own `README.md` and `ARCHITECTURE.md`
+- [Engine/README.md](Engine/README.md) — the groups, modules and programs, which of them have folders; each module's
+  own `README.md` and `ARCHITECTURE.md`
 - [cmake/README.md](cmake/README.md) — the build helpers, the checks, the presets and CI
 - [CLAUDE.md](CLAUDE.md) — rules for Claude Code sessions in this repository
 - `docs/` will hold the generated API documentation (Doxygen, later)

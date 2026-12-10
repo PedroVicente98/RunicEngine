@@ -1,0 +1,46 @@
+# phase-a/ — Phase A on one branch
+
+This folder exists on the branch `phase/a`, cut from `main` on 2026-12-10 after the preview (v4's slices 1 to 11)
+was merged. Phase A rebuilds the Engine's slices 0 to 14 without Godot (RunicDocs › Architecture › Vertical-slice
+roadmap › Phase A), plus the Game track's G1 and G2 on RunicGame's branch of the same name. The owner reviews the
+whole phase at its end, through one pull request per repository (`phase/a` → `main`).
+
+Each slice follows the slice pipeline (RunicDocs › Building with Claude Code): each package's contract first (the
+module's `ARCHITECTURE.md`, its public headers, its acceptance tests) in its own commit, then the code, then the
+checks; every package commit is named after the package (`MATH-1: …`). Every finished slice adds its note here: what
+was built, how the code is organized, how to read and run it, the decisions taken and the hours spent.
+
+## Status
+
+| Slice | Packages | Status | Note |
+| --- | --- | --- | --- |
+| 0 · Build without Godot | BUILD-1, BUILD-2, MATH-1 | In progress | — |
+| 1 · Window and layers | CORE-1, APP-1, WIN-1 | Not started | — |
+| G1 · RunicGame on the Engine | GAME-0 (RunicGame) | Not started | — |
+| 2 · Render device | REN-1 | Not started | — |
+| 3 · Shaders | REN-2 | Not started | — |
+| 4 · First lit scene | REN-3 | Not started | — |
+| 5 · Debug drawing and the overlay | CORE-3, REN-4, DEV-1 | Not started | — |
+| 6 · Fixed-step clock | SIM-1, CORE-2, CORE-8, DEV-4 | Not started | — |
+| 7 · ECS and world coordinates | ECS-1, ECS-2, WORLD-1, EVT-1 | Not started | — |
+| 8 · Moving entities | SIM-2, CLI-1, REN-5 | Not started | — |
+| 9 · Editor shell | EDT-1, EDT-2, SCENE-1 | Not started | — |
+| G2 · RunicGame as a project | GAME-1 (RunicGame) | Not started | — |
+| 10 · Physics | PHYS-1, PHYS-2, SIM-8, CLI-2 | Not started | — |
+| 11 · Physics view | PHYS-3, EDT-3 | Not started | — |
+| 12 · Import and first cook | CNT-1, ASSET-1, COOK-1, IMP-1 | Not started | — |
+| 13 · Worker pool | PHYS-4, SIM-3 | Not started | — |
+| 14 · Spatial index | WORLD-2 | Not started | — |
+
+## Owner's instructions for this phase (2026-12-10)
+
+- Work through the whole phase; the owner reviews it at the end. A session that stops resumes from this table.
+- The Engine comes first. Code from the preview stays only where it already matches RunicDocs; anything else is
+  rewritten. Rework now is cheaper than later.
+- Mirrored placements are built in slice 12 (COOK-1, IMP-1, SCENE-1), not on the preview's Godot code (RunicDocs
+  16ebeca).
+- The `layout` branches stay as they are; a new layout branch follows the phase.
+
+## Open items for the owner
+
+Collected here as they come up, and repeated in the slice notes.

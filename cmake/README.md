@@ -1,48 +1,58 @@
 # cmake/ — the build helpers and checks
 
-This folder holds the CMake helpers, the module catalog, the toolchain, the Godot build and the checks that the three
-repositories share. This README is their reference: what each helper and check does, the presets, CI and the
-acceptance tests. It is also the contract of BUILD-1, the slice 0 package that builds the skeleton every later package stands on: the `runic_add_module` helper, presets, CI, the test framework, the automated checks, the submodule pins, the CPU baseline, and libgodot built from source in the editor and template targets. It is the canonical contract for all three repositories; RunicPlatform and RunicGame each keep a short `cmake/README.md` with their part. It is also the contract of BUILD-2 (slice 0), the build plumbing after it that lets every module package write only inside its own folder: unique public header paths, modules from the catalog and third parties by need (section BUILD-2 at the end). The slice 0 spike that runs on it (GDT-1) is reported in RunicDocs › Architecture › Godot integration (Engine) › Slice 0 spike results (GDT-1). The architecture itself is only in RunicDocs.
+This folder holds the CMake helpers, the module catalog, the toolchain and the checks that the three repositories
+share. This README is their reference: what each helper and check does, the presets, CI and the acceptance tests. It
+is the contract of BUILD-1, the slice 0 package that builds the skeleton every later package stands on: the
+`runic_add_module` helper, presets, CI, the test framework, the automated checks, the pinned third parties, the CPU
+baseline and the catalogs compared with RunicDocs. It is the canonical contract for all three repositories;
+RunicPlatform and RunicGame each keep a short `cmake/README.md` with their part. It is also the contract of BUILD-2
+(slice 0): the build plumbing that lets every module package write only inside its own folder (unique public header
+paths, modules from the catalog, third parties by need) and the name review of slice 0 (section BUILD-2 at the end).
+The architecture itself is only in RunicDocs.
 
 | Field | Value |
 | --- | --- |
-| Package | BUILD-1 (slice 0), Stage A · [RunicEngine#6](https://github.com/PedroVicente98/RunicEngine/issues/6) |
+| Package | BUILD-1 (slice 0), Stage A · [RunicEngine#6](https://github.com/PedroVicente98/RunicEngine/issues/6) and its v5 issue |
 | Repositories | RunicEngine (this file, the helpers and checks), RunicPlatform, RunicGame |
 | Needs | — |
-| Status | **Done** in slice 0 and committed on `main` in all three repositories. Every acceptance test below passes locally; CI has not run on GitHub yet |
-| Source | ARCH v4 (RunicDocs: RunicEngine — Technical Architecture) § Modules, work packages and the implementation contract (Module contract, Automated checks, Work packages), § Repositories, build targets and processes, § Godot integration (Engine) › Building Godot, § Vertical-slice roadmap (slice 0); Appendix Security (CI hardening) |
+| Status | **v4: done** (built with Godot, merged into `main`). **v5: implemented on `phase/a`** (slice 0, Build without Godot): no repository builds Godot, godot-cpp or SCons; the Engine catalog is in the standalone layout with its RunicDocs table; sanitizer presets and CI jobs |
+| Source | RunicDocs › Modules, work packages and the implementation contract (Module contract, Automated checks, BUILD-1), › Repositories, build targets and processes, › Vertical-slice roadmap (slice 0), › Godot-derived code; Security (CI hardening) |
 
 ## Done when
 
-From the work package (v4): every repository configures and builds; libgodot builds in both targets; the server target links no graphics library and no Godot; a forbidden link fails CI. Security: CI fails when a workflow references an Action by tag.
+From the work package (v5): every repository configures and builds with no Godot, godot-cpp or SCons; the server
+target links no presentation module; a forbidden link fails CI. Security: CI fails when a workflow references an
+Action by tag.
 
-Slice 0's runnable result (roadmap): the Engine library plus empty GameClient, GameServer and RunicEditor build in CI in all three repositories; libgodot builds in the editor and template targets; the client starts Godot headless and exits; the server links no graphics.
+Slice 0's runnable result (roadmap): Engine and empty game executables build in CI from the `external/` pins; headless
+targets reach no presentation code; Runic::Math holds every math type (MATH-1); the decided renames land (BUILD-2);
+shipping executables link the Engine and the game's modules together; the Engine catalog and its RunicDocs table move
+to the standalone layout in the same change.
 
 ## Decisions in this contract
 
-Approving this contract approves these choices. The v3 draft of this contract (bgfx, GLFW, ImGui, empty Editor and Cooker executables) was superseded by ARCH v4, where Godot is the presentation and the editor.
+Approving this contract approves these choices. Version 4 built on Godot (decisions 10 to 13 and 17 of that version); version 5 removed it in slice 0 and replaced those rows.
 
 | # | Decision | Status |
 | --- | --- | --- |
 | 1 | C++ test framework: **GoogleTest** with GoogleMock, one version for all three repositories | Decided (Decisions log) |
 | 2 | GoogleTest **v1.17.0**, fetched like the other third parties: pinned archive URL and SHA-256 into `external/googletest-1.17.0`, reused when present, fetched only when tests are enabled | Proposal |
-| 3 | The helpers and checks are **CMake** code and CMake scripts (`cmake -P`). The only Python is the Godot build driver, because SCons is Python | Proposal |
+| 3 | The helpers and checks are **CMake** code and CMake scripts (`cmake -P`); no Python in the build | Decided |
 | 4 | A module's include root is its `Public/` folder; headers are included by their path under it (for example `RenderData/RenderFrame.hpp`). A configure-time check fails when two modules or interface targets of the three repositories export the same path | Decided by the owner, 2026-11-12; built in BUILD-2 |
 | 5 | The allowed-dependency rows of RunicDocs › Repositories, build targets and processes are written once more as a CMake **catalog** per repository, and `checks.catalog_sync` keeps the catalog equal to those tables, read from the RunicDocs checkout (`RUNIC_DOCS_DIR`, default `../RunicDocs`; the check is skipped when none is found) | Decided; source changed to RunicDocs on 2026-11-13 |
 | 6 | CI is **GitHub Actions**. Required jobs run on Linux (Ubuntu 24.04, GCC and Clang); a Windows MSVC 2022 job is non-blocking until a module needs Windows | Proposal |
 | 7 | CPU baseline option `RUNIC_CPU_BASELINE`, default `x86-64-v3` (`-march=x86-64-v3`, `/arch:AVX2`); `none` leaves the compiler's default target. Jolt's SIMD options follow it | Proposal (the baseline itself is decided) |
 | 8 | Warnings: `-Wall -Wextra -Wpedantic` (or `/W4 /permissive-`) on every Runic target, **`-Werror=float-conversion`** always (the Decisions log type rule), all warnings as errors with `RUNIC_WARNINGS_AS_ERRORS=ON` in CI | Proposal |
 | 9 | The pre-v3 scaffold (`include/RunicEngine/*`, `src/*`, `tests/.gitkeep`) is removed; every `Engine/<Group>/<Module>/` folder and its subsystem folders exist from the start with a README (decided by the owner on 2026-11-12; since 2026-11-14 `main` keeps only the folders in use and the full layout is on the `layout` branch); a module's first package adds its `CMakeLists.txt` and `ARCHITECTURE.md` | Done |
-| 10 | **Godot 4.7.2-stable** and **godot-cpp 10.0.0-stable** pinned as shallow submodules (`external/godot`, `external/godot-cpp`); godot-cpp targets API 4.7 | Proposal |
-| 11 | libgodot is built by `scripts/godot/build_libgodot.py` (SCons with `scripts/godot/runic_editor.py` and `runic_template.py`, the build profile `runic_client.gdbuild`, the SCons cache in CI) and **loaded at runtime** by the host, staged next to the executables. One client binary runs the editor library in development and the template library when shipping | Proposal |
-| 12 | The LibGodot host (`GodotRuntime`) is GodotBridge's first code, written in slice 0 because the client and the RunicEditor spike both need it; GDB-1 builds the GodotLayer on it | Proposal |
-| 13 | The RunicEditor executable lives in `Engine/Programs/RunicEditor/` (the Engine owns it); the GDT-1 test plugin lives in Runic::GodotTools | Proposal |
-| 14 | The transitional bundle `Runic::Runtime` (Flecs, GLM, Jolt) stayed until RunicGame linked per-module targets (OQ-8, decided 2026-10-09); slice 1 removed it with the sandbox once GAME-0 linked `Runic::Application` (decision D1, 2026-11-14). `Runic::Presentation` (GLFW, bgfx, ImGui) is removed; since BUILD-2 that name is the umbrella target of the Presentation group | Proposal |
-| 15 | Third-party source folders carry their version (`external/flecs-4.2.0`, …), and `runic_pinned_source_dir` replaces the folder FetchContent caches from an earlier pin, so changing a pin can never silently reuse an old tree, even in an existing build folder (a cached folder outside `external/` is a developer override and is kept) | Done |
-| 16 | Folder names: PascalCase for what the architecture defines (`Engine/<Group>/<Module>/` with `Public/`, `Source/`, `Tests/`; `Engine/Programs/` for the Engine's executables), lowercase for repository plumbing (`cmake/`, `docs/`, `external/`, `scripts/`, `tests/`, `build/`); never two folders that differ only by case (Windows and macOS would merge them) | Decided by the owner, 2026-11-09 |
-| 17 | `external/` holds all third-party code: Godot and godot-cpp as the only submodules, every other library as a pinned, versioned download (ignored by git), plus the SCons environment. | Decided by the owner, 2026-11-09 |
+| 10 | **No Godot in the build** (v5, slice 0): no submodule, no libgodot, no godot-cpp, no SCons. Godot 4.7.2's code is copied once into the modules that derive from it and rewritten in Runic types (RunicDocs › Godot-derived code); the copy is a source, not a dependency | Decided (RunicDocs, 9 December 2026) |
+| 11 | The RunicEditor, written in ImGui by EDT-1 (slice 9), lives in `Engine/Programs/RunicEditor/`; until then the Engine has no editor program | Decided (RunicDocs › Standalone runtime and editor) |
+| 12 | The transitional bundle `Runic::Runtime` went with v4's slice 1 (decision D1, 2026-11-14); a group's name is its umbrella target (`Runic::Presentation`) | Done |
+| 13 | Third-party source folders carry their version (`external/flecs-4.2.0`, …), and `runic_pinned_source_dir` replaces the folder FetchContent caches from an earlier pin, so changing a pin can never silently reuse an old tree, even in an existing build folder (a cached folder outside `external/` is a developer override and is kept) | Done |
+| 14 | Folder names: PascalCase for what the architecture defines (`Engine/<Group>/<Module>/` with `Public/`, `Source/`, `Tests/`; `Engine/Programs/` for the Engine's executables), lowercase for repository plumbing (`cmake/`, `docs/`, `external/`, `scripts/`, `tests/`, `build/`); never two folders that differ only by case (Windows and macOS would merge them) | Decided by the owner, 2026-11-09 |
+| 15 | `external/` holds all third-party code as pinned, versioned downloads (ignored by git); no submodules | Decided by the owner, 2026-11-09; submodules gone in v5 |
+| 16 | Sanitizer presets: `asan` (AddressSanitizer with UBSan, no recovery) and `tsan` (ThreadSanitizer) build the headless modules and programs; CI runs both | Proposal (slice 0, v5) |
 
-Not in BUILD-1: Jolt 5.6.0 in double precision (PHYS-1 moved the pin there in slice 7, with the archive's SHA-256 `6e069ee0172478cc78182047aac87e5310ba14a67a53348ae14cc37801fd3f8e`), any module code beyond the slice 0 spike, the API dump of the Runic Godot build for godot-cpp (`RUNIC_GODOT_API_FILE` is ready for it), the canonical Go module path (RunicDocs › Architecture › Open questions).
+Not in BUILD-1: Jolt 5.6.0 in double precision (PHYS-1 moved the pin there, with the archive's SHA-256 `6e069ee0172478cc78182047aac87e5310ba14a67a53348ae14cc37801fd3f8e`), any module code, the include check of `Source/Boundary/` (REN-1, slice 2, with the first derived module).
 
 ## Interface: CMake helpers
 
@@ -55,10 +65,9 @@ All helpers live in `cmake/` in this repository. A consumer gets them with `list
 | `cmake/RunicThirdParty.cmake` | `runic_third_party_recipe`, `runic_require_third_party`, `runic_fetch_archive` (third parties by need) |
 | `cmake/RunicTesting.cmake` | `runic_enable_tests` (GoogleTest pin, CTest discovery) |
 | `cmake/RunicToolchain.cmake` | `runic_apply_toolchain`, `runic_apply_cpu_baseline`, `runic_enable_warnings`, `runic_fatal` |
-| `cmake/RunicModuleCatalog.cmake` | The Engine catalog: one `runic_catalog_module` call per row of RunicDocs › Repositories, build targets and processes › Engine modules (26 rows) |
-| `cmake/RunicGodot.cmake` | `runic_godot_setup` (godot-cpp, the `Runic::LibGodotEditor` and `Runic::LibGodotTemplate` targets that build and stage libgodot), `runic_godot_host_executable` |
-| `cmake/Dependencies.cmake` | The recipes of the Engine's pinned third parties (Flecs 4.2.0, GLM 1.0.3, Jolt 5.6.0 in double precision), by library ID; nothing is fetched until a configured module links it (GLM since CORE-1, Flecs since ECS-1, Jolt since PHYS-1) |
-| `cmake/checks/PublicHeaderScan.cmake` | Script: library types in `Public/`; Godot outside GodotBridge and GodotTools |
+| `cmake/RunicModuleCatalog.cmake` | The Engine catalog: one `runic_catalog_module` call per row of RunicDocs › Repositories, build targets and processes › Engine modules (49 rows, the standalone layout since slice 0) |
+| `cmake/Dependencies.cmake` | The recipes of the Engine's pinned third parties (Flecs 4.2.0, GLM 1.0.3, Jolt 5.6.0 in double precision), by library ID; nothing is fetched until a configured module links it (GLM since MATH-1, Flecs since ECS-1, Jolt since PHYS-1) |
+| `cmake/checks/PublicHeaderScan.cmake` | Script: library types in `Public/`; godot-cpp anywhere |
 | `cmake/checks/SourceIncludeScan.cmake` | Script: includes of another module's `Source/` |
 | `cmake/checks/CatalogSync.cmake` | Script: the catalog equals the module tables of RunicDocs › Repositories, build targets and processes |
 | `cmake/checks/DocsCheck.cmake`, `DocsRules.cmake` | Script: a module code change without its `ARCHITECTURE.md` |
@@ -73,8 +82,8 @@ runic_catalog_module(<Name>
     GROUP <Group>                          # Foundation, SimulationCore, …; Platform and Game use their own labels
     [ALLOWS <target>...]                   # module targets it may link (the "Depends on" column)
     [THIRD_PARTY <id-or-target>...]        # third parties it may link, PRIVATE unless listed in PUBLIC_EXCEPTIONS
-    [PUBLIC_EXCEPTIONS <id>...]            # approved Public/ exceptions: glm, behaviortree-nodes, godot-cpp
-    [ALLOWS_ANY_MODULE]                    # GodotTools only ("Most modules" in 03)
+    [PUBLIC_EXCEPTIONS <id>...]            # approved Public/ exceptions: glm, behaviortree-nodes
+    [ALLOWS_ANY_MODULE]                    # the editor modules ("Most modules" in the table)
     HEADLESS <yes|no|tool|never-shipped>)  # the Headless column
 ```
 
@@ -85,7 +94,7 @@ runic_catalog_interface(<Name> FROM <Module>)   # a header-only interface target
 runic_third_party(<id> TARGETS <target>... [PRESENTATION] [INFRASTRUCTURE])
 ```
 
-`runic_third_party` maps a library ID to its real targets (Dependencies.cmake: `flecs`, `glm`, `jolt`; RunicGodot.cmake: `godot-cpp`, `libgodot`, `dl`). `PRESENTATION` marks the targets for the headless check; `INFRASTRUCTURE` (gRPC, NATS, Agones, database clients) makes them forbidden to every Engine target. A linked target that is neither a module, an interface target, nor a registered or listed third party fails configure.
+`runic_third_party` maps a library ID to its real targets (Dependencies.cmake: `flecs`, `glm`, `jolt`, and each later recipe). `PRESENTATION` marks the targets for the headless check; `INFRASTRUCTURE` (gRPC, NATS, Agones, database clients) makes them forbidden to every Engine target. A linked target that is neither a module, an interface target, nor a registered or listed third party fails configure.
 
 ### runic_add_module
 
@@ -104,7 +113,7 @@ Called once in the module's own `CMakeLists.txt` (in the Engine: `Engine/<Group>
 | Tests | When tests are enabled, `Tests/**/*.cpp` → one executable `<Namespace><Name>Tests` (namespaced, so `Runic::Client` and `RunicGame::Client` never collide) linking the module, `GTest::gtest_main` and `GTest::gmock`, registered with `gtest_discover_tests` and the CTest label `module` |
 | Third parties | A dependency that names a recipe ID (`glm`) or one of its targets (`glm::glm`) fetches that recipe once when the row lists it; an ID links the recipe's targets (section Third parties by need) |
 | Catalog | Configure fails if `<Name>` is not in the catalog, if `GROUP` or `HEADLESS` disagree with it, or if a module dependency is not in `ALLOWS` |
-| PUBLIC third parties | Configure fails if a third-party target is in `PUBLIC_DEPS` without a matching `PUBLIC_EXCEPTIONS` entry (`glm` → GLM, `behaviortree-nodes` → BehaviorTree.CPP, `godot-cpp` → godot-cpp). Flecs has no exception since 2026-11-12: the Flecs world is reachable only through the opt-in `Runic::ECSNative` target (section runic_add_native_target, added by ECS-1) |
+| PUBLIC third parties | Configure fails if a third-party target is in `PUBLIC_DEPS` without a matching `PUBLIC_EXCEPTIONS` entry (`glm` → GLM, `behaviortree-nodes` → BehaviorTree.CPP). Flecs has no exception since 2026-11-12: the Flecs world is reachable only through the opt-in `Runic::ECSNative` target (section runic_add_native_target, added by ECS-1) |
 | Headless | `HEADLESS` registers the module for the headless check; a module whose row is `no`, `tool` or `never-shipped` is marked presentation automatically |
 | Directions | Configure fails on an Engine target linking any `RunicPlatform::` or `RunicGame::` target, a Platform target linking `RunicGame::`, or an Engine target linking an infrastructure library |
 
@@ -195,11 +204,11 @@ runic_mark_presentation(<target>...)   # targets a headless target must never re
 runic_check_headless(<target>...)      # executables and libraries that must stay headless
 ```
 
-- Marked presentation: godot-cpp, the libgodot targets, and every module whose row is not `yes` (GodotBridge, GodotTools, Client, Animation, Audio, Cooker). Each later package that brings a presentation library (an audio backend) marks it in the same change.
-- At the end of configure (a deferred call in the top-level directory) every target registered with `runic_check_headless` and every `HEADLESS` module has its full link closure walked (`LINK_LIBRARIES` and `INTERFACE_LINK_LIBRARIES`, through `$<LINK_ONLY:…>`). Reaching a marked target fails configure with the chain, for example `RUNIC: headless target RunicGameServer reaches presentation target godot::cpp through Runic::GodotBridge`.
+- Marked presentation: every module whose row is not `yes` (Window, Renderer, Text, UI, Client, Camera, Animation, Audio, DevOverlay, the tools and the editor modules). Each later package that brings a presentation library (GLFW, Vulkan, ImGui, RmlUi, an audio backend) marks it in the same change.
+- At the end of configure (a deferred call in the top-level directory) every target registered with `runic_check_headless` and every `HEADLESS` module has its full link closure walked (`LINK_LIBRARIES` and `INTERFACE_LINK_LIBRARIES`, through `$<LINK_ONLY:…>`). Reaching a marked target fails configure with the chain, for example `RUNIC: headless target RunicGameServer reaches presentation target Runic::Renderer through Runic::Client`.
 - Unique public header paths (BUILD-2): at the end of configure, every header (`.h`, `.hh`, `.hpp`, `.hxx`, `.inl`, `.ipp`) under each module's `Public/` and each interface target's folder is compared by its path under that root, without case (Windows and macOS file systems ignore it). Two roots exporting one path fail configure, for example `RUNIC: header path RenderData/RenderFrame.hpp is exported by both Runic::Core and RunicGame::Client: …`. RunicGame configures the three repositories together, so its builds compare all three.
 - When every deferred check passes, configure prints `RUNIC: public header paths are unique (<n> headers)` and `RUNIC: link checks passed (<n> targets)`.
-- RunicGame registers `RunicGameServer`; with the `server-only` preset, which never configures Godot, this is the headless build of GameServer that ARCH's Automated checks require. libgodot is loaded at runtime, so the link closure is what counts: a server that links GodotBridge, godot-cpp or a libgodot target fails.
+- RunicGame registers `RunicGameServer`; with the `server-only` preset, which configures no presentation, this is the headless build of the game's server that RunicDocs › Automated checks require: a server that reaches a presentation module fails.
 
 ### runic_enable_tests
 
@@ -209,59 +218,41 @@ runic_enable_tests()   # once per top-level project, when its *_BUILD_TESTS opti
 
 Fetches GoogleTest (decision 2), sets `INSTALL_GTEST OFF` and `gtest_force_shared_crt ON`, calls `enable_testing()` in the caller's directory and `include(GoogleTest)`.
 
-## Godot (this repository)
-
-| Item | Rule |
-| --- | --- |
-| Pins | `external/godot` at `4.7.2-stable` (`ed1daf0b`), `external/godot-cpp` at `10.0.0-stable` (`507ed9d8`); shallow submodules. Fetch with `git submodule update --init --depth 1 external/godot external/godot-cpp` |
-| Module lists | `scripts/godot/runic_editor.py` (editor: freetype, regex, svg, text_server_adv, msdfgen, glslang, raycast, lightmapper_rd, xatlas_unwrap, meshoptimizer, gltf, fbx, image importers and texture compressors, ogg, vorbis, mp3, noise, visual_shader, zip, mbedtls) and `scripts/godot/runic_template.py` (client: text, rendering, the .pck texture and audio decoders; physics, navigation and XR disabled), from RunicDocs › Building Godot. GDScript, C#, every physics and navigation module, multiplayer, WebRTC, WebSocket and XR are off in both. Review both with `scripts/godot/list_modules.py` at every Godot update |
-| Build profile | `scripts/godot/runic_client.gdbuild` (template target only) |
-| Build | `scripts/godot/build_libgodot.py` runs SCons (pinned SCons 4.10.1 in `external/scons-venv`, created with a hash-checked wheel) with clang and lld when available; `RUNIC_GODOT_SCONS_CACHE` keeps the SCons cache (CI). First build on an 8-job desktop: about 5 minutes (editor) and 3 minutes (template) |
-| Staging | `Runic::LibGodotEditor` and `Runic::LibGodotTemplate` stage `libgodot.linuxbsd.editor.x86_64.so` and `libgodot.linuxbsd.template_release.x86_64.so` in `<build>/bin`, next to the executables; `GodotRuntime::DefaultLibraryPath` loads them from there |
-| godot-cpp | Built from the submodule for `RUNIC_GODOT_CPP_TARGET` (`editor` by default, `template_release` for shipping builds), API 4.7, with exceptions on and a shared libstdc++ so it never changes how Runic code compiles |
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `RUNIC_GODOT_BUILD_LIBRARIES` | `ON` | Build libgodot when a target links a LibGodot target; CI build jobs turn it off |
-| `RUNIC_GODOT_PREBUILT_DIR` | empty | Copy libgodot from this folder instead of building it |
-| `RUNIC_GODOT_TEMPLATE_TARGET` | `template_release` | The template target `Runic::LibGodotTemplate` stages |
-| `RUNIC_GODOT_COMPILER` | `auto` | `llvm` (clang, lld), `gcc`, or `auto` |
-| `RUNIC_GODOT_JOBS` | half the cores | SCons jobs (Godot's build is memory hungry) |
-| `RUNIC_GODOT_API_VERSION`, `RUNIC_GODOT_API_FILE` | `4.7`, empty | The API godot-cpp targets; a dumped `extension_api.json` overrides the version |
-
 ## Scans (CMake scripts, run by CTest with the label `checks` and by CI)
 
 | Script | Input | Fails when |
 | --- | --- | --- |
-| `PublicHeaderScan.cmake` | `-DROOT=<repo> -DCATALOG=<file>` | A header under a module's `Public/` includes or names a library (Flecs, GLM, Jolt, godot-cpp, BehaviorTree.CPP, Detour/Recast, GameNetworkingSockets, gRPC, NATS, Agones, Protobuf, Prometheus, Zstandard, meshoptimizer, and the v3 libraries bgfx, RmlUi, ImGui, GLFW) without the module's approved exception; or any file of a module uses Godot unless its row lists godot-cpp or libgodot, or allows Runic::GodotTools |
+| `PublicHeaderScan.cmake` | `-DROOT=<repo> -DCATALOG=<file>` | A header under a module's `Public/` includes or names a library (Flecs, GLM, Jolt, BehaviorTree.CPP, Detour/Recast, GameNetworkingSockets, gRPC, NATS, Agones, Protobuf, Prometheus, Zstandard, meshoptimizer, bgfx, RmlUi, ImGui, GLFW) without the module's approved exception; or any file of a module uses godot-cpp (the Engine links no Godot) |
 | `SourceIncludeScan.cmake` | `-DROOT=<repo>` | Any file includes a path inside another module's `Source/` |
-| `CatalogSync.cmake` | `-DCATALOG=<file> -DDOCS=<03 file> -DTABLE=<engine\|platform\|game>` | A module, its group, an allowed module dependency or its Headless value differs between the catalog and the table in 03 |
+| `CatalogSync.cmake` | `-DCATALOG=<file> -DDOCS=<RunicDocs note> -DTABLE=<engine\|platform\|game>` | A module, its group, an allowed module dependency or its Headless value differs between the catalog and its table in RunicDocs › Repositories, build targets and processes |
 | `DocsCheck.cmake` | `-DCHANGED=<file> -DROOT=<repo> [-DRULES=<file>]` | A code change under a module folder has no change to that module's `ARCHITECTURE.md` (its contract and package status; a README-only change needs none) |
 | `WorkflowPinCheck.cmake` | `-DROOT=<repo>` | A `uses:` in `.github/workflows/` is not `owner/repo@<40-hex SHA>` (local actions and digest-pinned images are allowed) |
 
-The scans skip `tests/build/fixtures/` (whose trees break the rules on purpose), `external/`, build folders and `.godot/`. A failing check is fixed by changing the code, never by widening the catalog; widening a row is an owner decision recorded in the architecture first.
+The scans skip `tests/build/fixtures/` (whose trees break the rules on purpose), `external/`, and build folders. A failing check is fixed by changing the code, never by widening the catalog; widening a row is an owner decision recorded in the architecture first.
 
 ## Options and presets (this repository)
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `RUNIC_ENGINE_BUILD_TESTS` | top-level project | `runic_enable_tests`, module tests, `tests/build/` and the Godot spike tests |
+| `RUNIC_ENGINE_BUILD_TESTS` | top-level project | `runic_enable_tests`, module tests, `tests/build/` and the program checks |
 | `RUNIC_ENGINE_MODULES` | `ALL` | The Engine modules a build configures (`runic_add_catalog_modules` `MODULES`): `ALL`, or module and interface-target names whose catalog closure is configured. RunicPlatform's standalone build sets it empty until a Platform package links an Engine module |
 | `RUNIC_ENGINE_BUILD_PROGRAMS` | top-level project | The Engine's RunicServer and RunicBot, and RunicClient with presentation, once their folders have a `CMakeLists.txt` |
-| `RUNIC_ENGINE_ENABLE_PRESENTATION` | top-level project | Godot: godot-cpp, the libgodot targets, Runic::GodotBridge |
-| `RUNIC_ENGINE_BUILD_TOOLS` | top-level project | The RunicEditor and Runic::GodotTools; requires presentation |
+| `RUNIC_ENGINE_ENABLE_PRESENTATION` | top-level project | The modules whose row says Headless `no` (Window, Renderer, Client...) and RunicClient |
+| `RUNIC_ENGINE_BUILD_TOOLS` | top-level project | The modules whose row says `tool` or `never shipped` (Importer, Cooker, the editor modules), the RunicEditor and runic-cook |
 | `RUNIC_CPU_BASELINE` | `x86-64-v3` | Decision 7 |
-| `RUNIC_PHYSICS_DEBUG_VIEW` | `ON` | Jolt is built with its debug renderer, which Physics' debug view draws through (PHYS-3, slice 8); off, `PhysicsWorld::ExtractDebugGeometry` reports the view unavailable |
+| `RUNIC_PHYSICS_DEBUG_VIEW` | `ON` | Jolt is built with its debug renderer, which Physics' debug view draws through (PHYS-3, slice 11); off, `PhysicsWorld::ExtractDebugGeometry` reports the view unavailable |
 | `RUNIC_WARNINGS_AS_ERRORS` | `OFF` | CI sets `ON` |
 
 | Configure preset | For |
 | --- | --- |
-| `debug`, `release` | Everything: helpers, the modules, Godot, the RunicEditor, RunicServer and RunicClient, the tests |
-| `headless` | Presentation and tools off: the Engine configures and builds with no Godot and no graphics library |
-| `ci-gcc`, `ci-clang` | `debug` with the compiler fixed, warnings as errors, libgodot not built (its runtime tests skip) |
-| `ci-godot` | `debug` with the SCons cache: builds libgodot and runs the Godot tests |
+| `debug`, `release` | Everything: helpers, every configured module with presentation and tools, the Engine's programs, the tests |
+| `headless` | Presentation and tools off: what a server is built from; proves no headless target reaches presentation code |
+| `asan` | `headless` under AddressSanitizer and UBSan (decision 16) |
+| `tsan` | `headless` under ThreadSanitizer (decision 16) |
+| `ci-gcc`, `ci-clang` | `debug` with the compiler fixed and warnings as errors |
 
-Build presets match; `libgodot` builds only the two libraries. Test presets: `debug` (all), `godot`, `checks`, `headless`, `ci-gcc`, `ci-clang` (without the `godot` label), `ci-godot`.
+Build presets match. Test presets: `debug` (all), `checks`, `release`, `headless`, `asan` and `tsan` (labels `module`
+and `programs`), `ci-gcc`, `ci-clang`.
 
 ## CI (this repository)
 
@@ -269,9 +260,9 @@ Build presets match; `libgodot` builds only the two libraries. Test presets: `de
 
 | Job | Runs | Required |
 | --- | --- | --- |
-| `build-gcc`, `build-clang` | godot-cpp submodule; `ci-gcc` / `ci-clang`: configure, build, `ctest` | Yes |
+| `build-gcc`, `build-clang` | `ci-gcc` / `ci-clang`: configure, build, `ctest` | Yes |
 | `headless` | `headless` preset: configure (the headless check runs), build, `ctest -L checks` | Yes |
-| `godot` | Both Godot submodules, the SCons cache; `ci-godot`: libgodot in both targets, the RunicEditor, `ctest` (GDT-1 spike, GodotRuntime) | Yes |
+| `sanitizers-asan`, `sanitizers-tsan` | `asan` / `tsan`: configure, build, the module and program tests | Yes |
 | `docs` | `DocsCheck` on the pull request's changed files | Yes (pull requests only) |
 | `build-msvc` | Headless configure, build and tests on Windows with MSVC 2022 | No (decision 6) |
 
@@ -279,10 +270,12 @@ Build presets match; `libgodot` builds only the two libraries. Test presets: `de
 
 Their parts are in their own `cmake/README.md`. In short:
 
-- **RunicPlatform** adds the pinned Engine with bundles, tests, tools and presentation off, so its standalone build configures the helpers and never Flecs, GLM, Jolt or Godot; adds its catalog; turns its smoke test into the GoogleTest test `PlatformBootstrap.Version`; adds C++ and Go CI with govulncheck. Its Engine pin moves to the merge commit of this repository's BUILD-1.
-- **RunicGame** adds its v4 catalog (Shared, Server, Client, Editor), registers `RunicGameServer` with `runic_check_headless`, builds the slice 0 GameClient on GodotBridge, is a Godot project (`project.godot`, `Content/UI/Boot.tscn`), and runs CI from its pinned submodules. Its pins move to the BUILD-1 merge commits of the Engine and the Platform.
-
-Merge order: RunicEngine, then RunicPlatform, then RunicGame.
+- **RunicPlatform** adds the Engine with tests, tools and presentation off, so its standalone build configures the
+  helpers and never Flecs, GLM or Jolt; adds its catalog; runs C++ and Go CI with govulncheck. It never built Godot.
+- **RunicGame** keeps its catalog (Shared, Server, Client; the Godot editor library left in slice 0), registers
+  `RunicGameServer` with `runic_check_headless`, and builds both executables on the Engine's entry point with no Godot.
+  GAME-0 (slice G1) drops its submodules for the sibling or registered Engine and moves its catalog to the standalone
+  layout; GAME-1 (slice G2) makes it a `.runicproject`.
 
 ## Acceptance tests
 
@@ -318,12 +311,10 @@ Merge order: RunicEngine, then RunicPlatform, then RunicGame.
 | `build.third_party_by_need` | `third_party_need` | Two modules linking a recipe (by ID and by target) configure it once |
 | `build.third_party_unused` | `third_party_need` | With no module linking it, the recipe never runs |
 | `build.third_party_not_in_row` | `third_party_need` | A module linking a recipe its row does not list fails configure, and the library is not fetched |
-| `build.engine_headless_configure` | this repository | The Engine configures with presentation and tools off, the helpers run, and no godot-cpp build tree, Godot stamp or libgodot exists |
+| `build.engine_headless_configure` | this repository | The Engine configures with presentation and tools off, the helpers run, and no godot-cpp build tree or libgodot exists |
 | `checks.public_header_forbidden` | `scan_tree/public_forbidden` | The scan fails on `#include <flecs.h>` in a `Public/` header |
-| `checks.public_header_exception` | `scan_tree/public_exception` | The scan passes on GLM in Core |
-| `checks.public_header_godot_outside` | `scan_tree/godot_outside` | The scan fails on godot-cpp in Physics' `Source/` |
-| `checks.public_header_godot_bridge` | `scan_tree/godot_bridge_public` | The scan fails on godot-cpp in GodotBridge's `Public/` (no exception) |
-| `checks.public_header_godot_tools` | `scan_tree/godot_tools_public` | The scan passes on godot-cpp in GodotTools' `Public/` (the fourth exception) |
+| `checks.public_header_exception` | `scan_tree/public_exception` | The scan passes on GLM in a module whose row lists the exception |
+| `checks.public_header_godot_outside` | `scan_tree/godot_outside` | The scan fails on godot-cpp in a module (no module may use it) |
 | `checks.source_include_scan` | `scan_tree/source_include` | The scan fails on an include of another module's `Source/` |
 | `checks.docs_check_missing` | `scan_tree/docs_check` | A change list with module code and no contract update fails |
 | `checks.docs_check_complete` | `scan_tree/docs_check` | The same change with the module's `ARCHITECTURE.md` passes |
@@ -332,24 +323,19 @@ Merge order: RunicEngine, then RunicPlatform, then RunicGame.
 | `checks.repository_public_headers`, `checks.repository_source_includes`, `checks.repository_workflow_pins` | this repository | This repository passes every scan |
 | `checks.catalog_sync` | this repository | `cmake/RunicModuleCatalog.cmake` equals the Engine modules table of RunicDocs (skipped when no RunicDocs checkout is found; CI checks it out) |
 
-Godot tests (label `godot`, need libgodot built) and module tests:
+Program checks (label `programs`): `programs.runic_server*` (the fixed loop, the clock, a bad setting, the parallel
+demo) and `programs.runic_client` (60 frames with no window, exit code 0). Module tests carry the label `module`.
 
-| Test | Passes when |
-| --- | --- |
-| `godot.editor_spike` | `RunicEditor --headless --editor --path <spike project> --quit-after 120` exits 0, prints that the test plugin loaded, that GDScript is absent, that the plugin unloaded, and that the editor exited cleanly (GDT-1) |
-| `godot.editor_project_manager` | `RunicEditor --headless --quit-after 30` (no project: the project manager) exits cleanly |
-| `GodotRuntime.*` (8 tests, label `module`) | The LibGodot host's unit tests, `StartsGodotHeadlessAndExits` (the editor library runs the spike project headless and quits; a second instance is refused) and `LoadsTheTemplateLibrary`; the last two skip when libgodot is not built |
+Result on the reference machine (Linux, GCC 16): see the slice 0 note in `phase-a/` for the counts of each preset.
 
-Result on the reference machine (Linux, GCC 16, Clang 23): `debug` 51 of 51, `headless` 40 of 40 (with BUILD-2); before the folder moves, `ci-gcc` and `ci-clang` built with no warnings under `-Werror`.
+## Pins between the repositories
 
-## Submodule pins
-
-RunicPlatform pins this repository, and RunicGame pins it and RunicPlatform (`git submodule status` in each shows the
-pinned commits). A pin moves in its own commit. During a slice, the Platform's and the Game's slice branches may pin
-commits of this repository's slice branch; the slice check merges the branches into `main` in Needs order
-(RunicEngine, RunicPlatform, RunicGame), by fast-forward or a merge commit, never squashed or rebased (a squash or a
-rebase would leave the pins naming commits that are not on `main`). Local builds use the sibling checkouts through the
-`*-siblings` presets.
+The Engine has no submodules. Until GAME-0 (slice G1), RunicPlatform and RunicGame still pin this repository (and
+RunicGame the Platform) as submodules, and their `*-siblings` presets build against the sibling checkouts
+(`../RunicEngine`, `../RunicPlatform`); after G1 a project names the Engine version it builds against, and a source
+build the Engine's path. Branches merge into `main` in Needs order (RunicEngine, RunicPlatform, RunicGame), by
+fast-forward or a merge commit, never squashed or rebased (a squash or a rebase would leave the pins naming commits
+that are not on `main`).
 
 ## BUILD-2
 
@@ -358,8 +344,8 @@ rebase would leave the pins naming commits that are not on `main`). Local builds
 | Package | BUILD-2 (slice 0), Stage A · [RunicEngine#198](https://github.com/PedroVicente98/RunicEngine/issues/198) |
 | Repositories | RunicEngine (the helpers, checks and tests above), RunicPlatform, RunicGame |
 | Needs | BUILD-1 |
-| Status | **Done**: built and tested in all three repositories and merged into `main` by the slice 0 check ([RunicEngine#143](https://github.com/PedroVicente98/RunicEngine/issues/143)). Its RunicDocs part (the package row and the Decisions log rows) is on RunicDocs' `main` |
-| Source | Decisions of the owner on 2026-11-12 (RunicDocs › Decisions log › Includes, Modules from the catalog, Third parties by need) |
+| Status | **v4: done** (merged into `main`). **v5: the name review implemented on `phase/a`** (slice 0) |
+| Source | Decisions of the owner on 2026-11-12 (RunicDocs › Decisions log › Includes, Modules from the catalog, Third parties by need); the name review of 5 to 9 December 2026 (RunicDocs › Concurrency and names) |
 
 Build plumbing, built before CORE-1 so every module package writes only inside its own folder:
 
@@ -370,8 +356,13 @@ Build plumbing, built before CORE-1 so every module package writes only inside i
   the same way. RunicPlatform (`cpp/`, Contracts in `proto/`) and RunicGame (`Source/`) call it too. Tests
   `build.catalog_modules*`.
 - **Third parties by need.** Recipes in `cmake/Dependencies.cmake`; a library is fetched once, into its versioned
-  `external/` folder, when a configured module links it. GLM is ready for CORE-1 even where
-  bundles are off (RunicPlatform). Tests `build.third_party_*`.
+  `external/` folder, when a configured module links it. Tests `build.third_party_*`.
+- **The name review of slice 0** (v5; RunicDocs › Concurrency and names › First rename list): Runic::World becomes
+  Runic::Spatial (module, folder, namespace, target); "safe point" becomes EndOfFrame (the Application's frame),
+  TickBoundary (between ticks) and SyncPoint (between system phases); inspection providers become Inspectors (data, in
+  the module, registered in Core) and Panels (screens, in the editor); the Diagnostics layer becomes the AttachChannel
+  when Network arrives. EventHub stays. No old name is left in the code.
 
 Done when: a duplicate header path fails configure naming both modules; a module joins the build by adding only its own
-`CMakeLists.txt`; a third party that no configured target links is never downloaded; every existing test still passes.
+`CMakeLists.txt`; a third party that no configured target links is never downloaded; no old name is left in the code;
+every existing test still passes.

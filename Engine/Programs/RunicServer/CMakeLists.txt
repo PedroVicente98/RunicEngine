@@ -6,15 +6,15 @@
 add_executable(RunicServer Main.cpp CookedWalk.cpp ParallelDemo.cpp)
 target_link_libraries(RunicServer PRIVATE Runic::Application Runic::Simulation Runic::Assets)
 runic_apply_toolchain(RunicServer)
-runic_check_headless(RunicServer)  # a server never reaches Godot, graphics, audio or editor code
+runic_check_headless(RunicServer)  # a server never reaches presentation, audio or editor code
 
-# Slice 1, check 2: the fixed loop stops cleanly, and a push, a replacement and a pop apply at frame safe points.
+# Slice 1, check 2: the fixed loop stops cleanly, and a push, a replacement and a pop apply at the EndOfFrame.
 if(RUNIC_ENGINE_BUILD_TESTS)
     add_test(NAME programs.runic_server
         COMMAND "${CMAKE_COMMAND}"
             "-DCOMMAND=$<TARGET_FILE:RunicServer>|--quit-after|120|--layer-demo"
             "-DEXPECT=RUNIC: RunicServer started \\(fixed 60 Hz\\)|RUNIC: engine:probe_a attached after 0 frames|RUNIC: engine:probe_b attached after 30 frames|RUNIC: engine:probe_b detached after 60 frames|RUNIC: engine:probe_c attached after 60 frames|RUNIC: engine:probe_c detached after 90 frames|RUNIC: engine:probe_a detached after 120 frames|RUNIC: RunicServer stopped cleanly after 120 frames in 2\\.0 s"
-            -P "${PROJECT_SOURCE_DIR}/tests/godot/RunGodotCheck.cmake")
+            -P "${PROJECT_SOURCE_DIR}/tests/programs/RunProgramCheck.cmake")
     set_tests_properties(programs.runic_server PROPERTIES LABELS programs TIMEOUT 60)
 
     # Slice 3: the scheduler runs 60/30/20/10 Hz on the server loop with metrics. Two seconds of the fixed loop are
@@ -24,7 +24,7 @@ if(RUNIC_ENGINE_BUILD_TESTS)
         COMMAND "${CMAKE_COMMAND}"
             "-DCOMMAND=$<TARGET_FILE:RunicServer>|--quit-after|120|--clock-demo|--set|simulation.workers=2"
             "-DEXPECT=RUNIC: setting simulation.workers = 2 \\(command line\\)|RUNIC: setting simulation.max_ticks_per_update = 5 \\(default\\)|RUNIC: Simulation layer attached: simulation 1, 2 worker\\(s\\)|ran in hz20 producers \\(master tick 0, hz20 tick 0, dt 0.0500 s\\).*ran in hz10 producers \\(master tick 0, hz10 tick 0, dt 0.1000 s\\).*ran in hz30 realtime \\(master tick 0, hz30 tick 0, dt 0.0333 s\\).*ran in hz20 consumers.*ran in hz10 consumers.*ran in hz60 hook \\(master tick 0, hz60 tick 0, dt 0.0167 s\\)|RUNIC: Simulation layer ran 120 master ticks \\(hz60 120, hz30 60, hz20 40, hz10 20\\), 0 owed|RUNIC: clock domain hz60: 120 ticks, mean|RUNIC: clock domain hz30: 60 ticks, mean|RUNIC: clock domain hz20: 40 ticks, mean|RUNIC: clock domain hz10: 20 ticks, mean|RUNIC: RunicServer stopped cleanly after 120 frames in 2\\.0 s"
-            -P "${PROJECT_SOURCE_DIR}/tests/godot/RunGodotCheck.cmake")
+            -P "${PROJECT_SOURCE_DIR}/tests/programs/RunProgramCheck.cmake")
     set_tests_properties(programs.runic_server_clock PROPERTIES LABELS programs TIMEOUT 60)
 
     # Slice 3: a bad setting is reported with its source and stops the server with exit code 1, before any frame.

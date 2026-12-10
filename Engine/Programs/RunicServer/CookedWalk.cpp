@@ -117,7 +117,7 @@ MakeCookedWalk(Simulation::SimulationRuntime &runtime, const CookedWalkSpec &spe
         body.shape = shape;
         body.layer = statics;
         const ECS::Entity entity = entities.Create();
-        entities.Set(entity, World::WorldTransform{at, rotation});
+        entities.Set(entity, Spatial::WorldTransform{at, rotation});
         bridge.AddBody(entity, body);
         ++state->bodies;
         return {};
@@ -175,7 +175,7 @@ MakeCookedWalk(Simulation::SimulationRuntime &runtime, const CookedWalkSpec &spe
     walker.layer = world.Layers().Find(Physics::kCharacterLayerName);
     state->walker = entities.Create();
     state->last = state->origin + spec.spawn;
-    entities.Set(state->walker, World::WorldTransform{state->last});
+    entities.Set(state->walker, Spatial::WorldTransform{state->last});
     bridge.AddCharacter(state->walker, walker);
 
     const Core::Vec3 velocity = spec.velocity;
@@ -189,7 +189,7 @@ MakeCookedWalk(Simulation::SimulationRuntime &runtime, const CookedWalkSpec &spe
                            }
                            character->move = {velocity};
                            const Core::WorldPosition now =
-                               walkers->Get<World::WorldTransform>(state->walker).position;
+                               walkers->Get<Spatial::WorldTransform>(state->walker).position;
                            state->walkedM +=
                                std::hypot(now.x - state->last.x, now.z - state->last.z);
                            state->last = now;

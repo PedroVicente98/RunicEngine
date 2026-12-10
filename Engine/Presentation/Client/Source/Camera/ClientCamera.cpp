@@ -59,8 +59,8 @@ void ClientCamera::Update(const ECS::EntityWorld &world) noexcept {
     if (m_Followed.IsNull()) {
         return;
     }
-    const World::WorldTransform *transform =
-        world.IsAlive(m_Followed) ? world.TryGet<World::WorldTransform>(m_Followed) : nullptr;
+    const Spatial::WorldTransform *transform =
+        world.IsAlive(m_Followed) ? world.TryGet<Spatial::WorldTransform>(m_Followed) : nullptr;
     if (transform == nullptr) {
         m_Followed = ECS::Entity();
         return;

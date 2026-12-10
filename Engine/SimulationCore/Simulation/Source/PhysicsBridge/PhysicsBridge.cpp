@@ -83,10 +83,10 @@ struct PhysicsBridge::State {
     Physics::PhysicsWorld world;
     Events::EventBuffer<PhysicsContact> contacts;
 
-    ECS::EntityQuery<const PhysicsBody, const World::WorldTransform> kinematicTargets;
-    ECS::EntityQuery<const PhysicsBody, World::WorldTransform> bodyWriteBack;
+    ECS::EntityQuery<const PhysicsBody, const Spatial::WorldTransform> kinematicTargets;
+    ECS::EntityQuery<const PhysicsBody, Spatial::WorldTransform> bodyWriteBack;
     ECS::EntityQuery<PhysicsCharacter> characterMoves;
-    ECS::EntityQuery<const PhysicsCharacter, World::WorldTransform> characterWriteBack;
+    ECS::EntityQuery<const PhysicsCharacter, Spatial::WorldTransform> characterWriteBack;
     ECS::EntityQuery<const PhysicsBody> bodiesPresent;
     ECS::EntityQuery<const PhysicsCharacter> charactersPresent;
 
@@ -175,10 +175,10 @@ void PhysicsBridge::State::ApplyRequests() {
     std::erase_if(pendingBodies,
                   [this](const PendingBody &p) { return !entities.IsAlive(p.entity); });
     for (PendingBody &pending : pendingBodies) {
-        if (const auto *transform = entities.TryGet<World::WorldTransform>(pending.entity)) {
+        if (const auto *transform = entities.TryGet<Spatial::WorldTransform>(pending.entity)) {
             pending.desc.pose = {transform->position, transform->rotation};
         } else {
-            entities.Set(pending.entity, World::WorldTransform{pending.desc.pose.position,
+            entities.Set(pending.entity, Spatial::WorldTransform{pending.desc.pose.position,
                                                                pending.desc.pose.rotation});
         }
         pending.desc.owner = pending.entity.Raw();
@@ -200,10 +200,10 @@ void PhysicsBridge::State::ApplyRequests() {
         if (!entities.IsAlive(pending.entity)) {
             continue;
         }
-        if (const auto *transform = entities.TryGet<World::WorldTransform>(pending.entity)) {
+        if (const auto *transform = entities.TryGet<Spatial::WorldTransform>(pending.entity)) {
             pending.desc.pose = {transform->position, transform->rotation};
         } else {
-            entities.Set(pending.entity, World::WorldTransform{pending.desc.pose.position,
+            entities.Set(pending.entity, Spatial::WorldTransform{pending.desc.pose.position,
                                                                pending.desc.pose.rotation});
         }
         pending.desc.owner = pending.entity.Raw();
@@ -225,7 +225,7 @@ void PhysicsBridge::State::ApplyRequests() {
 
 void PhysicsBridge::State::SyncBeforeStep(float dtSeconds) {
     kinematicTargets.Each(
-        [this, dtSeconds](ECS::Entity, const PhysicsBody &body, const World::WorldTransform &at) {
+        [this, dtSeconds](ECS::Entity, const PhysicsBody &body, const Spatial::WorldTransform &at) {
             if (body.motion == Physics::MotionType::Kinematic) {
                 world.MoveKinematic(body.handle, {at.position, at.rotation}, dtSeconds);
             }
@@ -238,7 +238,7 @@ void PhysicsBridge::State::SyncBeforeStep(float dtSeconds) {
 }
 
 void PhysicsBridge::State::WriteBack() {
-    bodyWriteBack.Each([this](ECS::Entity, const PhysicsBody &body, World::WorldTransform &at) {
+    bodyWriteBack.Each([this](ECS::Entity, const PhysicsBody &body, Spatial::WorldTransform &at) {
         if (body.motion == Physics::MotionType::Dynamic) {
             const Physics::Pose pose = world.BodyPose(body.handle);
             at.position = pose.position;
@@ -246,7 +246,7 @@ void PhysicsBridge::State::WriteBack() {
         }
     });
     characterWriteBack.Each(
-        [this](ECS::Entity, const PhysicsCharacter &character, World::WorldTransform &at) {
+        [this](ECS::Entity, const PhysicsCharacter &character, Spatial::WorldTransform &at) {
             at.position = world.Character(character.handle).pose.position;
         });
     facts.clear();
@@ -296,12 +296,12 @@ PhysicsBridge::PhysicsBridge(SimulationRuntime &runtime, const Physics::PhysicsW
     entities.RegisterComponent<PhysicsCharacter>(kPhysicsCharacterName, character);
 
     state.kinematicTargets =
-        entities.MakeQuery<const PhysicsBody, const World::WorldTransform>(kKinematicSyncQuery);
+        entities.MakeQuery<const PhysicsBody, const Spatial::WorldTransform>(kKinematicSyncQuery);
     state.bodyWriteBack =
-        entities.MakeQuery<const PhysicsBody, World::WorldTransform>(kBodyWriteBackQuery);
+        entities.MakeQuery<const PhysicsBody, Spatial::WorldTransform>(kBodyWriteBackQuery);
     state.characterMoves = entities.MakeQuery<PhysicsCharacter>(kCharacterMoveQuery);
     state.characterWriteBack =
-        entities.MakeQuery<const PhysicsCharacter, World::WorldTransform>(kCharacterWriteBackQuery);
+        entities.MakeQuery<const PhysicsCharacter, Spatial::WorldTransform>(kCharacterWriteBackQuery);
     state.bodiesPresent = entities.MakeQuery<const PhysicsBody>(kBodiesPresentQuery);
     state.charactersPresent = entities.MakeQuery<const PhysicsCharacter>(kCharactersPresentQuery);
 

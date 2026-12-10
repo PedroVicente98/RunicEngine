@@ -114,7 +114,7 @@ under `kMaxLocalOffsetM` (10 km, where the float step is about 1 mm).
 - Where log lines go (the host: APP-1's entry point) and what happens after an assert beyond the default abort.
 - Simulation and frame time: `TickContext`, the clock domains and `DomainTickCount` are Runic::Simulation (SIM-1);
   `FrameTime` is Runic::Application (APP-1). Core gives them `Duration`, `TimePoint` and `TickRate`.
-- Region-local origins and cell keys (Runic::World, WORLD-1); camera-relative conversion and what goes into a frame
+- Region-local origins and cell keys (Runic::Spatial, WORLD-1); camera-relative conversion and what goes into a frame
   (Runic::Client, CLI-1).
 - Drawing render data: uploads, materials, toggles and the development overlay are Runic::GodotBridge (GDB-2); which
   system draws what, beyond the palette's meanings, is each system's.

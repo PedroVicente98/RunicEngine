@@ -107,7 +107,7 @@ class Fingerprint {
             m_Hash = (m_Hash ^ byte) * kFnvPrime;
         }
     }
-    void Add(const World::WorldTransform &transform) {
+    void Add(const Spatial::WorldTransform &transform) {
         Add(transform.position.x);
         Add(transform.position.y);
         Add(transform.position.z);
@@ -147,8 +147,8 @@ struct DemoState {
 
     std::vector<ECS::Entity> targets;
     std::vector<ECS::Entity> physical;
-    ECS::EntityQuery<World::WorldTransform, Mover> movers;
-    ECS::EntityQuery<Simulation::PhysicsCharacter, const World::WorldTransform> walkers;
+    ECS::EntityQuery<Spatial::WorldTransform, Mover> movers;
+    ECS::EntityQuery<Simulation::PhysicsCharacter, const Spatial::WorldTransform> walkers;
     Simulation::ParallelOutput<Hit> hits;
     Simulation::ParallelOutput<Spawn> spawns;
     Simulation::ParallelOutput<ECS::Entity> deaths;
@@ -166,7 +166,7 @@ void BuildScene(Simulation::SimulationRuntime &runtime, DemoState &state) {
         const ECS::Entity mover = entities.Create();
         const double x = (i % kMoverRows) * kMoverSpacingM - kBoxHalfM / 2.0;
         const double z = (i / kMoverRows) * kMoverSpacingM - kBoxHalfM / 2.0;
-        entities.Set(mover, World::WorldTransform{
+        entities.Set(mover, Spatial::WorldTransform{
                                 {kOrigin.x + x, kOrigin.y + kMoverHeightM, kOrigin.z + z}});
         const std::uint64_t mix = Mix(static_cast<std::uint64_t>(i), kStartSeed);
         const Core::Vec3 velocity(
@@ -183,7 +183,7 @@ void BuildScene(Simulation::SimulationRuntime &runtime, DemoState &state) {
     floor.layer = physics.Layers().Find(Physics::kStaticLayerName);
     const ECS::Entity floorEntity = entities.Create();
     entities.Set(floorEntity,
-                 World::WorldTransform{{kOrigin.x, kOrigin.y - kFloorDepthM, kOrigin.z}});
+                 Spatial::WorldTransform{{kOrigin.x, kOrigin.y - kFloorDepthM, kOrigin.z}});
     bridge.AddBody(floorEntity, floor);
     state.physical.push_back(floorEntity);
 
@@ -199,7 +199,7 @@ void BuildScene(Simulation::SimulationRuntime &runtime, DemoState &state) {
         const double y = kCrateFirstHeightM + (i / kCratesPerRow) * kCrateSpacingM;
         const double z =
             ((i / kCratesPerRow) % kCrateRowsPerLayer) * kCrateSpacingM - kCrateDepthOffsetM;
-        entities.Set(entity, World::WorldTransform{{kOrigin.x + x, kOrigin.y + y, kOrigin.z + z}});
+        entities.Set(entity, Spatial::WorldTransform{{kOrigin.x + x, kOrigin.y + y, kOrigin.z + z}});
         bridge.AddBody(entity, crate);
         state.physical.push_back(entity);
     }
@@ -208,7 +208,7 @@ void BuildScene(Simulation::SimulationRuntime &runtime, DemoState &state) {
     walker.layer = physics.Layers().Find(Physics::kCharacterLayerName);
     for (int i = 0; i < kCharacters; ++i) {
         const ECS::Entity entity = entities.Create();
-        entities.Set(entity, World::WorldTransform{
+        entities.Set(entity, Spatial::WorldTransform{
                                  {kOrigin.x + kCharacterStartXM, kOrigin.y,
                                   kOrigin.z + kCharacterFirstZM + i * kCharacterSpacingM}});
         bridge.AddCharacter(entity, walker);
@@ -224,7 +224,7 @@ void Move(Simulation::SimulationRuntime &runtime, DemoState &state,
     Simulation::ParallelEach(
         runtime, state.movers, Simulation::kDefaultEntitiesPerChunk,
         [&](const Simulation::ParallelChunk &chunk, ECS::Entity entity,
-            World::WorldTransform &transform, Mover &mover) {
+            Spatial::WorldTransform &transform, Mover &mover) {
             Core::WorldPosition &at = transform.position;
             at.x += static_cast<double>(mover.velocity.x * tick.dt);
             at.z += static_cast<double>(mover.velocity.z * tick.dt);
@@ -262,7 +262,7 @@ void Move(Simulation::SimulationRuntime &runtime, DemoState &state,
     });
     state.spawns.Merge([&](Spawn &spawn) {
         const ECS::Entity born = entities.Create();
-        entities.Set(born, World::WorldTransform{spawn.at});
+        entities.Set(born, Spatial::WorldTransform{spawn.at});
         entities.Set(born, Mover{spawn.velocity, kStartHealth, kNoHits});
         ++state.spawned;
     });
@@ -273,7 +273,7 @@ void Move(Simulation::SimulationRuntime &runtime, DemoState &state,
     Simulation::ParallelEach(
         runtime, state.walkers, kWalkersPerChunk,
         [&](const Simulation::ParallelChunk &, ECS::Entity entity,
-            Simulation::PhysicsCharacter &character, const World::WorldTransform &) {
+            Simulation::PhysicsCharacter &character, const Spatial::WorldTransform &) {
             const bool oneWay =
                 (entity.Raw() + tick.domainTick) % kTurnPeriodTicks < kTurnPeriodTicks / 2;
             character.move.velocity =
@@ -286,7 +286,7 @@ void Report(Simulation::SimulationRuntime &runtime, DemoState &state) {
     Fingerprint scene;
     std::uint32_t movers = 0;
     state.movers.Each(
-        [&](ECS::Entity entity, const World::WorldTransform &transform, const Mover &mover) {
+        [&](ECS::Entity entity, const Spatial::WorldTransform &transform, const Mover &mover) {
             scene.Add(entity.Raw());
             scene.Add(transform);
             scene.Add(mover.velocity.x);
@@ -296,7 +296,7 @@ void Report(Simulation::SimulationRuntime &runtime, DemoState &state) {
             ++movers;
         });
     for (const ECS::Entity entity : state.physical) {
-        scene.Add(entities.Get<World::WorldTransform>(entity));
+        scene.Add(entities.Get<Spatial::WorldTransform>(entity));
     }
     scene.Add(state.facts.Value());
     RUNIC_LOG_INFO("RUNIC: parallel demo at realtime tick {} on {} worker(s): state {:016x}; "
@@ -312,8 +312,8 @@ void AddParallelDemo(Simulation::SimulationRuntime &runtime) {
     entities.RegisterComponent<Mover>(kMoverName);
     auto state = std::make_shared<DemoState>(runtime);
     BuildScene(runtime, *state);
-    state->movers = entities.MakeQuery<World::WorldTransform, Mover>(kMoversQueryName);
-    state->walkers = entities.MakeQuery<Simulation::PhysicsCharacter, const World::WorldTransform>(
+    state->movers = entities.MakeQuery<Spatial::WorldTransform, Mover>(kMoversQueryName);
+    state->walkers = entities.MakeQuery<Simulation::PhysicsCharacter, const Spatial::WorldTransform>(
         kWalkersQueryName);
 
     runtime.AddSystem(
