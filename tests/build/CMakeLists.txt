@@ -182,6 +182,12 @@ runic_script_test(docs_check_complete
     SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/DocsCheck.cmake" EXPECT pass
     ARGS "-DROOT=${S}/docs_check" "-DCHANGED=${S}/docs_check/changes_with_docs.txt")
 
+# ---- Only Runic::Math uses GLM (MATH-1) ----
+runic_script_test(math_outside
+    SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/MathScan.cmake" EXPECT fail
+    REGEX "RUNIC:[^\n]*Alpha\\.cpp[^\n]*glm::length"
+    ARGS "-DROOT=${S}/math_outside")
+
 # ---- No module uses godot-cpp (v5: Godot is never linked) ----
 runic_script_test(public_header_godot_outside
     SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/PublicHeaderScan.cmake" EXPECT fail
@@ -203,6 +209,9 @@ runic_script_test(repository_public_headers
     ARGS "-DROOT=${RUNIC_BUILD_TESTS_ENGINE}" "-DCATALOG=${RUNIC_BUILD_TESTS_ENGINE}/cmake/RunicModuleCatalog.cmake")
 runic_script_test(repository_source_includes
     SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/SourceIncludeScan.cmake" EXPECT pass
+    ARGS "-DROOT=${RUNIC_BUILD_TESTS_ENGINE}")
+runic_script_test(repository_math
+    SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/MathScan.cmake" EXPECT pass
     ARGS "-DROOT=${RUNIC_BUILD_TESTS_ENGINE}")
 runic_script_test(repository_workflow_pins
     SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/WorkflowPinCheck.cmake" EXPECT pass
