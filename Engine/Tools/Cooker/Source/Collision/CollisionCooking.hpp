@@ -25,7 +25,7 @@ struct CleanedMesh {
 
 // The meshes' triangles as one mesh, each position scaled, then welded to the tolerance's grid,
 // degenerate triangles dropped and unused vertices removed.
-CleanedMesh CleanCollision(std::span<const InputMesh> meshes, Core::Vec3 scale,
+CleanedMesh CleanCollision(std::span<const InputMesh> meshes, Math::Vec3 scale,
                            float weldToleranceM);
 
 // The visual mesh: the surfaces as one, normals kept or computed (area-weighted), bounds.

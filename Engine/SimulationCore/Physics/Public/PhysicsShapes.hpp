@@ -22,17 +22,17 @@ inline constexpr float kDefaultHalfSizeM = 0.5f;
 
 struct ShapeDesc {
     ShapeKind kind = ShapeKind::Box;
-    Core::Vec3 halfExtents{kDefaultHalfSizeM}; // Box
+    Math::Vec3 halfExtents{kDefaultHalfSizeM}; // Box
     float radius = kDefaultHalfSizeM;          // Sphere, Capsule
     float halfHeight =
         kDefaultHalfSizeM; // Capsule: half the height of its cylinder, the caps not counted
     // Mesh: static triangles, three indices each into vertices, counter-clockwise seen from the
     // outside.
-    std::vector<Core::Vec3> vertices;
+    std::vector<Math::Vec3> vertices;
     std::vector<std::uint32_t> indices;
 };
 
-inline ShapeDesc BoxShape(Core::Vec3 halfExtents) {
+inline ShapeDesc BoxShape(Math::Vec3 halfExtents) {
     ShapeDesc desc;
     desc.kind = ShapeKind::Box;
     desc.halfExtents = halfExtents;
@@ -52,7 +52,7 @@ inline ShapeDesc CapsuleShape(float halfHeight, float radius) {
     desc.radius = radius;
     return desc;
 }
-inline ShapeDesc MeshShape(std::vector<Core::Vec3> vertices, std::vector<std::uint32_t> indices) {
+inline ShapeDesc MeshShape(std::vector<Math::Vec3> vertices, std::vector<std::uint32_t> indices) {
     ShapeDesc desc;
     desc.kind = ShapeKind::Mesh;
     desc.vertices = std::move(vertices);

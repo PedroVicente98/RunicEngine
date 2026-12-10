@@ -21,11 +21,11 @@ struct RegionFrame {
     Core::WorldPosition origin;
 
     // A region-local position as a place in the world.
-    Core::WorldPosition ToWorld(Core::Vec3 local) const noexcept { return origin + local; }
+    Core::WorldPosition ToWorld(Math::Vec3 local) const noexcept { return origin + local; }
 
     // A place in the world as a region-local position. The place is less than
     // Core::kMaxLocalOffsetM (10 km) from the region's origin: ask Reaches first when unsure.
-    Core::Vec3 ToRegionLocal(Core::WorldPosition position) const noexcept {
+    Math::Vec3 ToRegionLocal(Core::WorldPosition position) const noexcept {
         return Core::ToLocal(position - origin);
     }
 

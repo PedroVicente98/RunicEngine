@@ -18,10 +18,12 @@
 #include <thread>
 #include <vector>
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::Assets;
 using Core::AssetId;
-using Core::Vec3;
+using Math::Vec3;
 namespace fs = std::filesystem;
 
 namespace {
@@ -47,7 +49,7 @@ CookedCollision TestCollision() {
     box.kind = CollisionShapeKind::Box;
     box.halfExtents = {0.5f, 1.0f, 2.0f};
     box.position = {0, 1, 0};
-    box.rotation = glm::angleAxis(0.5f, Vec3(0, 1, 0));
+    box.rotation = Math::AngleAxis(0.5f, Vec3(0, 1, 0));
     CollisionShape capsule;
     capsule.kind = CollisionShapeKind::Capsule;
     capsule.radius = 0.3f;
@@ -195,7 +197,7 @@ TEST(CookedFormats, ADamagedFileSaysWhatIsWrong) {
     ASSERT_FALSE(collision);
     EXPECT_TRUE(Contains(collision.GetError().message, "mesh 4"));
     CookedCell badRotation = TestCell();
-    badRotation.placements[0].rotation = Core::Quat(2.0f, 0.0f, 0.0f, 0.0f);
+    badRotation.placements[0].rotation = Math::Quat(2.0f, 0.0f, 0.0f, 0.0f);
     const auto cell = ReadCookedCell(WriteCookedCell(badRotation));
     ASSERT_FALSE(cell);
     EXPECT_TRUE(Contains(cell.GetError().message, "unit"));

@@ -104,7 +104,7 @@ MakeCookedWalk(Simulation::SimulationRuntime &runtime, const CookedWalkSpec &spe
     state->folder = spec.folder.string();
     const Physics::CollisionLayer statics = world.Layers().Find(Physics::kStaticLayerName);
     const auto place = [&](const std::string &name, const Physics::ShapeDesc &desc,
-                           Core::WorldPosition at, Core::Quat rotation) -> Core::Result<void> {
+                           Core::WorldPosition at, Math::Quat rotation) -> Core::Result<void> {
         Physics::ShapeId shape = world.FindShape(name);
         if (!shape.IsValid()) {
             auto added = world.AddShape(name, desc);
@@ -178,7 +178,7 @@ MakeCookedWalk(Simulation::SimulationRuntime &runtime, const CookedWalkSpec &spe
     entities.Set(state->walker, Spatial::WorldTransform{state->last});
     bridge.AddCharacter(state->walker, walker);
 
-    const Core::Vec3 velocity = spec.velocity;
+    const Math::Vec3 velocity = spec.velocity;
     ECS::EntityWorld *walkers = &entities;
     runtime.AddSystem({kWalkSystemName, Simulation::ScheduleSlot::Hz30Realtime,
                        [state, velocity, walkers](const Simulation::TickContext &) {

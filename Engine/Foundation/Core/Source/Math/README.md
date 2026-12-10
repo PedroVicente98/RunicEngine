@@ -1,6 +1,6 @@
 # Runic::Core › Source/Math
 
-The math vocabulary: GLM types (the approved public exception), and `Public/WorldSpace.hpp` (WorldPosition and WorldDelta in 64-bit double, ToLocal to 32-bit). The type rule: points and differences in the world are 64-bit; directions, sizes, rotations and local offsets are 32-bit; float-conversion warnings are errors.
+The world-space types on Runic::Math (the math types moved there with MATH-1, slice 0): `Public/WorldSpace.hpp` (WorldPosition and WorldDelta in 64-bit double, ToLocal to 32-bit). The type rule: points and differences in the world are 64-bit; directions, sizes, rotations and local offsets are 32-bit; float-conversion warnings are errors.
 
 - **Filled by:** CORE-1 (slice 1)
 - **Status:** has code since CORE-1 (`WorldSpace.cpp`)

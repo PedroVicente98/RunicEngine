@@ -33,18 +33,18 @@ bool Reachable(const SpatialBounds &bounds, Core::WorldPosition origin) {
 
 void DrawBox(RenderData::DebugDraw &draw, const SpatialBounds &bounds, Core::WorldPosition origin,
              RenderData::PackedColor color) {
-    const Core::Vec3 center = Core::ToLocal(bounds.center - origin);
+    const Math::Vec3 center = Core::ToLocal(bounds.center - origin);
     draw.DrawAABB(center - bounds.halfExtents, center + bounds.halfExtents, color);
 }
 
 // A point is drawn as a small box.
 SpatialBounds Shown(const SpatialBounds &bounds) {
-    const Core::Vec3 marker(kPointMarkerHalfM);
-    return {bounds.center, glm::max(bounds.halfExtents, marker)};
+    const Math::Vec3 marker(kPointMarkerHalfM);
+    return {bounds.center, Math::Max(bounds.halfExtents, marker)};
 }
 
 // The three ellipses of an axis-aligned ellipsoid, in the planes through its center.
-void DrawEllipsoid(RenderData::DebugDraw &draw, Core::Vec3 center, Core::Vec3 radii,
+void DrawEllipsoid(RenderData::DebugDraw &draw, Math::Vec3 center, Math::Vec3 radii,
                    RenderData::PackedColor color) {
     constexpr std::uint32_t kSegments = RenderData::kDefaultRoundSegments;
     constexpr int kPlanes = 3;
@@ -52,11 +52,11 @@ void DrawEllipsoid(RenderData::DebugDraw &draw, Core::Vec3 center, Core::Vec3 ra
         // The plane's two axes: (x, y), (y, z) and (z, x).
         const int first = plane;
         const int second = (plane + 1) % kPlanes;
-        Core::Vec3 previous = center;
+        Math::Vec3 previous = center;
         previous[first] += radii[first];
         for (std::uint32_t i = 1; i <= kSegments; ++i) {
             const double angle = 2.0 * std::numbers::pi * i / kSegments;
-            Core::Vec3 next = center;
+            Math::Vec3 next = center;
             next[first] += radii[first] * static_cast<float>(std::cos(angle));
             next[second] += radii[second] * static_cast<float>(std::sin(angle));
             draw.DrawLine(previous, next, color);
@@ -77,7 +77,7 @@ SpatialDebugStats DrawSpatialIndex(const SpatialIndex &index, Core::WorldPositio
     const SpatialQuery near = SpatialQuery::Sphere(origin, static_cast<float>(settings.radiusM));
     const CellRange range = CellsTouched(space, near.Bounds());
     const auto cellSize = static_cast<float>(space.cellSizeM);
-    const Core::Vec3 cellHalf(cellSize / 2.0f);
+    const Math::Vec3 cellHalf(cellSize / 2.0f);
 
     std::vector<SpatialCellInfo> cells;
     index.Cells(range, cells);
@@ -128,7 +128,7 @@ SpatialDebugStats DrawSpatialQuery(const SpatialIndex &index, const SpatialQuery
     const std::uint32_t linesBefore = LinesIn(out, batch);
     RenderData::DebugDraw draw(out, batch);
     if (Reachable(query.Bounds(), origin)) {
-        const Core::Vec3 center = Core::ToLocal(query.center - origin);
+        const Math::Vec3 center = Core::ToLocal(query.center - origin);
         switch (query.shape) {
         case QueryShape::Sphere:
             draw.DrawSphere(center, query.extents.x, kSpatialQueryColor);

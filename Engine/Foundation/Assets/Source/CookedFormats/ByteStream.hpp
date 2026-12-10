@@ -26,12 +26,12 @@ class ByteWriter {
     void U64(std::uint64_t value) { Unsigned(value, sizeof(value)); }
     void F32(float value) { U32(std::bit_cast<std::uint32_t>(value)); }
     void F64(double value) { U64(std::bit_cast<std::uint64_t>(value)); }
-    void Vec3(const Core::Vec3 &v) {
+    void Vec3(const Math::Vec3 &v) {
         F32(v.x);
         F32(v.y);
         F32(v.z);
     }
-    void Quat(const Core::Quat &q) {
+    void Quat(const Math::Quat &q) {
         F32(q.w);
         F32(q.x);
         F32(q.y);
@@ -73,13 +73,13 @@ class ByteReader {
     std::uint64_t U64() noexcept { return Unsigned(sizeof(std::uint64_t)); }
     float F32() noexcept { return std::bit_cast<float>(U32()); }
     double F64() noexcept { return std::bit_cast<double>(U64()); }
-    Core::Vec3 Vec3() noexcept {
+    Math::Vec3 Vec3() noexcept {
         const float x = F32();
         const float y = F32();
         const float z = F32();
         return {x, y, z};
     }
-    Core::Quat Quat() noexcept {
+    Math::Quat Quat() noexcept {
         const float w = F32();
         const float x = F32();
         const float y = F32();

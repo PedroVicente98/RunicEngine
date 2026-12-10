@@ -37,7 +37,7 @@ struct CoordinateSpace {
     // Where a position is inside its cell: each axis from 0 up to the cell size, as 32-bit
     // floats. CellMin(CellOf(p)) + OffsetInCell(p) is p to within a float's step at that size
     // (4 µm in a 64 m cell).
-    Core::Vec3 OffsetInCell(Core::WorldPosition position) const noexcept;
+    Math::Vec3 OffsetInCell(Core::WorldPosition position) const noexcept;
 
     // The sector a cell, or a position, is in.
     SectorCoord SectorOf(CellCoord cell) const noexcept;

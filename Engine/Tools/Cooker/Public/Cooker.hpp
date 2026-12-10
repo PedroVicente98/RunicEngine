@@ -61,6 +61,6 @@ CookReport Cook(std::span<const CookScene> scenes, const CookSettings &settings)
 // from the asset and the placement's scale.
 std::uint64_t PlacementIdOf(const Content::ContentId &scene, std::string_view node);
 Core::AssetId CellIdOf(const Content::ContentId &scene);
-Core::AssetId CollisionIdOf(Core::AssetId asset, Core::Vec3 scale);
+Core::AssetId CollisionIdOf(Core::AssetId asset, Math::Vec3 scale);
 
 } // namespace Runic::Cooker

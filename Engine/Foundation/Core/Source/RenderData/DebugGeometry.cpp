@@ -55,7 +55,7 @@ std::span<const DebugMeshInstance> DebugGeometry::MeshInstances() const noexcept
     return m_MeshInstances;
 }
 
-bool DebugGeometry::AddLine(DebugBatch batch, Core::Vec3 a, Core::Vec3 b,
+bool DebugGeometry::AddLine(DebugBatch batch, Math::Vec3 a, Math::Vec3 b,
                             PackedColor color) noexcept {
     Stream &stream = StreamOf(batch, DebugPrimitive::Lines);
     if (stream.positions.size() + kVerticesPerLine > stream.capacity) {
@@ -69,7 +69,7 @@ bool DebugGeometry::AddLine(DebugBatch batch, Core::Vec3 a, Core::Vec3 b,
     return true;
 }
 
-bool DebugGeometry::AddTriangle(DebugBatch batch, Core::Vec3 a, Core::Vec3 b, Core::Vec3 c,
+bool DebugGeometry::AddTriangle(DebugBatch batch, Math::Vec3 a, Math::Vec3 b, Math::Vec3 c,
                                 PackedColor color) noexcept {
     Stream &stream = StreamOf(batch, DebugPrimitive::Triangles);
     if (stream.positions.size() + kVerticesPerTriangle > stream.capacity) {
@@ -85,7 +85,7 @@ bool DebugGeometry::AddTriangle(DebugBatch batch, Core::Vec3 a, Core::Vec3 b, Co
     return true;
 }
 
-bool DebugGeometry::AddText(DebugBatch batch, Core::Vec3 position, std::string_view text,
+bool DebugGeometry::AddText(DebugBatch batch, Math::Vec3 position, std::string_view text,
                             PackedColor color) noexcept {
     if (m_Texts.size() >= m_Capacity.texts ||
         m_TextBytes.size() + text.size() > m_Capacity.textBytes) {
@@ -99,7 +99,7 @@ bool DebugGeometry::AddText(DebugBatch batch, Core::Vec3 position, std::string_v
     return true;
 }
 
-std::span<const Core::Vec3> DebugGeometry::Positions(DebugBatch batch,
+std::span<const Math::Vec3> DebugGeometry::Positions(DebugBatch batch,
                                                      DebugPrimitive primitive) const noexcept {
     return StreamOf(batch, primitive).positions;
 }

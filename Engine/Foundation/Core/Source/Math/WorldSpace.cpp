@@ -6,11 +6,11 @@
 
 namespace Runic::Core {
 
-Vec3 ToLocal(WorldDelta delta) noexcept {
+Math::Vec3 ToLocal(WorldDelta delta) noexcept {
     RUNIC_ASSERT_MSG(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z <
                          kMaxLocalOffsetM * kMaxLocalOffsetM,
                      "ToLocal: an offset of kMaxLocalOffsetM or more loses precision as a float");
-    return Vec3(static_cast<float>(delta.x), static_cast<float>(delta.y),
+    return Math::Vec3(static_cast<float>(delta.x), static_cast<float>(delta.y),
                 static_cast<float>(delta.z));
 }
 

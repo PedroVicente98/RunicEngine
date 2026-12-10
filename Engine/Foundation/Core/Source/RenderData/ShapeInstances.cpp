@@ -55,7 +55,7 @@ void ShapeInstanceWriter::Begin(ShapeInstanceList &list, Core::WorldPosition ori
 }
 
 bool ShapeInstanceWriter::Add(Core::RenderInstanceId id, ShapeKind shape,
-                              Core::WorldPosition position, Core::Quat rotation, Core::Vec3 size,
+                              Core::WorldPosition position, Math::Quat rotation, Math::Vec3 size,
                               PackedColor color) noexcept {
     RUNIC_ASSERT_MSG(m_List != nullptr, "a shape was added outside Begin and End");
     RUNIC_ASSERT_MSG(id.IsValid(), "a shape instance needs a valid RenderInstanceId");

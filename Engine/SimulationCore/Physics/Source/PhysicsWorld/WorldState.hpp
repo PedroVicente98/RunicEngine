@@ -31,15 +31,15 @@
 
 namespace Runic::Physics::Detail {
 
-inline JPH::Vec3 ToJolt(Core::Vec3 v) noexcept { return {v.x, v.y, v.z}; }
-inline Core::Vec3 FromJolt(JPH::Vec3Arg v) noexcept { return {v.GetX(), v.GetY(), v.GetZ()}; }
+inline JPH::Vec3 ToJolt(Math::Vec3 v) noexcept { return {v.x, v.y, v.z}; }
+inline Math::Vec3 FromJolt(JPH::Vec3Arg v) noexcept { return {v.GetX(), v.GetY(), v.GetZ()}; }
 inline JPH::RVec3 ToJolt(Core::WorldPosition p) noexcept { return {p.x, p.y, p.z}; }
 inline Core::WorldPosition FromJolt(JPH::RVec3Arg p) noexcept {
     return {p.GetX(), p.GetY(), p.GetZ()};
 }
 // Jolt's quaternion is (x, y, z, w); GLM's constructor takes w first.
-inline JPH::Quat ToJolt(Core::Quat q) noexcept { return {q.x, q.y, q.z, q.w}; }
-inline Core::Quat FromJolt(JPH::QuatArg q) noexcept {
+inline JPH::Quat ToJolt(Math::Quat q) noexcept { return {q.x, q.y, q.z, q.w}; }
+inline Math::Quat FromJolt(JPH::QuatArg q) noexcept {
     return {q.GetW(), q.GetX(), q.GetY(), q.GetZ()};
 }
 

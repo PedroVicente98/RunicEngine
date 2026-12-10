@@ -40,7 +40,7 @@ bool PartContains(const VolumePart &part, DVec3 local) noexcept {
     switch (part.shape) {
     case VolumePartShape::Sphere: {
         const double radius = part.radius;
-        return glm::dot(local, local) <= radius * radius;
+        return Math::Dot(local, local) <= radius * radius;
     }
     case VolumePartShape::Cylinder: {
         const double radius = part.radius;
@@ -56,11 +56,11 @@ bool PartContains(const VolumePart &part, DVec3 local) noexcept {
 }
 
 DVec3 TurnedHalfSize(DQuat rotation, DVec3 half) noexcept {
-    const glm::dmat3 turn = glm::mat3_cast(rotation);
+    const Math::DMat3 turn = Math::ToMat3(rotation);
     // Each world axis gathers the absolute share of every turned axis.
     DVec3 out(kNoSize);
     for (int column = 0; column < DVec3::length(); ++column) {
-        out += glm::abs(turn[column]) * half[column];
+        out += Math::Abs(turn[column]) * half[column];
     }
     return out;
 }
@@ -72,8 +72,8 @@ SpatialBounds BoundsOfParts(Core::WorldPosition origin, DQuat rotation,
     for (const VolumePart &part : parts) {
         const DVec3 center = rotation * ToDouble(part.offset);
         const DVec3 half = TurnedHalfSize(rotation * ToDouble(part.rotation), PartHalfSize(part));
-        low = glm::min(low, center - half);
-        high = glm::max(high, center + half);
+        low = Math::Min(low, center - half);
+        high = Math::Max(high, center + half);
     }
     const DVec3 middle = (low + high) * 0.5;
     const DVec3 half = (high - low) * 0.5;
@@ -84,7 +84,7 @@ SpatialBounds BoundsOfParts(Core::WorldPosition origin, DQuat rotation,
         const auto rounded = static_cast<float>(value);
         return static_cast<double>(rounded) < value ? std::nextafter(rounded, HUGE_VALF) : rounded;
     };
-    bounds.halfExtents = Core::Vec3(up(half.x), up(half.y), up(half.z));
+    bounds.halfExtents = Math::Vec3(up(half.x), up(half.y), up(half.z));
     return bounds;
 }
 
@@ -134,7 +134,7 @@ struct VolumeSet::State {
         VolumeKindId kind;
         VolumeBackend backend = VolumeBackend::SpatialIndex;
         Core::WorldPosition origin;
-        Core::Quat rotation = kNoRotation;
+        Math::Quat rotation = kNoRotation;
         Detail::DQuat turn{};
         std::vector<VolumePart> parts;
         std::vector<Detail::DQuat> untwists; // each part's rotation, undone, in 64-bit
@@ -256,7 +256,7 @@ Core::Result<VolumeId> VolumeSet::Add(const VolumeDesc &desc) {
     volume.parts = desc.parts;
     volume.untwists.clear();
     for (const VolumePart &part : volume.parts) {
-        volume.untwists.push_back(glm::conjugate(Detail::ToDouble(part.rotation)));
+        volume.untwists.push_back(Math::Conjugate(Detail::ToDouble(part.rotation)));
     }
     volume.indivisible = desc.indivisible;
     volume.owner = desc.owner;
@@ -286,7 +286,7 @@ void VolumeSet::Remove(VolumeId id) {
 
 bool VolumeSet::IsVolume(VolumeId id) const noexcept { return m_State->Find(id) != nullptr; }
 
-void VolumeSet::SetPose(VolumeId id, Core::WorldPosition origin, Core::Quat rotation) {
+void VolumeSet::SetPose(VolumeId id, Core::WorldPosition origin, Math::Quat rotation) {
     State &state = *m_State;
     RUNIC_ASSERT_MSG(state.Get(id).backend == VolumeBackend::SensorBody,
                      "the volume does not move: only a volume that follows an entity has a pose "

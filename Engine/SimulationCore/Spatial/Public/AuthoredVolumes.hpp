@@ -63,15 +63,15 @@ enum class VolumePartShape : std::uint8_t { Box, Sphere, Cylinder };
 // rotation. A volume is the union of its parts.
 struct VolumePart {
     VolumePartShape shape = VolumePartShape::Box;
-    Core::Vec3 halfExtents{0.0f};
+    Math::Vec3 halfExtents{0.0f};
     float radius = 0.0f;
     float halfHeight = 0.0f;
-    Core::Vec3 offset{0.0f};
-    Core::Quat rotation = kNoRotation;
+    Math::Vec3 offset{0.0f};
+    Math::Quat rotation = kNoRotation;
 };
 
-inline VolumePart BoxPart(Core::Vec3 halfExtents, Core::Vec3 offset = Core::Vec3(0.0f),
-                          Core::Quat rotation = kNoRotation) {
+inline VolumePart BoxPart(Math::Vec3 halfExtents, Math::Vec3 offset = Math::Vec3(0.0f),
+                          Math::Quat rotation = kNoRotation) {
     VolumePart part;
     part.shape = VolumePartShape::Box;
     part.halfExtents = halfExtents;
@@ -79,15 +79,15 @@ inline VolumePart BoxPart(Core::Vec3 halfExtents, Core::Vec3 offset = Core::Vec3
     part.rotation = rotation;
     return part;
 }
-inline VolumePart SpherePart(float radius, Core::Vec3 offset = Core::Vec3(0.0f)) {
+inline VolumePart SpherePart(float radius, Math::Vec3 offset = Math::Vec3(0.0f)) {
     VolumePart part;
     part.shape = VolumePartShape::Sphere;
     part.radius = radius;
     part.offset = offset;
     return part;
 }
-inline VolumePart CylinderPart(float radius, float halfHeight, Core::Vec3 offset = Core::Vec3(0.0f),
-                               Core::Quat rotation = kNoRotation) {
+inline VolumePart CylinderPart(float radius, float halfHeight, Math::Vec3 offset = Math::Vec3(0.0f),
+                               Math::Quat rotation = kNoRotation) {
     VolumePart part;
     part.shape = VolumePartShape::Cylinder;
     part.radius = radius;
@@ -103,7 +103,7 @@ inline constexpr float kMinVolumePartSizeM = 0.01f;
 struct VolumeDesc {
     VolumeKindId kind;
     Core::WorldPosition origin;
-    Core::Quat rotation = kNoRotation;
+    Math::Quat rotation = kNoRotation;
     std::vector<VolumePart> parts;
     bool indivisible = false; // no ownership boundary may cut it
     std::uint64_t owner = 0;  // who placed it: a cooked placement, an entity; handed back
@@ -115,7 +115,7 @@ struct VolumeInfo {
     bool indivisible = false;
     std::uint64_t owner = 0;
     Core::WorldPosition origin;
-    Core::Quat rotation = kNoRotation;
+    Math::Quat rotation = kNoRotation;
     std::uint32_t parts = 0;
     SpatialBounds bounds; // a box around every part, in the world
 };
@@ -151,7 +151,7 @@ class VolumeSet {
     void Remove(VolumeId volume);
     bool IsVolume(VolumeId volume) const noexcept;
     // Moves a volume that follows an entity (asserted: static volumes never move).
-    void SetPose(VolumeId volume, Core::WorldPosition origin, Core::Quat rotation);
+    void SetPose(VolumeId volume, Core::WorldPosition origin, Math::Quat rotation);
     VolumeInfo Describe(VolumeId volume) const;
     const std::vector<VolumePart> &PartsOf(VolumeId volume) const;
     // The cells a volume touches: those an indivisible volume keeps with one simulation.

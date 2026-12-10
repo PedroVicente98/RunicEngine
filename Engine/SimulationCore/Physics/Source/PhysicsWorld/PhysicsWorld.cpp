@@ -216,7 +216,7 @@ namespace {
 Core::Result<JPH::Ref<JPH::Shape>> MakeShape(const ShapeDesc &desc) {
     switch (desc.kind) {
     case ShapeKind::Box: {
-        const Core::Vec3 half = desc.halfExtents;
+        const Math::Vec3 half = desc.halfExtents;
         const float smallest = std::min({half.x, half.y, half.z});
         if (smallest < kMinShapeSizeM) {
             return Core::Fail("a box needs half extents of at least 1 mm");
@@ -240,7 +240,7 @@ Core::Result<JPH::Ref<JPH::Shape>> MakeShape(const ShapeDesc &desc) {
         }
         JPH::VertexList vertices;
         vertices.reserve(desc.vertices.size());
-        for (const Core::Vec3 &vertex : desc.vertices) {
+        for (const Math::Vec3 &vertex : desc.vertices) {
             vertices.push_back(JPH::Float3(vertex.x, vertex.y, vertex.z));
         }
         JPH::IndexedTriangleList triangles;
@@ -409,7 +409,7 @@ Pose PhysicsWorld::BodyPose(BodyHandle body) const {
     return {Detail::FromJolt(position), Detail::FromJolt(rotation)};
 }
 
-Core::Vec3 PhysicsWorld::LinearVelocity(BodyHandle body) const {
+Math::Vec3 PhysicsWorld::LinearVelocity(BodyHandle body) const {
     RUNIC_ASSERT(IsBody(body));
     return Detail::FromJolt(
         m_State->system.GetBodyInterface().GetLinearVelocity(Detail::ToBodyId(body)));
@@ -427,7 +427,7 @@ void PhysicsWorld::MoveKinematic(BodyHandle body, const Pose &pose, float dtSeco
                                                      Detail::ToJolt(pose.rotation), dtSeconds);
 }
 
-void PhysicsWorld::SetLinearVelocity(BodyHandle body, Core::Vec3 velocity) {
+void PhysicsWorld::SetLinearVelocity(BodyHandle body, Math::Vec3 velocity) {
     RUNIC_ASSERT(IsBody(body));
     m_State->system.GetBodyInterface().SetLinearVelocity(Detail::ToBodyId(body),
                                                          Detail::ToJolt(velocity));

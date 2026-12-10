@@ -8,23 +8,25 @@
 #include "AllocationCounter.hpp"
 #include "RenderData/RenderFrameExchange.hpp"
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::RenderData;
 using Core::RenderInstanceId;
-using Core::Vec3;
+using Math::Vec3;
 using Core::WorldPosition;
 
 namespace {
 
-constexpr Core::Quat kNoTurn{1.0f, 0.0f, 0.0f, 0.0f};
-const Vec3 kUnit{1.0f};
+constexpr Math::Quat kNoTurn{1.0f, 0.0f, 0.0f, 0.0f};
+const Math::Vec3 kUnit{1.0f};
 
 // A shape as a test describes it, in the world.
 struct Placed {
     std::uint64_t id = 0;
     WorldPosition position;
     PackedColor color = kDebugInactive;
-    Vec3 size{1.0f};
+    Math::Vec3 size{1.0f};
     ShapeKind shape = ShapeKind::Box;
 };
 
@@ -64,8 +66,8 @@ TEST(ShapeInstances, TheFirstListIsANewLayoutWithPositionsRelativeToItsOrigin) {
     EXPECT_TRUE(list.LayoutChanged());
     ASSERT_EQ(list.Instances().size(), 2u);
     EXPECT_EQ(list.Instances()[0].id, RenderInstanceId(1));
-    EXPECT_EQ(list.Instances()[0].position, Vec3(3.0f, 0.0f, 0.0f));
-    EXPECT_EQ(list.Instances()[1].position, Vec3(-9.5f, 2.0f, -4.0f));
+    EXPECT_EQ(list.Instances()[0].position, Math::Vec3(3.0f, 0.0f, 0.0f));
+    EXPECT_EQ(list.Instances()[1].position, Math::Vec3(-9.5f, 2.0f, -4.0f));
     EXPECT_EQ(writer.Revision(), 1u);
 }
 
@@ -82,7 +84,7 @@ TEST(ShapeInstances, UnchangedShapesKeepTheRevisionEvenWhenTheOriginMoves) {
     EXPECT_FALSE(second.LayoutChanged());
     EXPECT_TRUE(second.Changed().empty());
     // The numbers in the frame follow the origin all the same.
-    EXPECT_EQ(second.Instances()[0].position, Vec3(-95.0f, 0.0f, 0.0f));
+    EXPECT_EQ(second.Instances()[0].position, Math::Vec3(-95.0f, 0.0f, 0.0f));
 }
 
 TEST(ShapeInstances, AShapeThatMovesOrChangesIsListedByItsIndex) {
@@ -101,7 +103,7 @@ TEST(ShapeInstances, AShapeThatMovesOrChangesIsListedByItsIndex) {
     EXPECT_FALSE(list.LayoutChanged());
     EXPECT_EQ(ChangedOf(list), (std::vector<std::uint32_t>{1, 3}));
 
-    shapes[0].size = Vec3(2.0f);          // resized
+    shapes[0].size = Math::Vec3(2.0f);          // resized
     shapes[2].shape = ShapeKind::Capsule; // another kind
     Write(writer, list, {}, shapes);
     EXPECT_EQ(ChangedOf(list), (std::vector<std::uint32_t>{0, 2}));
@@ -113,7 +115,7 @@ TEST(ShapeInstances, ARotationChangeIsAChange) {
     writer.Begin(list, {});
     writer.Add(RenderInstanceId(1), ShapeKind::Box, {}, kNoTurn, kUnit, kDebugInactive);
     writer.End();
-    const Core::Quat turned{0.0f, 0.0f, 1.0f, 0.0f}; // half a turn about y
+    const Math::Quat turned{0.0f, 0.0f, 1.0f, 0.0f}; // half a turn about y
     writer.Begin(list, {});
     writer.Add(RenderInstanceId(1), ShapeKind::Box, {}, turned, kUnit, kDebugInactive);
     writer.End();

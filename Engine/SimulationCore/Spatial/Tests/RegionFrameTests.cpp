@@ -5,6 +5,8 @@
 #include <cmath>
 #include <random>
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::Spatial;
 
@@ -43,8 +45,8 @@ TEST(RegionFrame, ALocalPositionGoesUpToTheWorldAndBackUnchangedFarFromTheOrigin
     LocalValues values;
     for (const RegionFrame &frame : frames) {
         for (int round = 0; round < 100'000; ++round) {
-            const Core::Vec3 local(values.Next(), values.Next(), values.Next());
-            const Core::Vec3 back = frame.ToRegionLocal(frame.ToWorld(local));
+            const Math::Vec3 local(values.Next(), values.Next(), values.Next());
+            const Math::Vec3 back = frame.ToRegionLocal(frame.ToWorld(local));
             // Bit for bit, not "close": content does not shift when its region is far away.
             ASSERT_EQ(back.x, local.x) << "origin x " << frame.origin.x;
             ASSERT_EQ(back.y, local.y) << "origin y " << frame.origin.y;
@@ -72,7 +74,7 @@ TEST(RegionFrame, AWorldPositionComesBackWithinAFloatStep) {
 
 TEST(RegionFrame, GoingUpIsAnAdditionInSixtyFourBits) {
     const RegionFrame frame{{6'000'000.0, 100.0, -6'000'000.0}};
-    const Core::WorldPosition place = frame.ToWorld(Core::Vec3(0.01f, -0.25f, 1'000.5f));
+    const Core::WorldPosition place = frame.ToWorld(Math::Vec3(0.01f, -0.25f, 1'000.5f));
     // One centimetre is still there six thousand kilometres out.
     EXPECT_DOUBLE_EQ(place.x, 6'000'000.0 + static_cast<double>(0.01f));
     EXPECT_DOUBLE_EQ(place.y, 99.75);
@@ -94,8 +96,8 @@ TEST(RegionFrame, BeyondTheExactRangeARoundTripIsOffByNanometres) {
     LocalValues values;
     constexpr double kTwoNanometres = 2e-9;
     for (int round = 0; round < 100'000; ++round) {
-        const Core::Vec3 local(values.Next(), 0.0f, values.Next());
-        const Core::Vec3 back = frame.ToRegionLocal(frame.ToWorld(local));
+        const Math::Vec3 local(values.Next(), 0.0f, values.Next());
+        const Math::Vec3 back = frame.ToRegionLocal(frame.ToWorld(local));
         ASSERT_NEAR(static_cast<double>(back.x), static_cast<double>(local.x), kTwoNanometres);
         ASSERT_NEAR(static_cast<double>(back.z), static_cast<double>(local.z), kTwoNanometres);
     }

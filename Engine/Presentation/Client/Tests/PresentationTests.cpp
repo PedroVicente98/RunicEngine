@@ -13,10 +13,12 @@
 #include "SimulationRuntime.hpp"
 #include "WorldComponents.hpp"
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::Client;
 using Core::RenderInstanceId;
-using Core::Vec3;
+using Math::Vec3;
 using Core::WorldPosition;
 
 namespace {
@@ -55,7 +57,7 @@ TEST(ClientCamera, ANewCameraLooksAtTheWorldsOrigin) {
     EXPECT_EQ(camera.Target(), kDefaultTarget);
     const RenderData::Camera view = camera.ViewFrom(camera.Eye());
     EXPECT_EQ(view.position, Vec3(0.0f));
-    ExpectNear(ForwardOf(view), glm::normalize(Vec3(0.0f, -5.0f, -10.0f)), 1e-6f);
+    ExpectNear(ForwardOf(view), Math::Normalize(Vec3(0.0f, -5.0f, -10.0f)), 1e-6f);
     EXPECT_EQ(view.farPlaneM, RenderData::kDefaultFarPlaneM);
 }
 
@@ -76,7 +78,7 @@ TEST(ClientCamera, LookingStraightDownStillGivesAWholeRotation) {
     const RenderData::Camera view = camera.ViewFrom(camera.Eye());
     ExpectNear(ForwardOf(view), Vec3(0.0f, -1.0f, 0.0f), 1e-6f);
     EXPECT_FALSE(std::isnan(view.rotation.w));
-    EXPECT_NEAR(glm::length(view.rotation), 1.0f, 1e-6f);
+    EXPECT_NEAR(Math::Length(view.rotation), 1.0f, 1e-6f);
 }
 
 TEST(ClientCamera, FollowsAnEntityAndStopsWhenItIsGone) {
@@ -114,7 +116,7 @@ TEST(PresentationLayer, PublishesOneFramePerUpdateSeenFromTheCamera) {
     EXPECT_EQ(frame->number, 2u);
     EXPECT_EQ(frame->origin, eye); // the frame is the camera's
     EXPECT_EQ(frame->camera.position, Vec3(0.0f));
-    ExpectNear(ForwardOf(frame->camera), glm::normalize(Vec3(0.0f, -20.0f, -20.0f)), 1e-6f);
+    ExpectNear(ForwardOf(frame->camera), Math::Normalize(Vec3(0.0f, -20.0f, -20.0f)), 1e-6f);
 }
 
 TEST(PresentationLayer, EmptiesTheDebugGeometryOfEveryFrame) {

@@ -41,11 +41,11 @@ struct ShapeInstance {
     Core::RenderInstanceId id;
     ShapeKind shape = ShapeKind::Box;
     PackedColor color = kDebugInactive;
-    Core::Vec3 position{0.0f}; // its center, relative to the frame's origin
-    Core::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    Math::Vec3 position{0.0f}; // its center, relative to the frame's origin
+    Math::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
     // Metres along its own axes: a box's full extents; a sphere's, a capsule's and a cylinder's
     // diameter in x and z and full height in y.
-    Core::Vec3 size{1.0f};
+    Math::Vec3 size{1.0f};
 };
 
 // The shape instances of one frame. Only a ShapeInstanceWriter fills it.
@@ -98,7 +98,7 @@ class ShapeInstanceWriter {
     // Adds a shape at its place in the world. False, and counted as dropped, when the list is full
     // or the place is too far from the origin.
     bool Add(Core::RenderInstanceId id, ShapeKind shape, Core::WorldPosition position,
-             Core::Quat rotation, Core::Vec3 size, PackedColor color) noexcept;
+             Math::Quat rotation, Math::Vec3 size, PackedColor color) noexcept;
     // Finishes the list: stamps its revision, its base and what changed, and keeps its shapes to
     // compare the next list with.
     void End() noexcept;
@@ -114,8 +114,8 @@ class ShapeInstanceWriter {
         ShapeKind shape = ShapeKind::Box;
         PackedColor color = kDebugInactive;
         Core::WorldPosition position;
-        Core::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
-        Core::Vec3 size{1.0f};
+        Math::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+        Math::Vec3 size{1.0f};
     };
 
     std::vector<Kept> m_Previous; // the last list ended

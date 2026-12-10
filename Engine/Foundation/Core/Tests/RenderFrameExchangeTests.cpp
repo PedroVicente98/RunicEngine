@@ -9,8 +9,10 @@
 #include <cstdint>
 #include <thread>
 
+namespace Math = Runic::Math;
+
 using namespace Runic::RenderData;
-using Runic::Core::Vec3;
+using Math::Vec3;
 using Runic::Core::WorldPosition;
 namespace Testing = Runic::Core::Testing;
 
@@ -28,10 +30,10 @@ void WriteNumbered(RenderFrame &frame, std::uint64_t n) {
     frame.debug.Clear();
     const auto value = static_cast<float>(n);
     frame.origin = WorldPosition{static_cast<double>(n), 0.0, 0.0};
-    frame.camera.position = Vec3(value);
+    frame.camera.position = Math::Vec3(value);
     const auto lines = static_cast<std::uint32_t>(n % kLineCountCycle) + 1;
     for (std::uint32_t line = 0; line < lines; ++line) {
-        frame.debug.AddLine(DebugBatch::WorldDepth, Vec3(value), Vec3(value),
+        frame.debug.AddLine(DebugBatch::WorldDepth, Math::Vec3(value), Math::Vec3(value),
                             static_cast<PackedColor>(n));
     }
 }

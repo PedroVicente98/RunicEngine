@@ -12,10 +12,12 @@
 #include "RenderData/RenderFrame.hpp"
 #include "WorldComponents.hpp"
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::Client;
 using Core::RenderInstanceId;
-using Core::Vec3;
+using Math::Vec3;
 using Core::WorldPosition;
 using RenderData::RenderFrame;
 using RenderData::ShapeKind;
@@ -127,7 +129,7 @@ TEST(DebugShapeExtractor, TheOffsetTurnsWithTheEntity) {
     DebugShape shape;
     shape.offset = Vec3(1.0f, 0.0f, 0.0f);
     const ECS::Entity entity = MakeDrawable(world, 1, {}, shape);
-    const Core::Quat quarterTurnAboutY{0.70710678f, 0.0f, 0.70710678f, 0.0f};
+    const Math::Quat quarterTurnAboutY{0.70710678f, 0.0f, 0.70710678f, 0.0f};
     world.Get<Spatial::WorldTransform>(entity).rotation = quarterTurnAboutY;
 
     RenderFrame frame(kSmallFrame);

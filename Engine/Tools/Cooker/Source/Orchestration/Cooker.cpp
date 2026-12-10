@@ -34,13 +34,13 @@ struct ScaleSteps {
     bool IsUnit() const noexcept {
         return x == kUnitScaleSteps && y == kUnitScaleSteps && z == kUnitScaleSteps;
     }
-    Core::Vec3 Scale() const noexcept {
+    Math::Vec3 Scale() const noexcept {
         return {static_cast<float>(x) / kScaleSteps, static_cast<float>(y) / kScaleSteps,
                 static_cast<float>(z) / kScaleSteps};
     }
 };
 
-ScaleSteps StepsOf(Core::Vec3 scale) noexcept {
+ScaleSteps StepsOf(Math::Vec3 scale) noexcept {
     return {std::llround(scale.x * kScaleSteps), std::llround(scale.y * kScaleSteps),
             std::llround(scale.z * kScaleSteps)};
 }
@@ -72,7 +72,7 @@ Core::AssetId CellIdOf(const Content::ContentId &scene) {
         NonZero(Content::HashText(std::format("{}/{}", scene.Text(), kOnlyCellSuffix))));
 }
 
-Core::AssetId CollisionIdOf(Core::AssetId asset, Core::Vec3 scale) {
+Core::AssetId CollisionIdOf(Core::AssetId asset, Math::Vec3 scale) {
     const ScaleSteps steps = StepsOf(scale);
     return Core::AssetId(
         NonZero(Content::HashText(std::format("{}/{}/{}/{}/{}", Assets::AssetIdText(asset),

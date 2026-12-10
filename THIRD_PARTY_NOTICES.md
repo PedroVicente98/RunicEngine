@@ -1,0 +1,59 @@
+# Third-party notices
+
+RunicEngine is MIT-licensed. It contains code derived from the Godot Engine and links the libraries below. Each
+derived file keeps Godot's full header and a line naming its origin (RunicDocs › Godot-derived code › Credit and
+license); each module's README lists its derived files in an Origin table. What ships carries these notices (a
+licenses file next to every executable, the editor's Help › About), added with the first shipped program.
+
+## Godot Engine 4.7.2-stable (ed1daf0b)
+
+Source: https://github.com/godotengine/godot. Parts used so far: `core/math` (aabb, plane, projection, rect2, basis,
+math_funcs) in Runic::Math (slice 0). The COPYRIGHT.txt entry for them:
+
+```
+Files: *
+Comment: Godot Engine
+Copyright: 2014-present, Godot Engine contributors
+ 2007-2014, Juan Linietsky, Ariel Manzur
+License: Expat
+```
+
+Godot's license (LICENSE.txt):
+
+```
+Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md).
+Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+"Godot" and its logo are trademarks of the Godot Foundation; RunicEngine only states that it contains code derived
+from the Godot Engine.
+
+## Libraries
+
+Downloaded on configure at pinned versions (cmake/Dependencies.cmake, cmake/RunicTesting.cmake); each archive in
+`external/` carries its full license text.
+
+| Library | Version | License | Used by |
+| --- | --- | --- | --- |
+| GLM | 1.0.3 | MIT (the Happy Bunny License is the alternative) | Runic::Math |
+| Flecs | 4.2.0 | MIT | Runic::ECS |
+| Jolt Physics | 5.6.0 | MIT | Runic::Physics |
+| GoogleTest | 1.17.0 | BSD-3-Clause | tests only, never shipped |

@@ -139,10 +139,10 @@ struct MovementActions {
 };
 
 // The direction they ask for: x to the right, y forward; length 1 (diagonals included) or 0.
-Core::Vec2 MovementDirection(const InputMap &map, const MovementActions &actions) noexcept;
+Math::Vec2 MovementDirection(const InputMap &map, const MovementActions &actions) noexcept;
 // That direction on the world's ground plane, turned to where a camera at eye looking at target
 // faces: horizontal, length 1 or 0. A camera looking straight down faces world -Z.
-Core::Vec3 WorldMovement(Core::Vec2 direction, Core::WorldPosition eye,
+Math::Vec3 WorldMovement(Math::Vec2 direction, Core::WorldPosition eye,
                          Core::WorldPosition target) noexcept;
 
 } // namespace Runic::Client

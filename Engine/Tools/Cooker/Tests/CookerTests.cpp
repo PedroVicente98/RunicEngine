@@ -17,10 +17,12 @@
 #include "AssetCache.hpp"
 #include "PhysicsWorld.hpp"
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::Cooker;
 using Core::AssetId;
-using Core::Vec3;
+using Math::Vec3;
 using Core::WorldPosition;
 namespace fs = std::filesystem;
 
@@ -112,7 +114,7 @@ std::uint32_t LoadCell(Assets::AssetCache &cache, Core::AssetId cellId,
     const Physics::CollisionLayer statics = world.Layers().Find(Physics::kStaticLayerName);
     std::uint32_t bodies = 0;
     const auto place = [&](const Assets::CollisionShape &shape, const Assets::CookedCollision *of,
-                           Vec3 at, Core::Quat rotation, std::string name) {
+                           Vec3 at, Math::Quat rotation, std::string name) {
         Physics::ShapeDesc desc;
         switch (shape.kind) {
         case Assets::CollisionShapeKind::Box:
@@ -149,7 +151,7 @@ std::uint32_t LoadCell(Assets::AssetCache &cache, Core::AssetId cellId,
         }
     }
     for (const Assets::CellCollider &collider : cell.Value()->colliders) {
-        place(collider.shape, nullptr, Vec3(0.0f), Core::Quat(1, 0, 0, 0),
+        place(collider.shape, nullptr, Vec3(0.0f), Math::Quat(1, 0, 0, 0),
               std::format("engine:test_collider_{}", collider.id));
     }
     return bodies;

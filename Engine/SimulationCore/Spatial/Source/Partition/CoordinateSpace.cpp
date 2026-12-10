@@ -52,7 +52,7 @@ Core::WorldPosition CoordinateSpace::CellCenter(CellCoord cell) const noexcept {
     return Core::WorldPosition{min.x + half, min.y + half, min.z + half};
 }
 
-Core::Vec3 CoordinateSpace::OffsetInCell(Core::WorldPosition position) const noexcept {
+Math::Vec3 CoordinateSpace::OffsetInCell(Core::WorldPosition position) const noexcept {
     return Core::ToLocal(position - CellMin(CellOf(position)));
 }
 

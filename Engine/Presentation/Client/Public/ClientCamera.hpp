@@ -31,7 +31,7 @@ class ClientCamera {
     // From the next Update on, the eye is the entity's position plus eyeOffset and looks at its
     // position plus lookOffset (world axes: the entity's rotation does not turn the camera). The
     // offsets differ.
-    void Follow(ECS::Entity entity, Core::Vec3 eyeOffset, Core::Vec3 lookOffset) noexcept;
+    void Follow(ECS::Entity entity, Math::Vec3 eyeOffset, Math::Vec3 lookOffset) noexcept;
     void StopFollowing() noexcept;
     bool IsFollowing() const noexcept { return !m_Followed.IsNull(); }
     ECS::Entity Followed() const noexcept { return m_Followed; }
@@ -53,8 +53,8 @@ class ClientCamera {
     Core::WorldPosition m_Eye = kDefaultEye;
     Core::WorldPosition m_Target = kDefaultTarget;
     ECS::Entity m_Followed;
-    Core::Vec3 m_EyeOffset{0.0f};
-    Core::Vec3 m_LookOffset{0.0f};
+    Math::Vec3 m_EyeOffset{0.0f};
+    Math::Vec3 m_LookOffset{0.0f};
     CameraLens m_Lens;
 };
 

@@ -260,33 +260,33 @@ void InputMap::EndFrame() noexcept {
     }
 }
 
-Core::Vec2 MovementDirection(const InputMap &map, const MovementActions &actions) noexcept {
+Math::Vec2 MovementDirection(const InputMap &map, const MovementActions &actions) noexcept {
     const auto axis = [&map](ActionId positive, ActionId negative) {
         return (map.IsHeld(positive) ? kFullMovement : kNoMovement) -
                (map.IsHeld(negative) ? kFullMovement : kNoMovement);
     };
-    const Core::Vec2 direction(axis(actions.right, actions.left),
+    const Math::Vec2 direction(axis(actions.right, actions.left),
                                axis(actions.forward, actions.back));
-    const float length = glm::length(direction);
-    return length > kNoMovement ? direction / length : Core::Vec2(kNoMovement);
+    const float length = Math::Length(direction);
+    return length > kNoMovement ? direction / length : Math::Vec2(kNoMovement);
 }
 
-Core::Vec3 WorldMovement(Core::Vec2 direction, Core::WorldPosition eye,
+Math::Vec3 WorldMovement(Math::Vec2 direction, Core::WorldPosition eye,
                          Core::WorldPosition target) noexcept {
-    if (direction == Core::Vec2(kNoMovement)) {
-        return Core::Vec3(kNoMovement);
+    if (direction == Math::Vec2(kNoMovement)) {
+        return Math::Vec3(kNoMovement);
     }
     // The camera's heading on the ground plane; one looking straight down faces -Z.
-    Core::Vec3 forward(static_cast<float>(target.x - eye.x), kNoMovement,
+    Math::Vec3 forward(static_cast<float>(target.x - eye.x), kNoMovement,
                        static_cast<float>(target.z - eye.z));
-    const float reach = glm::length(forward);
+    const float reach = Math::Length(forward);
     forward = reach > kNoMovement ? forward / reach
-                                  : Core::Vec3(kNoMovement, kNoMovement, kStraightDownFacingZ);
+                                  : Math::Vec3(kNoMovement, kNoMovement, kStraightDownFacingZ);
     // Right of forward with +Y up.
-    const Core::Vec3 right(-forward.z, kNoMovement, forward.x);
-    const Core::Vec3 moving = direction.x * right + direction.y * forward;
-    const float length = glm::length(moving);
-    return length > kNoMovement ? moving / length : Core::Vec3(kNoMovement);
+    const Math::Vec3 right(-forward.z, kNoMovement, forward.x);
+    const Math::Vec3 moving = direction.x * right + direction.y * forward;
+    const float length = Math::Length(moving);
+    return length > kNoMovement ? moving / length : Math::Vec3(kNoMovement);
 }
 
 } // namespace Runic::Client

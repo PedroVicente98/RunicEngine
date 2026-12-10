@@ -27,7 +27,7 @@ namespace Runic::Spatial {
 // Where a member is: a box around a 64-bit center, its half sizes 32-bit (all zero: a point).
 struct SpatialBounds {
     Core::WorldPosition center;
-    Core::Vec3 halfExtents{0.0f};
+    Math::Vec3 halfExtents{0.0f};
 };
 
 // The box of cells from min to max, both included.
@@ -55,11 +55,11 @@ enum class QueryShape : std::uint8_t { Sphere, Box, Ellipsoid };
 struct SpatialQuery {
     QueryShape shape = QueryShape::Sphere;
     Core::WorldPosition center;
-    Core::Vec3 extents{0.0f};
+    Math::Vec3 extents{0.0f};
 
     static SpatialQuery Sphere(Core::WorldPosition center, float radius) noexcept;
-    static SpatialQuery Box(Core::WorldPosition center, Core::Vec3 halfExtents) noexcept;
-    static SpatialQuery Ellipsoid(Core::WorldPosition center, Core::Vec3 radii) noexcept;
+    static SpatialQuery Box(Core::WorldPosition center, Math::Vec3 halfExtents) noexcept;
+    static SpatialQuery Ellipsoid(Core::WorldPosition center, Math::Vec3 radii) noexcept;
 
     // The exact test the index applies to every candidate: true when the member's box and the
     // volume share at least one point, boundaries included. Computed in 64-bit from the offset

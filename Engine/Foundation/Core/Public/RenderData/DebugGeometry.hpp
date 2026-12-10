@@ -47,7 +47,7 @@ struct DebugGeometryCapacity {
 // One label: where it is (camera-relative), its color and batch, and its bytes inside the
 // geometry's text storage.
 struct DebugText {
-    Core::Vec3 position{0.0f};
+    Math::Vec3 position{0.0f};
     PackedColor color = kDebugText;
     DebugBatch batch = DebugBatch::WorldDepth;
     std::uint32_t offset = 0;
@@ -59,8 +59,8 @@ struct DebugText {
 struct DebugMeshInstance {
     Core::DebugMeshId mesh;
     DebugBatch batch = DebugBatch::WorldDepth;
-    Core::Vec3 position{0.0f};
-    Core::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    Math::Vec3 position{0.0f};
+    Math::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
 };
 
 class DebugGeometry {
@@ -75,17 +75,17 @@ class DebugGeometry {
 
     // Each returns false, and counts what it dropped, when the batch's array (or the text storage)
     // is full.
-    bool AddLine(DebugBatch batch, Core::Vec3 a, Core::Vec3 b, PackedColor color) noexcept;
-    bool AddTriangle(DebugBatch batch, Core::Vec3 a, Core::Vec3 b, Core::Vec3 c,
+    bool AddLine(DebugBatch batch, Math::Vec3 a, Math::Vec3 b, PackedColor color) noexcept;
+    bool AddTriangle(DebugBatch batch, Math::Vec3 a, Math::Vec3 b, Math::Vec3 c,
                      PackedColor color) noexcept;
-    bool AddText(DebugBatch batch, Core::Vec3 position, std::string_view text,
+    bool AddText(DebugBatch batch, Math::Vec3 position, std::string_view text,
                  PackedColor color) noexcept;
     // A cached mesh drawn this frame (its mesh is in the stream's DebugMeshLibrary).
     bool AddMeshInstance(const DebugMeshInstance &instance) noexcept;
 
     // The vertex streams of one batch and primitive: positions[i] and colors[i] are vertex i. Lines
     // are vertex pairs, triangles vertex triples.
-    std::span<const Core::Vec3> Positions(DebugBatch batch,
+    std::span<const Math::Vec3> Positions(DebugBatch batch,
                                           DebugPrimitive primitive) const noexcept;
     std::span<const PackedColor> Colors(DebugBatch batch, DebugPrimitive primitive) const noexcept;
     std::uint32_t VertexCount(DebugBatch batch, DebugPrimitive primitive) const noexcept;
@@ -102,7 +102,7 @@ class DebugGeometry {
 
   private:
     struct Stream {
-        std::vector<Core::Vec3> positions;
+        std::vector<Math::Vec3> positions;
         std::vector<PackedColor> colors;
         std::uint32_t capacity = 0;
     };

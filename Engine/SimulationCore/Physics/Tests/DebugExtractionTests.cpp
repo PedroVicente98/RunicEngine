@@ -13,9 +13,11 @@
 #include <span>
 #include <vector>
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::Physics;
-using Core::Vec3;
+using Math::Vec3;
 using Core::WorldPosition;
 using RenderData::DebugBatch;
 using RenderData::DebugGeometry;
@@ -41,8 +43,8 @@ struct Bounds {
 Bounds BoundsOf(std::span<const Vec3> points) {
     Bounds bounds;
     for (const Vec3 &p : points) {
-        bounds.min = glm::min(bounds.min, p);
-        bounds.max = glm::max(bounds.max, p);
+        bounds.min = Math::Min(bounds.min, p);
+        bounds.max = Math::Max(bounds.max, p);
     }
     return bounds;
 }

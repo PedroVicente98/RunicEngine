@@ -14,11 +14,11 @@ namespace {
 
 constexpr std::size_t kTriangleCorners = 3;
 
-bool Finite(Core::Vec3 v) noexcept {
+bool Finite(Math::Vec3 v) noexcept {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
-bool Unit(const Core::Quat &q) noexcept {
+bool Unit(const Math::Quat &q) noexcept {
     const float length = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
     return std::isfinite(length) && std::abs(length - 1.0f) <= Assets::kUnitQuaternionTolerance;
 }
@@ -32,7 +32,7 @@ std::string MeshFault(const InputMesh &mesh) {
         return std::format("{} normals for {} vertices", mesh.normals.size(),
                            mesh.positions.size());
     }
-    for (const Core::Vec3 &p : mesh.positions) {
+    for (const Math::Vec3 &p : mesh.positions) {
         if (!Finite(p)) {
             return "a position that is not finite";
         }

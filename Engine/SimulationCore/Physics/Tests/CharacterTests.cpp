@@ -11,10 +11,12 @@
 #include <string_view>
 #include <vector>
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::Physics;
-using Core::Quat;
-using Core::Vec3;
+using Math::Quat;
+using Math::Vec3;
 using Core::WorldPosition;
 
 namespace {

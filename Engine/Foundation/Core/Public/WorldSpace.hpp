@@ -48,7 +48,7 @@ constexpr WorldDelta operator*(WorldDelta d, double s) noexcept {
 }
 
 // A 32-bit local offset goes up with no loss.
-inline WorldPosition operator+(WorldPosition p, Vec3 local) noexcept {
+inline WorldPosition operator+(WorldPosition p, Math::Vec3 local) noexcept {
     return {p.x + local.x, p.y + local.y, p.z + local.z};
 }
 
@@ -58,13 +58,13 @@ constexpr double DistanceSq(WorldPosition a, WorldPosition b) noexcept {
 }
 
 // Not defined, so writing them does not compile: WorldPosition + WorldPosition, WorldPosition *
-// double, and any conversion of a WorldPosition or a WorldDelta to Vec3.
+// double, and any conversion of a WorldPosition or a WorldDelta to Math::Vec3.
 
 // The longest offset ToLocal accepts: at 10 km the float step is about 1 mm.
 inline constexpr double kMaxLocalOffsetM = 10'000.0;
 
 // The only way down to 32 bits: a difference small enough for a float. Asserts that the offset is
 // shorter than kMaxLocalOffsetM.
-Vec3 ToLocal(WorldDelta delta) noexcept;
+Math::Vec3 ToLocal(WorldDelta delta) noexcept;
 
 } // namespace Runic::Core

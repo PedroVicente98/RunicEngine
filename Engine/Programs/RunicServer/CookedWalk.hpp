@@ -19,8 +19,8 @@ namespace Runic::Programs {
 
 struct CookedWalkSpec {
     std::filesystem::path folder;
-    Core::Vec3 spawn{0.0f, 2.0f, 0.0f};    // from the first cell's origin
-    Core::Vec3 velocity{3.0f, 0.0f, 0.0f}; // m/s, every realtime tick
+    Math::Vec3 spawn{0.0f, 2.0f, 0.0f};    // from the first cell's origin
+    Math::Vec3 velocity{3.0f, 0.0f, 0.0f}; // m/s, every realtime tick
 };
 
 // Loads the folder into runtime (which it gives physics) and returns the layer that reports the

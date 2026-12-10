@@ -14,18 +14,20 @@
 #include "RenderData/DebugGeometry.hpp"
 #include "RenderData/RenderFrameExchange.hpp"
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::RenderData;
 using Core::DebugMeshId;
-using Core::Vec3;
+using Math::Vec3;
 
 namespace {
 
 std::shared_ptr<const DebugMesh> Triangle(float size) {
     auto mesh = std::make_shared<DebugMesh>();
-    mesh->trianglePositions = {Vec3(0.0f), Vec3(size, 0.0f, 0.0f), Vec3(0.0f, 0.0f, size)};
+    mesh->trianglePositions = {Math::Vec3(0.0f), Math::Vec3(size, 0.0f, 0.0f), Math::Vec3(0.0f, 0.0f, size)};
     mesh->triangleColors = {kDebugPhysics, kDebugPhysics, kDebugPhysics};
-    mesh->linePositions = {Vec3(0.0f), Vec3(size, 0.0f, 0.0f)};
+    mesh->linePositions = {Math::Vec3(0.0f), Math::Vec3(size, 0.0f, 0.0f)};
     mesh->lineColors = {kDebugInactive, kDebugInactive};
     return mesh;
 }
@@ -98,7 +100,7 @@ TEST(DebugGeometry, ListsMeshInstancesUpToItsCapacity) {
     EXPECT_TRUE(geometry.IsEmpty());
     DebugMeshInstance instance;
     instance.mesh = DebugMeshId(5);
-    instance.position = Vec3(1.0f, 2.0f, 3.0f);
+    instance.position = Math::Vec3(1.0f, 2.0f, 3.0f);
     {
         Core::Testing::AllocationScope scope;
         EXPECT_TRUE(geometry.AddMeshInstance(instance));
@@ -122,9 +124,9 @@ TEST(RenderFrame, CarriesThePhysicsLayersGeometryApartAndTheExchangeItsMeshes) {
     frame.physics.Clear();
     frame.debug.Clear();
     EXPECT_TRUE(
-        frame.physics.AddLine(DebugBatch::WorldDepth, Vec3(0.0f), Vec3(1.0f), kDebugPhysics));
+        frame.physics.AddLine(DebugBatch::WorldDepth, Math::Vec3(0.0f), Math::Vec3(1.0f), kDebugPhysics));
     exchange.Meshes().Put(DebugMeshId(1), Triangle(1.0f));
-    frame.physics.AddMeshInstance({DebugMeshId(1), DebugBatch::WorldDepth, Vec3(0.0f), {}});
+    frame.physics.AddMeshInstance({DebugMeshId(1), DebugBatch::WorldDepth, Math::Vec3(0.0f), {}});
     exchange.Publish();
     const RenderFrame *read = exchange.ReadNewest();
     ASSERT_NE(read, nullptr);

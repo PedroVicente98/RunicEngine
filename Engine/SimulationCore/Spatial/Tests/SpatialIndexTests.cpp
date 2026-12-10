@@ -15,9 +15,11 @@
 
 #include "CoordinateSpace.hpp"
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::Spatial;
-using Core::Vec3;
+using Math::Vec3;
 using Core::WorldPosition;
 
 namespace {

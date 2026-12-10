@@ -69,7 +69,7 @@ struct PhysicsWorldSpec {
     std::uint32_t maxContactConstraints = kDefaultMaxContactConstraints;
     // Scratch memory one step may use, allocated once.
     std::uint32_t stepScratchBytes = kDefaultStepScratchBytes;
-    Core::Vec3 gravity{0.0f, -kStandardGravityMps2, 0.0f};
+    Math::Vec3 gravity{0.0f, -kStandardGravityMps2, 0.0f};
     CollisionLayers layers = DefaultCollisionLayers();
     // The pool Jolt's step jobs run on (PHYS-4); none: every job runs on the thread that steps. The
     // pool outlives the world, and Step is called on the pool's driving thread or inside one of its
@@ -80,7 +80,7 @@ struct PhysicsWorldSpec {
 // Where a body or a character is.
 struct Pose {
     Core::WorldPosition position;
-    Core::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    Math::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
 };
 
 struct BodyDesc {
@@ -88,7 +88,7 @@ struct BodyDesc {
     MotionType motion = MotionType::Static;
     CollisionLayer layer;
     Pose pose;
-    Core::Vec3 linearVelocity{0.0f};
+    Math::Vec3 linearVelocity{0.0f};
     float friction = kDefaultFriction;
     float restitution = kDefaultRestitution;
     bool sensor = false; // reports overlaps, pushes nothing
@@ -126,17 +126,17 @@ enum class GroundState : std::uint8_t {
 struct CharacterMove {
     // The velocity it walks at, in m/s (world space). Only the horizontal part counts, and only
     // while it stands on something: in the air it keeps the horizontal velocity it had.
-    Core::Vec3 velocity{0.0f};
+    Math::Vec3 velocity{0.0f};
     // An upward speed in m/s it leaves walkable ground with (a jump; 0: none). Ignored in the air.
     float jumpSpeed = 0.0f;
 };
 
 struct CharacterState {
     Pose pose;
-    Core::Vec3 velocity{0.0f}; // as it moved in the last step, the ground's motion included
+    Math::Vec3 velocity{0.0f}; // as it moved in the last step, the ground's motion included
     GroundState ground = GroundState::InAir;
-    Core::Vec3 groundNormal{0.0f};
-    Core::Vec3 groundVelocity{0.0f};
+    Math::Vec3 groundNormal{0.0f};
+    Math::Vec3 groundVelocity{0.0f};
     BodyHandle groundBody; // none when it stands on nothing or on another character
     std::uint64_t groundOwner = 0;
 };
@@ -152,7 +152,7 @@ struct ContactFact {
     std::uint64_t ownerA = 0;
     std::uint64_t ownerB = 0;
     Core::WorldPosition point;
-    Core::Vec3 normal{0.0f};
+    Math::Vec3 normal{0.0f};
 };
 
 // ---- The debug view and inspection (PHYS-3) ----------------------------------------------------
@@ -205,7 +205,7 @@ struct ShapeInfo {
     std::string_view name; // valid while the world lives
     ShapeKind kind = ShapeKind::Box;
     std::uint32_t triangles = 0;  // a mesh's; 0 for the others
-    Core::Vec3 halfExtents{0.0f}; // half the size of its bounds, in its own space
+    Math::Vec3 halfExtents{0.0f}; // half the size of its bounds, in its own space
 };
 
 // A body as tools see it.
@@ -215,7 +215,7 @@ struct BodyInfo {
     MotionType motion = MotionType::Static;
     CollisionLayer layer;
     Pose pose;
-    Core::Vec3 linearVelocity{0.0f};
+    Math::Vec3 linearVelocity{0.0f};
     float friction = kDefaultFriction;
     float restitution = kDefaultRestitution;
     bool active = false;
@@ -257,12 +257,12 @@ class PhysicsWorld {
     bool IsBody(BodyHandle body) const noexcept;
 
     Pose BodyPose(BodyHandle body) const;
-    Core::Vec3 LinearVelocity(BodyHandle body) const;
+    Math::Vec3 LinearVelocity(BodyHandle body) const;
     bool IsActive(BodyHandle body) const;
     // A kinematic body reaches pose at the end of the next step of dtSeconds, pushing what is in
     // its way.
     void MoveKinematic(BodyHandle body, const Pose &pose, float dtSeconds);
-    void SetLinearVelocity(BodyHandle body, Core::Vec3 velocity);
+    void SetLinearVelocity(BodyHandle body, Math::Vec3 velocity);
 
     // ---- Characters
     // -----------------------------------------------------------------------------------------

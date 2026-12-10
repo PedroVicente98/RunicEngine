@@ -11,8 +11,10 @@
 #include <cstring>
 #include <string>
 
+namespace Math = Runic::Math;
+
 using namespace Runic::RenderData;
-using Runic::Core::Vec3;
+using Math::Vec3;
 namespace Testing = Runic::Core::Testing;
 
 namespace {
@@ -27,9 +29,9 @@ constexpr std::size_t kBytesPerColor = 4;
 constexpr DebugGeometryCapacity kTinyCapacity{
     .lineVertices = 4, .triangleVertices = 3, .texts = 2, .textBytes = 8};
 
-const Vec3 kA(1.0f, 2.0f, 3.0f);
-const Vec3 kB(4.0f, 5.0f, 6.0f);
-const Vec3 kC(7.0f, 8.0f, 9.0f);
+const Math::Vec3 kA(1.0f, 2.0f, 3.0f);
+const Math::Vec3 kB(4.0f, 5.0f, 6.0f);
+const Math::Vec3 kC(7.0f, 8.0f, 9.0f);
 constexpr const char *kLabel = "tick";
 
 } // namespace
@@ -85,7 +87,7 @@ TEST(DebugGeometry, VerticesAreInGodotsUploadLayout) {
     // Godot's surface for vertex and color: 3 floats per position in one stream, 4 color bytes per
     // vertex in the attribute stream. GodotBridge checks the same layout against Godot itself
     // (GDB-2).
-    static_assert(sizeof(Vec3) == kFloatsPerPosition * sizeof(float));
+    static_assert(sizeof(Math::Vec3) == kFloatsPerPosition * sizeof(float));
     static_assert(sizeof(PackedColor) == kBytesPerColor);
     DebugGeometry geometry(kTinyCapacity);
     geometry.AddLine(DebugBatch::WorldDepth, kA, kB, PackABGR(kRed, kGreen, kBlue, kAlpha));

@@ -12,7 +12,7 @@ modules with code came from the preview of version 4 and are adjusted in their s
 
 | Group | Modules with code | Planned |
 | --- | --- | --- |
-| [Foundation](Foundation/README.md) | Core 1 · Application 1 · Events 7 · Content 12 · Assets 12 | Math 0 |
+| [Foundation](Foundation/README.md) | Math 0 · Core 1 · Application 1 · Events 7 · Content 12 · Assets 12 | — |
 | [SimulationCore](SimulationCore/README.md) | Simulation 6 · ECS 7 · Spatial 7 · Physics 10 | Scene 9 · Streaming 24 |
 | GameplayAPI | — | Gameplay · Combat · GameplayFlow · Quest |
 | Scripting | — | Scripting |

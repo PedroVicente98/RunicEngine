@@ -1,11 +1,11 @@
 // Collision cooking (CollisionCooking.hpp).
 
+#include "Math.hpp"
 #include "Collision/CollisionCooking.hpp"
 
 #include "Cooker.hpp"
 
 #include <cmath>
-#include <glm/geometric.hpp>
 #include <limits>
 #include <unordered_map>
 
@@ -20,7 +20,7 @@ constexpr std::size_t kTriangleCorners = 3;
 constexpr std::uint32_t kUnused = std::numeric_limits<std::uint32_t>::max();
 // A cross product's length is twice its triangle's area.
 constexpr float kTwice = 2.0f;
-const Core::Vec3 kUp(0.0f, 1.0f, 0.0f);
+const Math::Vec3 kUp(0.0f, 1.0f, 0.0f);
 
 struct GridPoint {
     std::int64_t x;
@@ -41,7 +41,7 @@ struct GridPointHash {
     }
 };
 
-GridPoint ToGrid(Core::Vec3 p, float tolerance) {
+GridPoint ToGrid(Math::Vec3 p, float tolerance) {
     return {std::llround(static_cast<double>(p.x) / tolerance),
             std::llround(static_cast<double>(p.y) / tolerance),
             std::llround(static_cast<double>(p.z) / tolerance)};
@@ -49,17 +49,17 @@ GridPoint ToGrid(Core::Vec3 p, float tolerance) {
 
 } // namespace
 
-CleanedMesh CleanCollision(std::span<const InputMesh> meshes, Core::Vec3 scale,
+CleanedMesh CleanCollision(std::span<const InputMesh> meshes, Math::Vec3 scale,
                            float weldToleranceM) {
     CleanedMesh cleaned;
     std::unordered_map<GridPoint, std::uint32_t, GridPointHash> grid;
-    std::vector<Core::Vec3> welded;
+    std::vector<Math::Vec3> welded;
     std::vector<std::uint32_t> triangles;
     std::uint64_t vertices = 0;
     for (const InputMesh &mesh : meshes) {
         std::vector<std::uint32_t> remap(mesh.positions.size());
         for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
-            const Core::Vec3 p = mesh.positions[i] * scale;
+            const Math::Vec3 p = mesh.positions[i] * scale;
             const auto [at, added] =
                 grid.emplace(ToGrid(p, weldToleranceM), static_cast<std::uint32_t>(welded.size()));
             if (added) {
@@ -75,7 +75,7 @@ CleanedMesh CleanCollision(std::span<const InputMesh> meshes, Core::Vec3 scale,
             const std::uint32_t b = remap[mesh.indices[t + 1]];
             const std::uint32_t c = remap[mesh.indices[t + 2]];
             const float area =
-                glm::length(glm::cross(welded[b] - welded[a], welded[c] - welded[a])) / kTwice;
+                Math::Length(Math::Cross(welded[b] - welded[a], welded[c] - welded[a])) / kTwice;
             if (a == b || b == c || a == c || !(area >= kMinTriangleAreaM2)) {
                 ++cleaned.dropped;
                 continue;
@@ -116,29 +116,29 @@ Assets::CookedMesh MergeVisual(std::span<const InputMesh> surfaces) {
         }
     }
     if (!allNormals) {
-        merged.normals.assign(merged.positions.size(), Core::Vec3(0.0f));
+        merged.normals.assign(merged.positions.size(), Math::Vec3(0.0f));
         for (std::size_t t = 0; t + kTriangleCorners <= merged.indices.size();
              t += kTriangleCorners) {
             const std::uint32_t a = merged.indices[t];
             const std::uint32_t b = merged.indices[t + 1];
             const std::uint32_t c = merged.indices[t + 2];
             // Unnormalized: longer for larger triangles, so each corner's normal is area-weighted.
-            const Core::Vec3 n = glm::cross(merged.positions[b] - merged.positions[a],
+            const Math::Vec3 n = Math::Cross(merged.positions[b] - merged.positions[a],
                                             merged.positions[c] - merged.positions[a]);
             merged.normals[a] += n;
             merged.normals[b] += n;
             merged.normals[c] += n;
         }
-        for (Core::Vec3 &n : merged.normals) {
-            const float length = glm::length(n);
+        for (Math::Vec3 &n : merged.normals) {
+            const float length = Math::Length(n);
             n = length > 0.0f ? n / length : kUp;
         }
     }
     if (!merged.positions.empty()) {
         merged.boundsMin = merged.boundsMax = merged.positions.front();
-        for (const Core::Vec3 &p : merged.positions) {
-            merged.boundsMin = glm::min(merged.boundsMin, p);
-            merged.boundsMax = glm::max(merged.boundsMax, p);
+        for (const Math::Vec3 &p : merged.positions) {
+            merged.boundsMin = Math::Min(merged.boundsMin, p);
+            merged.boundsMax = Math::Max(merged.boundsMax, p);
         }
     }
     return merged;

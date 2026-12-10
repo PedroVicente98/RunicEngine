@@ -105,11 +105,11 @@ Open(std::span<const std::byte> bytes, std::optional<AssetKind> kind, AssetKind 
     return payload;
 }
 
-bool Finite(const Core::Vec3 &v) noexcept {
+bool Finite(const Math::Vec3 &v) noexcept {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
-bool Unit(const Core::Quat &q) noexcept {
+bool Unit(const Math::Quat &q) noexcept {
     const float length = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
     return std::isfinite(length) && std::abs(length - 1.0f) <= kUnitQuaternionTolerance;
 }
@@ -125,14 +125,14 @@ Core::Result<void> Ended(const ByteReader &reader) {
     return {};
 }
 
-void WriteVectors(ByteWriter &out, const std::vector<Core::Vec3> &vectors) {
-    for (const Core::Vec3 &v : vectors) {
+void WriteVectors(ByteWriter &out, const std::vector<Math::Vec3> &vectors) {
+    for (const Math::Vec3 &v : vectors) {
         out.Vec3(v);
     }
 }
 
 Core::Result<void> ReadPositions(ByteReader &in, std::uint32_t count, std::string_view what,
-                                 std::vector<Core::Vec3> &out) {
+                                 std::vector<Math::Vec3> &out) {
     if (!in.Has(count, kVec3Bytes)) {
         return Truncated(what);
     }

@@ -1,7 +1,5 @@
 #pragma once
 
-#include <glm/gtc/quaternion.hpp>
-
 #include "AuthoredVolumes.hpp"
 #include "Math.hpp"
 #include "WorldSpace.hpp"
@@ -11,13 +9,13 @@
 
 namespace Runic::Spatial::Detail {
 
-using DVec3 = glm::dvec3;
-using DQuat = glm::dquat;
+using Math::DVec3;
+using Math::DQuat;
 
-inline DVec3 ToDouble(Core::Vec3 v) noexcept { return DVec3(v.x, v.y, v.z); }
+inline DVec3 ToDouble(Math::Vec3 v) noexcept { return DVec3(v.x, v.y, v.z); }
 inline DVec3 ToDouble(Core::WorldDelta d) noexcept { return DVec3(d.x, d.y, d.z); }
-inline DQuat ToDouble(Core::Quat q) noexcept {
-    return glm::normalize(DQuat(static_cast<double>(q.w), static_cast<double>(q.x),
+inline DQuat ToDouble(Math::Quat q) noexcept {
+    return Math::Normalize(DQuat(static_cast<double>(q.w), static_cast<double>(q.x),
                                 static_cast<double>(q.y), static_cast<double>(q.z)));
 }
 
@@ -30,7 +28,7 @@ bool PartContains(const VolumePart &part, DVec3 local) noexcept;
 
 // A point in the volume's own space, from the world.
 inline DVec3 ToVolumeSpace(Core::WorldPosition origin, DQuat rotation, Core::WorldPosition point) {
-    return glm::conjugate(rotation) * ToDouble(point - origin);
+    return Math::Conjugate(rotation) * ToDouble(point - origin);
 }
 
 // The point in a part's own space, from the volume's; untwist is the conjugate of the part's

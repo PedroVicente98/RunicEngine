@@ -14,13 +14,13 @@
 namespace Runic::Spatial {
 
 // A rotation that turns nothing (w = 1).
-inline constexpr Core::Quat kNoRotation{1.0f, 0.0f, 0.0f, 0.0f};
+inline constexpr Math::Quat kNoRotation{1.0f, 0.0f, 0.0f, 0.0f};
 
 // Where an entity is and how it is turned. The position is a place in the world of the entity's
 // simulation; nothing in it is relative to a cell or a region.
 struct WorldTransform {
     Core::WorldPosition position;
-    Core::Quat rotation = kNoRotation;
+    Math::Quat rotation = kNoRotation;
 };
 
 // An authored content area: the world it belongs to and its own coordinate frame. The entity

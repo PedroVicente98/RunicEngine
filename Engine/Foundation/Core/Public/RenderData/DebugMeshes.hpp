@@ -23,9 +23,9 @@ namespace Runic::RenderData {
 // A mesh in its own space, metres: line vertex pairs and triangle vertex triples with their colors,
 // the same two streams a DebugGeometry batch has. Immutable once in a library.
 struct DebugMesh {
-    std::vector<Core::Vec3> linePositions;
+    std::vector<Math::Vec3> linePositions;
     std::vector<PackedColor> lineColors;
-    std::vector<Core::Vec3> trianglePositions;
+    std::vector<Math::Vec3> trianglePositions;
     std::vector<PackedColor> triangleColors;
 
     std::size_t VertexCount() const noexcept {

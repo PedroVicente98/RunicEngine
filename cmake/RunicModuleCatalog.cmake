@@ -15,12 +15,9 @@ runic_catalog_module(Math
     THIRD_PARTY glm
     PUBLIC_EXCEPTIONS glm
     HEADLESS yes)
-# Until MATH-1 moves the math types into Math (slice 0), Core still includes GLM in its public headers.
 runic_catalog_module(Core
     GROUP Foundation
     ALLOWS Runic::Math
-    THIRD_PARTY glm
-    PUBLIC_EXCEPTIONS glm
     HEADLESS yes)
 runic_catalog_module(Application
     GROUP Foundation

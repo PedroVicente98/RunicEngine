@@ -10,6 +10,8 @@
 
 #include "CellKeys.hpp"
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::Spatial;
 
@@ -105,7 +107,7 @@ TEST(CoordinateSpace, TheOffsetInACellRebuildsThePosition) {
     for (int round = 0; round < 100'000; ++round) {
         const Core::WorldPosition position{far(random), height(random), far(random)};
         const CellCoord cell = space.CellOf(position);
-        const Core::Vec3 offset = space.OffsetInCell(position);
+        const Math::Vec3 offset = space.OffsetInCell(position);
         ASSERT_GE(offset.x, 0.0f);
         ASSERT_LE(offset.x, 64.0f);
         ASSERT_GE(offset.y, 0.0f);

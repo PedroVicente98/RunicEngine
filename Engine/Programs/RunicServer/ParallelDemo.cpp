@@ -63,7 +63,7 @@ constexpr double kCrateLayerShiftM = 0.3;
 constexpr double kCrateDepthOffsetM = 2.0;
 constexpr double kCrateFirstHeightM = 1.0;
 constexpr float kCrateHalfM = 0.4f;
-const Core::Vec3 kFloorHalfM{40.0f, 1.0f, 40.0f};
+const Math::Vec3 kFloorHalfM{40.0f, 1.0f, 40.0f};
 constexpr double kFloorDepthM = 1.0;
 
 constexpr int kCharacters = 6;
@@ -123,7 +123,7 @@ class Fingerprint {
 };
 
 struct Mover {
-    Core::Vec3 velocity{0.0f};
+    Math::Vec3 velocity{0.0f};
     float health = 0.0f;
     std::uint32_t hits = 0;
 };
@@ -135,7 +135,7 @@ struct Hit {
 
 struct Spawn {
     Core::WorldPosition at;
-    Core::Vec3 velocity{0.0f};
+    Math::Vec3 velocity{0.0f};
 };
 
 // What the demo's systems share. The hits' buffer and reader go with the systems, before the
@@ -169,7 +169,7 @@ void BuildScene(Simulation::SimulationRuntime &runtime, DemoState &state) {
         entities.Set(mover, Spatial::WorldTransform{
                                 {kOrigin.x + x, kOrigin.y + kMoverHeightM, kOrigin.z + z}});
         const std::uint64_t mix = Mix(static_cast<std::uint64_t>(i), kStartSeed);
-        const Core::Vec3 velocity(
+        const Math::Vec3 velocity(
             static_cast<float>(mix % kSpeedSteps) - kSpeedOffsetMps, kNoVerticalSpeed,
             static_cast<float>((mix >> kSecondAxisShift) % kSpeedSteps) - kSpeedOffsetMps);
         entities.Set(mover, Mover{velocity, kStartHealth, kNoHits});
@@ -189,7 +189,7 @@ void BuildScene(Simulation::SimulationRuntime &runtime, DemoState &state) {
 
     Physics::BodyDesc crate;
     crate.shape =
-        physics.AddShape(kCrateShapeName, Physics::BoxShape(Core::Vec3(kCrateHalfM))).Value();
+        physics.AddShape(kCrateShapeName, Physics::BoxShape(Math::Vec3(kCrateHalfM))).Value();
     crate.motion = Physics::MotionType::Dynamic;
     crate.layer = physics.Layers().Find(Physics::kMovingLayerName);
     for (int i = 0; i < kCrates; ++i) {
@@ -277,7 +277,7 @@ void Move(Simulation::SimulationRuntime &runtime, DemoState &state,
             const bool oneWay =
                 (entity.Raw() + tick.domainTick) % kTurnPeriodTicks < kTurnPeriodTicks / 2;
             character.move.velocity =
-                Core::Vec3(kWalkMps, kNoVerticalSpeed, (oneWay ? kOneWay : kOtherWay) * kWalkMps);
+                Math::Vec3(kWalkMps, kNoVerticalSpeed, (oneWay ? kOneWay : kOtherWay) * kWalkMps);
         });
 }
 

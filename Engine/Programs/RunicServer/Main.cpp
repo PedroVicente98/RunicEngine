@@ -49,6 +49,8 @@
 #include <string_view>
 #include <utility>
 
+namespace Math = Runic::Math;
+
 namespace {
 
 using Runic::Application::Application;
@@ -229,7 +231,7 @@ class FailedLayer final : public Layer {
 };
 
 // "x,y,z" as three floats.
-std::optional<Runic::Core::Vec3> ParseVector(std::string_view text) {
+std::optional<Math::Vec3> ParseVector(std::string_view text) {
     float parts[kVectorParts] = {};
     std::size_t start = 0;
     for (std::size_t i = 0; i < kVectorParts; ++i) {
@@ -244,7 +246,7 @@ std::optional<Runic::Core::Vec3> ParseVector(std::string_view text) {
         }
         start = end + 1;
     }
-    return Runic::Core::Vec3(parts[0], parts[1], parts[2]);
+    return Math::Vec3(parts[0], parts[1], parts[2]);
 }
 
 // The clock demo: every slot's probe says when it first runs, so the log shows the order of a

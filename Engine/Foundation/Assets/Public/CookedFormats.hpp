@@ -40,11 +40,11 @@ inline constexpr float kUnitQuaternionTolerance = 1.0e-3f;
 // An asset's visual geometry in its own space, metres: triangles, three indices each, counter-
 // clockwise seen from the outside; a normal per vertex, or none.
 struct CookedMesh {
-    std::vector<Core::Vec3> positions;
-    std::vector<Core::Vec3> normals;
+    std::vector<Math::Vec3> positions;
+    std::vector<Math::Vec3> normals;
     std::vector<std::uint32_t> indices;
-    Core::Vec3 boundsMin{0.0f};
-    Core::Vec3 boundsMax{0.0f};
+    Math::Vec3 boundsMin{0.0f};
+    Math::Vec3 boundsMax{0.0f};
 };
 
 enum class CollisionShapeKind : std::uint8_t { Box, Sphere, Capsule, Mesh };
@@ -54,17 +54,17 @@ enum class CollisionShapeKind : std::uint8_t { Box, Sphere, Capsule, Mesh };
 // meshes.
 struct CollisionShape {
     CollisionShapeKind kind = CollisionShapeKind::Box;
-    Core::Vec3 halfExtents{0.5f};
+    Math::Vec3 halfExtents{0.5f};
     float radius = 0.5f;
     float halfHeight = 0.5f;
     std::uint32_t mesh = 0;
-    Core::Vec3 position{0.0f};
-    Core::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    Math::Vec3 position{0.0f};
+    Math::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
 };
 
 // Static triangles, as Physics' mesh shape takes them.
 struct CollisionMesh {
-    std::vector<Core::Vec3> positions;
+    std::vector<Math::Vec3> positions;
     std::vector<std::uint32_t> indices;
 };
 
@@ -81,9 +81,9 @@ struct CellPlacement {
     std::uint64_t id = 0;
     Core::AssetId mesh;
     Core::AssetId collision;
-    Core::Vec3 position{0.0f};
-    Core::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
-    Core::Vec3 scale{1.0f};
+    Math::Vec3 position{0.0f};
+    Math::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    Math::Vec3 scale{1.0f};
 };
 
 // A collider placed on its own (an invisible wall, a stair ramp), relative to the cell's origin: a

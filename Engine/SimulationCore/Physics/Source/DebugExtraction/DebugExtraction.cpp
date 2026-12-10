@@ -49,7 +49,7 @@ constexpr bool kNoMaterialColors = false;
                                 RenderData::BlueOf(color), alpha);
 }
 
-[[maybe_unused]] Core::Vec3 Down(JPH::RVec3Arg point, JPH::RVec3Arg origin) noexcept {
+[[maybe_unused]] Math::Vec3 Down(JPH::RVec3Arg point, JPH::RVec3Arg origin) noexcept {
     const JPH::RVec3 local = point - origin;
     return {static_cast<float>(local.GetX()), static_cast<float>(local.GetY()),
             static_cast<float>(local.GetZ())};
@@ -114,8 +114,8 @@ class DebugCapture final : public JPH::DebugRendererSimple {
 
     void DrawLine(JPH::RVec3Arg from, JPH::RVec3Arg to, JPH::ColorArg) override {
         const RenderData::PackedColor packed = WithAlpha(m_Color, kOpaque);
-        const Core::Vec3 a = Down(from, m_Origin);
-        const Core::Vec3 b = Down(to, m_Origin);
+        const Math::Vec3 a = Down(from, m_Origin);
+        const Math::Vec3 b = Down(to, m_Origin);
         if (m_Geometry != nullptr) {
             m_Geometry->AddLine(m_Batch, a, b, packed);
         } else if (m_Mesh != nullptr) {
@@ -127,9 +127,9 @@ class DebugCapture final : public JPH::DebugRendererSimple {
     void DrawTriangle(JPH::RVec3Arg first, JPH::RVec3Arg second, JPH::RVec3Arg third, JPH::ColorArg,
                       ECastShadow) override {
         const RenderData::PackedColor packed = WithAlpha(m_Color, kDebugFaceAlpha);
-        const Core::Vec3 a = Down(first, m_Origin);
-        const Core::Vec3 b = Down(second, m_Origin);
-        const Core::Vec3 c = Down(third, m_Origin);
+        const Math::Vec3 a = Down(first, m_Origin);
+        const Math::Vec3 b = Down(second, m_Origin);
+        const Math::Vec3 c = Down(third, m_Origin);
         if (m_Geometry != nullptr) {
             m_Geometry->AddTriangle(m_Batch, a, b, c, packed);
         } else if (m_Mesh != nullptr) {

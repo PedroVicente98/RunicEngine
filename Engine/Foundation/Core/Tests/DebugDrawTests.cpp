@@ -13,8 +13,10 @@
 #include <string>
 #include <vector>
 
+namespace Math = Runic::Math;
+
 using namespace Runic::RenderData;
-using Runic::Core::Vec3;
+using Math::Vec3;
 namespace Testing = Runic::Core::Testing;
 
 namespace {
@@ -32,13 +34,13 @@ constexpr float kGridSpacingM = 1.0f;
 constexpr float kToleranceM = 1.0e-4f;
 constexpr const char *kLabel = "engine:test_label";
 
-const Vec3 kOrigin(0.0f);
-const Vec3 kCenter(1.0f, 2.0f, 3.0f);
-const Vec3 kUp(0.0f, 1.0f, 0.0f);
-const Vec3 kForward(0.0f, 0.0f, -1.0f);
-const Vec3 kRight(1.0f, 0.0f, 0.0f);
-const Vec3 kTop(1.0f, 5.0f, 3.0f);
-const Vec3 kHalfExtent(1.0f, 2.0f, 3.0f);
+const Math::Vec3 kOrigin(0.0f);
+const Math::Vec3 kCenter(1.0f, 2.0f, 3.0f);
+const Math::Vec3 kUp(0.0f, 1.0f, 0.0f);
+const Math::Vec3 kForward(0.0f, 0.0f, -1.0f);
+const Math::Vec3 kRight(1.0f, 0.0f, 0.0f);
+const Math::Vec3 kTop(1.0f, 5.0f, 3.0f);
+const Math::Vec3 kHalfExtent(1.0f, 2.0f, 3.0f);
 
 std::uint32_t LinesIn(const DebugGeometry &geometry, DebugBatch batch = DebugBatch::WorldDepth) {
     return geometry.VertexCount(batch, DebugPrimitive::Lines) / kVerticesPerLine;
@@ -174,14 +176,14 @@ TEST(DebugDraw, ACapsuleWithoutLengthIsASphere) {
 TEST(DebugDraw, ShapesLieWhereTheySay) {
     DebugGeometry circle;
     DebugDraw(circle).DrawCircle(kCenter, kUp, kRadiusM, kDebugBeneficial, kSegments);
-    for (const Vec3 &point : circle.Positions(DebugBatch::WorldDepth, DebugPrimitive::Lines)) {
-        EXPECT_NEAR(glm::length(point - kCenter), kRadiusM, kToleranceM);
+    for (const Math::Vec3 &point : circle.Positions(DebugBatch::WorldDepth, DebugPrimitive::Lines)) {
+        EXPECT_NEAR(Math::Length(point - kCenter), kRadiusM, kToleranceM);
         EXPECT_NEAR(point.y, kCenter.y, kToleranceM)
             << "a circle with normal +Y stays in its plane";
     }
     DebugGeometry grid;
     DebugDraw(grid).DrawGridXZ(kGridHalfSizeM, kGridSpacingM, kDebugInactive);
-    for (const Vec3 &point : grid.Positions(DebugBatch::WorldDepth, DebugPrimitive::Lines)) {
+    for (const Math::Vec3 &point : grid.Positions(DebugBatch::WorldDepth, DebugPrimitive::Lines)) {
         EXPECT_EQ(point.y, 0.0f);
         EXPECT_LE(std::abs(point.x), kGridHalfSizeM + kToleranceM);
         EXPECT_LE(std::abs(point.z), kGridHalfSizeM + kToleranceM);
@@ -190,7 +192,7 @@ TEST(DebugDraw, ShapesLieWhereTheySay) {
     DebugDraw(ray).DrawRay(kCenter, kForward + kForward, kLengthM, kDebugQuery);
     const auto rayEnds = ray.Positions(DebugBatch::WorldDepth, DebugPrimitive::Lines);
     ASSERT_EQ(rayEnds.size(), kVerticesPerLine);
-    EXPECT_NEAR(glm::length(rayEnds.back() - rayEnds.front()), kLengthM, kToleranceM)
+    EXPECT_NEAR(Math::Length(rayEnds.back() - rayEnds.front()), kLengthM, kToleranceM)
         << "the direction is normalized: the ray is length long";
 }
 
@@ -215,11 +217,11 @@ TEST(DebugDraw, AFrameOfEveryShapeNeverAllocates) {
 }
 
 TEST(Camera, LookAtFacesTheTarget) {
-    const Vec3 eye(0.0f, kHeightM, kLengthM);
+    const Math::Vec3 eye(0.0f, kHeightM, kLengthM);
     const Camera camera = LookAt(eye, kOrigin, kUp);
-    const Vec3 looking = camera.rotation * kForward; // a camera looks down its local -Z
-    const Vec3 expected = glm::normalize(kOrigin - eye);
-    EXPECT_NEAR(glm::length(looking - expected), 0.0f, kToleranceM);
+    const Math::Vec3 looking = camera.rotation * kForward; // a camera looks down its local -Z
+    const Math::Vec3 expected = Math::Normalize(kOrigin - eye);
+    EXPECT_NEAR(Math::Length(looking - expected), 0.0f, kToleranceM);
     EXPECT_EQ(camera.position, eye);
     EXPECT_EQ(camera.verticalFovRadians, kDefaultVerticalFovRadians);
 }

@@ -48,12 +48,12 @@ void DrawPart(RenderData::DebugDraw &draw, const VolumeInfo &volume, const Volum
               Core::WorldPosition origin, RenderData::PackedColor color) {
     const Detail::DQuat volumeTurn = Detail::ToDouble(volume.rotation);
     const Detail::DVec3 placed = volumeTurn * Detail::ToDouble(part.offset);
-    const Core::Vec3 center =
+    const Math::Vec3 center =
         Core::ToLocal(volume.origin + Core::WorldDelta{placed.x, placed.y, placed.z} - origin);
-    const glm::dmat3 axes = glm::mat3_cast(volumeTurn * Detail::ToDouble(part.rotation));
-    const Core::Vec3 axisX(axes[kAxisX]);
-    const Core::Vec3 axisY(axes[kAxisY]);
-    const Core::Vec3 axisZ(axes[kAxisZ]);
+    const Math::DMat3 axes = Math::ToMat3(volumeTurn * Detail::ToDouble(part.rotation));
+    const Math::Vec3 axisX(axes[kAxisX]);
+    const Math::Vec3 axisY(axes[kAxisY]);
+    const Math::Vec3 axisZ(axes[kAxisZ]);
     switch (part.shape) {
     case VolumePartShape::Sphere:
         draw.DrawSphere(center, part.radius, color);
@@ -94,7 +94,7 @@ SpatialDebugStats DrawVolumes(const VolumeSet &volumes, Core::WorldPosition orig
             ++stats.parts;
         }
         if (info.indivisible) {
-            const Core::Vec3 center = Core::ToLocal(info.bounds.center - origin);
+            const Math::Vec3 center = Core::ToLocal(info.bounds.center - origin);
             draw.DrawAABB(center - info.bounds.halfExtents, center + info.bounds.halfExtents,
                           kIndivisibleBoundsColor);
         }

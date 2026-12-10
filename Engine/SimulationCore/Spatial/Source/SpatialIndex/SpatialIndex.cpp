@@ -38,16 +38,16 @@ CellRange CellsTouched(const CoordinateSpace &space, const SpatialBounds &bounds
 
 SpatialQuery SpatialQuery::Sphere(Core::WorldPosition center, float radius) noexcept {
     RUNIC_ASSERT_MSG(radius > 0.0f, "a query's radius is above zero");
-    return {QueryShape::Sphere, center, Core::Vec3(radius)};
+    return {QueryShape::Sphere, center, Math::Vec3(radius)};
 }
 
-SpatialQuery SpatialQuery::Box(Core::WorldPosition center, Core::Vec3 halfExtents) noexcept {
+SpatialQuery SpatialQuery::Box(Core::WorldPosition center, Math::Vec3 halfExtents) noexcept {
     RUNIC_ASSERT_MSG(halfExtents.x > 0.0f && halfExtents.y > 0.0f && halfExtents.z > 0.0f,
                      "a query's half sizes are above zero");
     return {QueryShape::Box, center, halfExtents};
 }
 
-SpatialQuery SpatialQuery::Ellipsoid(Core::WorldPosition center, Core::Vec3 radii) noexcept {
+SpatialQuery SpatialQuery::Ellipsoid(Core::WorldPosition center, Math::Vec3 radii) noexcept {
     RUNIC_ASSERT_MSG(radii.x > 0.0f && radii.y > 0.0f && radii.z > 0.0f,
                      "a query's radii are above zero");
     return {QueryShape::Ellipsoid, center, radii};
@@ -55,7 +55,7 @@ SpatialQuery SpatialQuery::Ellipsoid(Core::WorldPosition center, Core::Vec3 radi
 
 bool SpatialQuery::Overlaps(const SpatialBounds &bounds) const noexcept {
     const Core::WorldDelta offset = bounds.center - center;
-    const Core::Vec3 half = bounds.halfExtents;
+    const Math::Vec3 half = bounds.halfExtents;
     switch (shape) {
     case QueryShape::Box:
         return std::abs(offset.x) <= static_cast<double>(extents.x) + half.x &&

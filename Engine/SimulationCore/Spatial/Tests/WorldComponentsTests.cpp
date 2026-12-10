@@ -8,6 +8,8 @@
 #include "CoordinateSpace.hpp"
 #include "EntityWorld.hpp"
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::Spatial;
 
@@ -71,7 +73,7 @@ TEST(WorldComponents, ARegionIsAnEntityWithItsWorldAndItsFrame) {
     // Content authored in the region's own coordinates is placed through the region's frame.
     const Region &region = world.Get<Region>(harbor);
     WorldTransform transform;
-    transform.position = region.frame.ToWorld(Core::Vec3(12.5f, 3.0f, -40.25f));
+    transform.position = region.frame.ToWorld(Math::Vec3(12.5f, 3.0f, -40.25f));
     world.Set(prop, transform);
 
     EXPECT_EQ(regions.Count(), 1u);
@@ -79,7 +81,7 @@ TEST(WorldComponents, ARegionIsAnEntityWithItsWorldAndItsFrame) {
     EXPECT_DOUBLE_EQ(world.Get<WorldTransform>(prop).position.x, 2'500'012.5);
     EXPECT_DOUBLE_EQ(world.Get<WorldTransform>(prop).position.z, -1'250'040.25);
     EXPECT_EQ(region.frame.ToRegionLocal(world.Get<WorldTransform>(prop).position),
-              Core::Vec3(12.5f, 3.0f, -40.25f));
+              Math::Vec3(12.5f, 3.0f, -40.25f));
 }
 
 TEST(WorldComponents, ToolsSeeWhereAnEntityIs) {

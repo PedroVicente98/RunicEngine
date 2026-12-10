@@ -13,13 +13,13 @@ constexpr std::size_t kProblemsShown = 10;
 
 // The bytes an asset holds in memory, for the stats.
 std::uint64_t BytesOf(const CookedMesh &mesh) {
-    return (mesh.positions.size() + mesh.normals.size()) * sizeof(Core::Vec3) +
+    return (mesh.positions.size() + mesh.normals.size()) * sizeof(Math::Vec3) +
            mesh.indices.size() * sizeof(std::uint32_t);
 }
 std::uint64_t BytesOf(const CookedCollision &collision) {
     std::uint64_t bytes = collision.shapes.size() * sizeof(CollisionShape);
     for (const CollisionMesh &mesh : collision.meshes) {
-        bytes += mesh.positions.size() * sizeof(Core::Vec3) +
+        bytes += mesh.positions.size() * sizeof(Math::Vec3) +
                  mesh.indices.size() * sizeof(std::uint32_t);
     }
     return bytes;

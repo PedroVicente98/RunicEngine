@@ -2,12 +2,11 @@
 // is worked out from the direction between them in double precision, so a camera far from the
 // world's origin turns as exactly as one near it.
 
+#include "Math.hpp"
 #include "ClientCamera.hpp"
 
 #include <cmath>
 
-#include <glm/ext/quaternion_transform.hpp>
-#include <glm/gtc/quaternion.hpp>
 
 #include "Assert.hpp"
 #include "WorldComponents.hpp"
@@ -16,14 +15,14 @@ namespace Runic::Client {
 
 namespace {
 
-const Core::Vec3 kWorldUp(0.0f, 1.0f, 0.0f);
+const Math::Vec3 kWorldUp(0.0f, 1.0f, 0.0f);
 // When the view is this close to straight up or down, +Y cannot be its up: the camera's top
 // points along -Z instead, as a map seen from above.
 constexpr float kNearlyVertical = 0.9999f;
-const Core::Vec3 kUpWhenVertical(0.0f, 0.0f, -1.0f);
+const Math::Vec3 kUpWhenVertical(0.0f, 0.0f, -1.0f);
 
 // The unit direction of a world-space difference, computed in double precision.
-Core::Vec3 DirectionOf(Core::WorldDelta delta) noexcept {
+Math::Vec3 DirectionOf(Core::WorldDelta delta) noexcept {
     const double length = std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
     return {static_cast<float>(delta.x / length), static_cast<float>(delta.y / length),
             static_cast<float>(delta.z / length)};
@@ -38,8 +37,8 @@ void ClientCamera::LookAt(Core::WorldPosition eye, Core::WorldPosition target) n
     m_Followed = ECS::Entity();
 }
 
-void ClientCamera::Follow(ECS::Entity entity, Core::Vec3 eyeOffset,
-                          Core::Vec3 lookOffset) noexcept {
+void ClientCamera::Follow(ECS::Entity entity, Math::Vec3 eyeOffset,
+                          Math::Vec3 lookOffset) noexcept {
     RUNIC_ASSERT_MSG(!entity.IsNull(), "a camera cannot follow no entity");
     RUNIC_ASSERT_MSG(eyeOffset != lookOffset, "a camera cannot look at its own eye");
     m_Followed = entity;
@@ -72,9 +71,9 @@ void ClientCamera::Update(const ECS::EntityWorld &world) noexcept {
 RenderData::Camera ClientCamera::ViewFrom(Core::WorldPosition origin) const noexcept {
     RenderData::Camera camera;
     camera.position = Core::ToLocal(m_Eye - origin);
-    const Core::Vec3 forward = DirectionOf(m_Target - m_Eye);
-    const bool vertical = std::abs(glm::dot(forward, kWorldUp)) > kNearlyVertical;
-    camera.rotation = glm::quatLookAt(forward, vertical ? kUpWhenVertical : kWorldUp);
+    const Math::Vec3 forward = DirectionOf(m_Target - m_Eye);
+    const bool vertical = std::abs(Math::Dot(forward, kWorldUp)) > kNearlyVertical;
+    camera.rotation = Math::LookRotation(forward, vertical ? kUpWhenVertical : kWorldUp);
     camera.verticalFovRadians = m_Lens.verticalFovRadians;
     camera.nearPlaneM = m_Lens.nearPlaneM;
     camera.farPlaneM = m_Lens.farPlaneM;

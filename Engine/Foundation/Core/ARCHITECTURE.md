@@ -27,7 +27,7 @@ cached meshes, [preview/slice-08-physics-view.md](../../../preview/slice-08-phys
 
 The Engine's vocabulary: the types every module and every process shares. Plain IDs that cross processes, `Result`
 and asserts for failure, logging hooks a host plugs into, one monotonic clock with exact tick arithmetic, the 32-bit
-math types on GLM, the 64-bit world-space types and their type rule, fixed-capacity containers for paths that must
+the 64-bit world-space types on Runic::Math and their type rule, fixed-capacity containers for paths that must
 not allocate, and RenderData: the plain frame the client extracts and only GodotBridge reads, starting with debug
 geometry and the debug-draw API (CORE-3). CORE-2 adds what a simulation runs on: the worker pool that owns every
 simulation thread, the metrics registry and the debug-stream registry a process records into, and the per-tick arenas
@@ -48,7 +48,6 @@ included by their path under `Public/` (`#include "WorldSpace.hpp"`, `#include "
 | `Assert.hpp` | `RUNIC_ASSERT`, `RUNIC_ASSERT_MSG`, `RUNIC_ASSERTS_ENABLED`; `AssertFailure`, `AssertHandler`, `SetAssertHandler`, `FailAssert` | CORE-1 |
 | `Log.hpp` | `LogLevel`, `LogRecord`, `LogSink`, `SetLogSink`, `SetMinimumLogLevel`, `MinimumLogLevel`, `IsLogLevelEnabled`, `WriteLog`, `Log`, `kMaxLogLineBytes`, `LogLevelName` and the names in `LogLevelNames`, the `RUNIC_LOG_*` macros | CORE-1 |
 | `Time.hpp` | `Duration` (`std::chrono::nanoseconds`), `MonotonicClock`, `TimePoint`, `MonotonicNow`, `ToSeconds`, `FromSeconds`, `TickRate`, `kMasterTicksPerSecond` (60) | CORE-1 |
-| `Math.hpp` | `Vec2`, `Vec3`, `Vec4`, `Quat`, `Mat3`, `Mat4` (GLM) | CORE-1 |
 | `WorldSpace.hpp` | `WorldPosition`, `WorldDelta`, their operators, `DistanceSq`, `ToLocal`, `kMaxLocalOffsetM` | CORE-1 |
 | `FixedRingBuffer.hpp` | `FixedRingBuffer<T, N>` | CORE-1 |
 | `FixedVector.hpp` | `FixedVector<T, N>` | CORE-1 |
@@ -73,10 +72,10 @@ camera-relative floats under one 64-bit origin per frame.
 | `RenderData/DebugMeshes.hpp` | `DebugMesh` (line and triangle streams in the mesh's own space), `DebugMeshLibrary` (`Put`, `Remove`, `Contains`, `Count`, `Revision`, `Snapshot`; thread-safe); `DebugMeshInstance`, `DebugGeometryCapacity::meshInstances` (`kDefaultMeshInstanceCapacity`, 4,096), `DebugGeometry::AddMeshInstance`, `MeshInstances`, `DroppedMeshInstances` in `DebugGeometry.hpp`; `RenderFrame::physics` and `RenderFrameCapacity::physics`; `RenderFrameExchange::Meshes` | slice 8 addition |
 | `RenderData/ShapeInstances.hpp` | `ShapeKind` (`Box`, `Sphere`, `Capsule`, `Cylinder`), `ShapeInstance` (ID, kind, color, position relative to the origin, rotation, size), `ShapeInstanceList` (the instances, their revision and base revision, whether the layout changed, the indices that changed, the dropped count), `ShapeInstanceWriter` (`Begin`, `Add` at a world position, `End`), `kDefaultShapeInstanceCapacity` (65,536); `RenderFrame::shapes`, `RenderFrameCapacity` and the exchange's constructor from it; `Core::RenderInstanceId` in `PlainIds.hpp` | slice 5 addition |
 
-**Public exception (approved):** GLM types appear in `Math.hpp` and `WorldSpace.hpp` as the Engine's math vocabulary
-(RunicDocs › Modules, work packages and the implementation contract › Module contract). GLM is a PUBLIC dependency, and
-`GLM_FORCE_EXPLICIT_CTOR` is a PUBLIC definition of `Runic::Core`, so a 64-bit GLM vector never becomes a 32-bit one
-implicitly; `Math.hpp` refuses to compile without it.
+**Math (since MATH-1, slice 0):** Core defines no math types. `WorldSpace.hpp` and the RenderData headers use
+Runic::Math's (`Math::Vec3`, `Math::Quat`, …), and Runic::Math carries GLM (its approved public exception) and the PUBLIC
+`GLM_FORCE_EXPLICIT_CTOR`, so a 64-bit vector never becomes a 32-bit one implicitly. Before slice 0 these types were
+Core's (`Core::Vec3`); every use was renamed.
 
 **The type rule:** a place in the world is a `WorldPosition` and a difference between places a `WorldDelta`, both
 64-bit; directions, velocities, sizes, rotations, local offsets and shapes are 32-bit. Defined: P − P → D, P ± D → P,
@@ -133,7 +132,8 @@ under `kMaxLocalOffsetM` (10 km, where the float step is about 1 mm).
 
 ## Allowed dependencies
 
-Catalog row: no Runic module. Third parties: GLM (PUBLIC, the approved exception) and the C++ standard library, with
+Catalog row: Runic::Math (PUBLIC: the world-space and RenderData headers use its types). Third parties: none of its own
+(GLM reaches Core only through Math) and the C++ standard library, with
 the platform's thread library where it is a separate one (`Threads::Threads`, PUBLIC, for the worker pool).
 
 ## Forbidden dependencies
@@ -241,7 +241,7 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
 
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
-| CORE-1 | Plain ID types, Result, asserts, logging hooks, time types, GLM math, the world-space types, fixed-capacity containers | Unit tests cover IDs, Result, time conversions and world-space arithmetic; adding two WorldPositions or converting one to a float vector does not compile; fixed-capacity containers never allocate after construction | **Implemented** (slice 1): `RunicCoreTests` passes, 39 tests in Debug, 31 in Release (where asserts are compiled out); awaiting the verify step |
+| CORE-1 | Plain ID types, Result, asserts, logging hooks, time types, the world-space types (on Runic::Math), fixed-capacity containers | Unit tests cover IDs, Result, time conversions and world-space arithmetic; adding two WorldPositions or converting one to a float vector does not compile; fixed-capacity containers never allocate after construction | **Implemented** (slice 1): `RunicCoreTests` passes, 39 tests in Debug, 31 in Release (where asserts are compiled out); awaiting the verify step |
 | CORE-2 | Worker pool, metrics registry, debug-stream registry, per-tick arenas and per-worker buffers | Jobs run on the pool; metrics are recorded per tick domain; a per-tick arena resets without returning memory to the system | **Implemented** (slice 3, preview branch): `RunicCoreTests` passes with the 40 CORE-2 tests below, with GCC, with clang and warnings as errors, and under ThreadSanitizer, AddressSanitizer and UBSan; awaiting the owner's review |
 | CORE-3 | RenderData foundation: the double-buffered RenderFrame, DebugGeometry and the debug-draw API | A frame is written on one thread and read on another with no lock; debug vertices need no conversion before upload; every debug shape becomes lines and triangles | **Implemented** (slice 2): `RunicCoreTests` passes with the 23 CORE-3 tests below; decisions D1–D3, D5 and D6 in RunicEngine#145; awaiting the verify step |
 | CORE-4 to CORE-7 | RenderData kinds: scene, world state, water and fields, effects | See RunicDocs › Modules, work packages | Not started (slices 22, 25a, 42a, 44+) |

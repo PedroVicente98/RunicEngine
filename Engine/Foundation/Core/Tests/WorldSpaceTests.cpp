@@ -4,6 +4,8 @@
 
 #include <type_traits>
 
+namespace Math = Runic::Math;
+
 using namespace Runic::Core;
 
 namespace {
@@ -22,20 +24,20 @@ concept CanMultiply = requires(A a, B b) { a * b; };
 static_assert(!CanAdd<WorldPosition, WorldPosition>, "two places do not add");
 static_assert(!CanMultiply<WorldPosition, double> && !CanMultiply<double, WorldPosition>,
               "a place does not scale");
-static_assert(!std::is_convertible_v<WorldPosition, Vec3> &&
-              !std::is_constructible_v<Vec3, WorldPosition>);
-static_assert(!std::is_convertible_v<WorldDelta, Vec3> &&
-              !std::is_constructible_v<Vec3, WorldDelta>);
-static_assert(!std::is_convertible_v<glm::dvec3, Vec3>,
+static_assert(!std::is_convertible_v<WorldPosition, Math::Vec3> &&
+              !std::is_constructible_v<Math::Vec3, WorldPosition>);
+static_assert(!std::is_convertible_v<WorldDelta, Math::Vec3> &&
+              !std::is_constructible_v<Math::Vec3, WorldDelta>);
+static_assert(!std::is_convertible_v<Math::DVec3, Math::Vec3>,
               "GLM_FORCE_EXPLICIT_CTOR: no implicit 64 to 32 bits");
-static_assert(std::is_constructible_v<Vec3, glm::dvec3>, "an explicit conversion stays possible");
+static_assert(std::is_constructible_v<Math::Vec3, Math::DVec3>, "an explicit conversion stays possible");
 
 // What is defined.
 static_assert(CanSubtract<WorldPosition, WorldPosition>);
 static_assert(CanAdd<WorldPosition, WorldDelta> && CanSubtract<WorldPosition, WorldDelta>);
 static_assert(CanAdd<WorldDelta, WorldDelta> && CanSubtract<WorldDelta, WorldDelta>);
 static_assert(CanMultiply<WorldDelta, double>);
-static_assert(CanAdd<WorldPosition, Vec3>, "a 32-bit offset goes up");
+static_assert(CanAdd<WorldPosition, Math::Vec3>, "a 32-bit offset goes up");
 static_assert(WorldPosition{3, 4, 5} - WorldPosition{1, 1, 1} == WorldDelta{2, 3, 4});
 static_assert(DistanceSq(WorldPosition{0, 0, 0}, WorldPosition{3, 4, 0}) == 25.0);
 
@@ -62,12 +64,12 @@ TEST(WorldSpace, DeltasAddSubtractAndScale) {
 
 TEST(WorldSpace, LocalOffsetGoesUpWithNoLoss) {
     const WorldPosition p{1.0e6, 0.0, -3.0e6};
-    EXPECT_EQ(p + Vec3(1.5f, -2.25f, 0.125f), (WorldPosition{1.0e6 + 1.5, -2.25, -3.0e6 + 0.125}));
+    EXPECT_EQ(p + Math::Vec3(1.5f, -2.25f, 0.125f), (WorldPosition{1.0e6 + 1.5, -2.25, -3.0e6 + 0.125}));
 }
 
 TEST(WorldSpace, ToLocalUnderTenKilometres) {
-    EXPECT_EQ(ToLocal(WorldDelta{1234.5, -10.0, 0.25}), Vec3(1234.5f, -10.0f, 0.25f));
-    EXPECT_EQ(ToLocal(WorldDelta{9'999.0, 0.0, 0.0}), Vec3(9'999.0f, 0.0f, 0.0f));
+    EXPECT_EQ(ToLocal(WorldDelta{1234.5, -10.0, 0.25}), Math::Vec3(1234.5f, -10.0f, 0.25f));
+    EXPECT_EQ(ToLocal(WorldDelta{9'999.0, 0.0, 0.0}), Math::Vec3(9'999.0f, 0.0f, 0.0f));
 }
 
 #if RUNIC_ASSERTS_ENABLED

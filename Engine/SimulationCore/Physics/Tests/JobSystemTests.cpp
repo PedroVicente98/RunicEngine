@@ -18,9 +18,11 @@
 
 #include "WorkerPool.hpp"
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::Physics;
-using Core::Vec3;
+using Math::Vec3;
 using Core::WorldPosition;
 
 namespace {

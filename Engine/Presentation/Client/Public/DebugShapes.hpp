@@ -23,8 +23,8 @@ namespace Runic::Client {
 // turned with the entity; size is ShapeInstance's (a capsule's diameter and full height).
 struct DebugShape {
     RenderData::ShapeKind shape = RenderData::ShapeKind::Capsule;
-    Core::Vec3 size{1.0f};
-    Core::Vec3 offset{0.0f};
+    Math::Vec3 size{1.0f};
+    Math::Vec3 offset{0.0f};
     RenderData::PackedColor color = RenderData::kDebugInactive;
 };
 

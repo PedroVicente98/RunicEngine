@@ -95,41 +95,41 @@ class DebugDraw {
 
     DebugBatch Batch() const noexcept;
 
-    void DrawLine(Core::Vec3 a, Core::Vec3 b, PackedColor color);
-    void DrawRay(Core::Vec3 origin, Core::Vec3 direction, float length, PackedColor color);
-    void DrawArrow(Core::Vec3 start, Core::Vec3 end, PackedColor color);
-    void DrawAABB(Core::Vec3 min, Core::Vec3 max, PackedColor color);
+    void DrawLine(Math::Vec3 a, Math::Vec3 b, PackedColor color);
+    void DrawRay(Math::Vec3 origin, Math::Vec3 direction, float length, PackedColor color);
+    void DrawArrow(Math::Vec3 start, Math::Vec3 end, PackedColor color);
+    void DrawAABB(Math::Vec3 min, Math::Vec3 max, PackedColor color);
     // An oriented box: axes are its local X, Y and Z (normalized here), halfExtent its half sizes
     // along them.
-    void DrawOBB(Core::Vec3 center, Core::Vec3 axisX, Core::Vec3 axisY, Core::Vec3 axisZ,
-                 Core::Vec3 halfExtent, PackedColor color);
-    void DrawCircle(Core::Vec3 center, Core::Vec3 normal, float radius, PackedColor color,
+    void DrawOBB(Math::Vec3 center, Math::Vec3 axisX, Math::Vec3 axisY, Math::Vec3 axisZ,
+                 Math::Vec3 halfExtent, PackedColor color);
+    void DrawCircle(Math::Vec3 center, Math::Vec3 normal, float radius, PackedColor color,
                     std::uint32_t segments = kDefaultCircleSegments);
     // Three great circles show the center and the radius.
-    void DrawSphere(Core::Vec3 center, float radius, PackedColor color,
+    void DrawSphere(Math::Vec3 center, float radius, PackedColor color,
                     std::uint32_t segments = kDefaultRoundSegments);
-    void DrawCylinder(Core::Vec3 a, Core::Vec3 b, float radius, PackedColor color,
+    void DrawCylinder(Math::Vec3 a, Math::Vec3 b, float radius, PackedColor color,
                       std::uint32_t segments = kDefaultRoundSegments);
     // a and b are the centers of the two caps; the capsule reaches radius beyond both.
-    void DrawCapsule(Core::Vec3 a, Core::Vec3 b, float radius, PackedColor color,
+    void DrawCapsule(Math::Vec3 a, Math::Vec3 b, float radius, PackedColor color,
                      std::uint32_t segments = kDefaultRoundSegments);
-    void DrawCone(Core::Vec3 apex, Core::Vec3 direction, float length, float halfAngleRadians,
+    void DrawCone(Math::Vec3 apex, Math::Vec3 direction, float length, float halfAngleRadians,
                   PackedColor color, std::uint32_t segments = kDefaultRoundSegments);
     // A melee swing: the annular sector between innerRadius (kNoInnerRadius for a pie slice) and
     // outerRadius, centered on forward in the plane whose normal is up, spanning angleRadians.
-    void DrawArcSector(Core::Vec3 origin, Core::Vec3 forward, Core::Vec3 up, float innerRadius,
+    void DrawArcSector(Math::Vec3 origin, Math::Vec3 forward, Math::Vec3 up, float innerRadius,
                        float outerRadius, float angleRadians, PackedColor color,
                        std::uint32_t segments = kDefaultRoundSegments);
     // The arc sector at the bottom and the top of a volume height tall, centered on origin, with
     // its corners joined.
-    void DrawArcVolume(Core::Vec3 origin, Core::Vec3 forward, Core::Vec3 up, float innerRadius,
+    void DrawArcVolume(Math::Vec3 origin, Math::Vec3 forward, Math::Vec3 up, float innerRadius,
                        float outerRadius, float angleRadians, float height, PackedColor color,
                        std::uint32_t segments = kDefaultRoundSegments);
     // Lines along X and Z every spacing metres, from -halfSize to +halfSize, at kGridHeightM.
     void DrawGridXZ(float halfSize, float spacing, PackedColor color);
-    void DrawText(Core::Vec3 position, std::string_view text, PackedColor color);
+    void DrawText(Math::Vec3 position, std::string_view text, PackedColor color);
     // A filled triangle; its opacity is the color's alpha.
-    void FillTriangle(Core::Vec3 a, Core::Vec3 b, Core::Vec3 c, PackedColor colorWithAlpha);
+    void FillTriangle(Math::Vec3 a, Math::Vec3 b, Math::Vec3 c, PackedColor colorWithAlpha);
 
   private:
     DebugGeometry *m_Out;

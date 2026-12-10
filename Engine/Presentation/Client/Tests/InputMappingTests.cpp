@@ -17,6 +17,8 @@
 #include "LayerStack.hpp"
 #include "SimulationRuntime.hpp"
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::Client;
 using Application::AppEvent;
@@ -58,7 +60,7 @@ void AddWalking(InputMap &map, MovementActions &move) {
 
 // A command the test's world takes: walk this way.
 struct WalkCommand {
-    Core::Vec3 direction{0.0f};
+    Math::Vec3 direction{0.0f};
 };
 
 // A LayerContext that only counts what layers ask of it.
@@ -98,7 +100,7 @@ TEST(InputMapping, KeyPressesBecomeMovementCommands) {
     // simulation applies it in its Commands phase.
     Simulation::SimulationRuntime runtime;
     Simulation::CommandQueue<WalkCommand> walks(runtime, "engine:test_walks");
-    std::vector<Core::Vec3> applied;
+    std::vector<Math::Vec3> applied;
     runtime.AddSystem({"engine:test_apply_walks", Simulation::ScheduleSlot::Hz30Realtime,
                        [&](const Simulation::TickContext &) {
                            walks.Drain(
@@ -137,7 +139,7 @@ TEST(InputMapping, KeyPressesBecomeMovementCommands) {
     EXPECT_NEAR(applied[1].x, diagonal, 1e-5f); // W and D: forward and right, length 1
     EXPECT_NEAR(applied[1].z, diagonal, 1e-5f);
     EXPECT_NEAR(applied[1].y, 0.0f, 1e-6f);
-    EXPECT_EQ(applied[2], Core::Vec3(0.0f)); // released: stand
+    EXPECT_EQ(applied[2], Math::Vec3(0.0f)); // released: stand
 }
 
 TEST(InputMapping, AModifierPlusAKeyMapsToItsOwnAction) {
@@ -305,18 +307,18 @@ TEST(InputMapping, MovementFollowsTheCamerasHeading) {
     AddWalking(map, move);
     map.Feed(Press(kKeyW));
     map.Feed(Press(kKeyA));
-    const Core::Vec2 asked = MovementDirection(map, move);
+    const Math::Vec2 asked = MovementDirection(map, move);
     EXPECT_NEAR(asked.x, -1.0f / std::sqrt(2.0f), 1e-6f); // left
     EXPECT_NEAR(asked.y, 1.0f / std::sqrt(2.0f), 1e-6f);  // and forward
     map.Feed(Press(kKeyS));                               // forward and back cancel
-    EXPECT_EQ(MovementDirection(map, move), Core::Vec2(-1.0f, 0.0f));
+    EXPECT_EQ(MovementDirection(map, move), Math::Vec2(-1.0f, 0.0f));
 
     // A camera far out looking along -Z: forward is -Z, right is +X.
     const Core::WorldPosition eye{5'000'000.0, 10.0, -7'000'000.0};
     const Core::WorldPosition target{5'000'000.0, 0.0, -7'000'010.0};
-    const Core::Vec3 forward = WorldMovement(Core::Vec2(0.0f, 1.0f), eye, target);
+    const Math::Vec3 forward = WorldMovement(Math::Vec2(0.0f, 1.0f), eye, target);
     EXPECT_NEAR(forward.z, -1.0f, 1e-6f);
-    const Core::Vec3 right = WorldMovement(Core::Vec2(1.0f, 0.0f), eye, target);
+    const Math::Vec3 right = WorldMovement(Math::Vec2(1.0f, 0.0f), eye, target);
     EXPECT_NEAR(right.x, 1.0f, 1e-6f);
-    EXPECT_EQ(WorldMovement(Core::Vec2(0.0f), eye, target), Core::Vec3(0.0f));
+    EXPECT_EQ(WorldMovement(Math::Vec2(0.0f), eye, target), Math::Vec3(0.0f));
 }

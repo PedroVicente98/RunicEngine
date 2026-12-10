@@ -12,9 +12,11 @@
 
 #include "RenderData/DebugDraw.hpp"
 
+namespace Math = Runic::Math;
+
 using namespace Runic;
 using namespace Runic::Spatial;
-using Core::Vec3;
+using Math::Vec3;
 using Core::WorldPosition;
 using RenderData::DebugBatch;
 using RenderData::DebugGeometry;
@@ -47,8 +49,8 @@ Span SpanOf(const DebugGeometry &geometry, DebugBatch batch, RenderData::PackedC
     const auto colors = geometry.Colors(batch, DebugPrimitive::Lines);
     for (std::size_t i = 0; i < positions.size(); ++i) {
         if (colors[i] == color) {
-            span.min = glm::min(span.min, positions[i]);
-            span.max = glm::max(span.max, positions[i]);
+            span.min = Math::Min(span.min, positions[i]);
+            span.max = Math::Max(span.max, positions[i]);
         }
     }
     return span;

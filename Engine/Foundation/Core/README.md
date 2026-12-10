@@ -3,7 +3,7 @@
 Foundation · Headless: yes · Packages: CORE-1, CORE-2, CORE-3, CORE-4, CORE-5, CORE-6, CORE-7, CORE-8 · Status:
 CORE-1 implemented (slice 1); CORE-3 implemented (slice 2); CORE-2 and CORE-8 implemented (slice 3); contract in [ARCHITECTURE.md](ARCHITECTURE.md)
 
-**Holds** (RunicDocs › Repositories, build targets and processes › Engine modules): Plain ID types, time types, math (GLM), world-space types (WorldPosition, WorldDelta), memory, logging, config, worker pool, metrics registry, debug-stream registry; RenderData (plain render structs shared by the Client, GodotBridge and debug tools, including DebugGeometry and the debug-draw API)
+**Holds** (RunicDocs › Repositories, build targets and processes › Engine modules): Plain ID types, time types, world-space types (WorldPosition, WorldDelta) on Runic::Math, memory, logging, config, worker pool, metrics registry, debug-stream registry, the Inspector registry; RenderData (plain render structs shared by the Client, the Renderer and debug tools, including DebugGeometry and the debug-draw API)
 
 **May depend on** (a ceiling; `cmake/RunicModuleCatalog.cmake` enforces it): —
 
@@ -16,7 +16,7 @@ CORE-1 implemented (slice 1); CORE-3 implemented (slice 2); CORE-2 and CORE-8 im
 | [`Source/Errors/`](Source/Errors/README.md) | `Result` and asserts: how a Runic function reports failure without exceptions crossing module boundaries. | CORE-1 (slice 1) |
 | [`Source/Logging/`](Source/Logging/README.md) | Logging hooks: a sink the host plugs in. | CORE-1 (slice 1) |
 | [`Source/Time/`](Source/Time/README.md) | Time types and conversions: integer ticks or double seconds from one monotonic clock, never accumulated floats. | CORE-1 (slice 1) |
-| [`Source/Math/`](Source/Math/README.md) | The math vocabulary: GLM types (the approved public exception), and `Public/WorldSpace.hpp` (WorldPosition and WorldDelta in 64-bit double, ToLocal to 32-bit). | CORE-1 (slice 1) |
+| [`Source/Math/`](Source/Math/README.md) | The world-space types on Runic::Math (the math types moved there with MATH-1, slice 0): `Public/WorldSpace.hpp` (WorldPosition and WorldDelta in 64-bit double, ToLocal to 32-bit). | CORE-1 (slice 1) |
 | [`Source/RenderData/`](Source/RenderData/README.md) | The code behind `Public/RenderData/` (namespace `Runic::RenderData`): the double-buffered RenderFrame, DebugGeometry and the debug-draw API that turns shapes into lines and triangles, then each render-data kind as the package that first needs it adds it (mesh, skinned, anchors; lights, environment, volumes; water and field grids; effects). | CORE-3 (slice 2), CORE-4 (slice 22), CORE-5 (slice 25a), CORE-6 (slice 42a), CORE-7 (slice 44+) |
 | [`Source/Memory/`](Source/Memory/README.md) | Memory utilities: fixed-capacity containers for allocation-free paths (ring buffers, small vectors; CORE-1, header-only in `Public/`) and the per-tick arenas and per-worker buffers the simulation phases write into (CORE-2: `TickArena.cpp`; `PerWorker` is header-only). | CORE-1 (slice 1), CORE-2 (slice 3) |
 | [`Source/Config/`](Source/Config/README.md) | Process configuration: typed settings read once at start from defaults, a configuration file, the environment and the command line, in that order of precedence (worker count, ports, paths, development flags); an unknown key or a bad value is reported with its source. | CORE-8 (slice 3) |
@@ -25,7 +25,7 @@ CORE-1 implemented (slice 1); CORE-3 implemented (slice 2); CORE-2 and CORE-8 im
 | [`Source/DebugStreams/`](Source/DebugStreams/README.md) | The debug-stream registry where modules publish traces; the AttachChannel streams them to the RunicEditor's live attach. | CORE-2 (slice 3) |
 | `Tests/` | GoogleTest tests, registered with CTest; one test executable per module. | every package |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The module contract: purpose, public API, ownership, allowed and forbidden dependencies, threading, work packages and their status. | exists (CORE-1 contract) |
-| [`CMakeLists.txt`](CMakeLists.txt) | One `runic_add_module(...)` call, plus the public `GLM_FORCE_EXPLICIT_CTOR` definition and the platform's thread library (CORE-2). | exists (CORE-1 contract) |
+| [`CMakeLists.txt`](CMakeLists.txt) | One `runic_add_module(...)` call, linking Runic::Math PUBLIC (which carries `GLM_FORCE_EXPLICIT_CTOR`), and the platform's thread library (CORE-2). | exists (CORE-1 contract) |
 
 ### Planned folders
 
@@ -40,7 +40,7 @@ Not created yet: each folder appears with the package that fills it, which takes
 
 ## How the folders fill
 
-CORE-1 (slice 1) wrote `ARCHITECTURE.md`, `CMakeLists.txt`, nine public headers (`PlainIds.hpp`, `Result.hpp`, `Assert.hpp`, `Log.hpp`, `Time.hpp`, `Math.hpp`, `WorldSpace.hpp`, `FixedRingBuffer.hpp`, `FixedVector.hpp`), `Source/Errors`, `Source/Logging`, `Source/Time`, `Source/Math` and the tests in `Tests/`. CORE-3 (slice 2) adds `Public/RenderData/` (six headers) and `Source/RenderData/`, with their tests. CORE-2 (slice 3) adds five public headers (`WorkerPool.hpp`, `PerWorker.hpp`, `TickArena.hpp`, `MetricsRegistry.hpp`, `DebugStreamRegistry.hpp`) and `Source/WorkerPool`, `Source/Memory`, `Source/Metrics` and `Source/DebugStreams`, with their tests. CORE-8 (slice 3) adds `ProcessConfig.hpp` and `Source/Config`, with its tests. Slice 5 adds `RenderData/ShapeInstances.hpp` and `Source/RenderData/ShapeInstances.cpp` (shape instances, an addition GDB-3 needs), with their tests, and `RenderInstanceId` to `PlainIds.hpp`. Slice 8 adds `RenderData/DebugMeshes.hpp` and `Source/RenderData/DebugMeshes.cpp`
+CORE-1 (slice 1) wrote `ARCHITECTURE.md`, `CMakeLists.txt`, nine public headers (`PlainIds.hpp`, `Result.hpp`, `Assert.hpp`, `Log.hpp`, `Time.hpp`, `Math.hpp` (moved to Runic::Math in slice 0), `WorldSpace.hpp`, `FixedRingBuffer.hpp`, `FixedVector.hpp`), `Source/Errors`, `Source/Logging`, `Source/Time`, `Source/Math` and the tests in `Tests/`. CORE-3 (slice 2) adds `Public/RenderData/` (six headers) and `Source/RenderData/`, with their tests. CORE-2 (slice 3) adds five public headers (`WorkerPool.hpp`, `PerWorker.hpp`, `TickArena.hpp`, `MetricsRegistry.hpp`, `DebugStreamRegistry.hpp`) and `Source/WorkerPool`, `Source/Memory`, `Source/Metrics` and `Source/DebugStreams`, with their tests. CORE-8 (slice 3) adds `ProcessConfig.hpp` and `Source/Config`, with its tests. Slice 5 adds `RenderData/ShapeInstances.hpp` and `Source/RenderData/ShapeInstances.cpp` (shape instances, an addition GDB-3 needs), with their tests, and `RenderInstanceId` to `PlainIds.hpp`. Slice 8 adds `RenderData/DebugMeshes.hpp` and `Source/RenderData/DebugMeshes.cpp`
 (cached debug meshes, which GDB-4 needs), mesh instances in `DebugGeometry`, the RenderFrame's `physics` geometry and
 `DebugMeshId`, with their tests. `Source/Ids` has no folder: CORE-1's part of that subsystem is header-only (ARCHITECTURE.md › Where the code lives). The later Core packages create the other folders, each with its README from the `layout` branch, so the planned layout never moves (decided 2026-11-14); a package writes inside this module's folder only, and reports any change another module needs instead of making it.
 

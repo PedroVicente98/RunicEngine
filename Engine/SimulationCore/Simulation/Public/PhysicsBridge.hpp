@@ -56,7 +56,7 @@ struct PhysicsContact {
     ECS::Entity a;
     ECS::Entity b;
     Core::WorldPosition point;
-    Core::Vec3 normal{0.0f};
+    Math::Vec3 normal{0.0f};
 };
 
 // The names the components and the facts' buffer are registered under.

@@ -33,8 +33,8 @@ enum class CollisionSource : std::uint8_t {
 // Triangles: three indices each, counter-clockwise seen from the outside; normals per vertex or
 // none.
 struct InputMesh {
-    std::vector<Core::Vec3> positions;
-    std::vector<Core::Vec3> normals;
+    std::vector<Math::Vec3> positions;
+    std::vector<Math::Vec3> normals;
     std::vector<std::uint32_t> indices;
 };
 
@@ -53,9 +53,9 @@ struct InputAsset {
 struct InputPlacement {
     std::string node; // the node's path in the scene: Rocks/TestRock2
     Core::AssetId asset;
-    Core::Vec3 position{0.0f};
-    Core::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
-    Core::Vec3 scale{1.0f};
+    Math::Vec3 position{0.0f};
+    Math::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    Math::Vec3 scale{1.0f};
 };
 
 // A RunicCollider3D: a box, sphere or capsule placed on its own, relative to the scene's origin.

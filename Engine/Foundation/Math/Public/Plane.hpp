@@ -52,7 +52,7 @@ struct Plane {
     static Plane FromPoints(const Vec3 &a, const Vec3 &b, const Vec3 &c);
 
     float SignedDistance(const Vec3 &point) const { return Dot(normal, point) - d; }
-    bool IsPointAbove(const Vec3 &point) const { return SignedDistance(point) > kEpsilon; }
+    bool IsPointAbove(const Vec3 &point) const { return SignedDistance(point) > 0.0f; }
     Vec3 Project(const Vec3 &point) const { return point - normal * SignedDistance(point); }
     // The same plane with a unit normal (for a plane built from raw coefficients).
     Plane Normalized() const;

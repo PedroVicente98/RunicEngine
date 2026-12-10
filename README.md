@@ -39,6 +39,13 @@ checks and reused afterwards; when a pin moves, an existing build folder switche
 configure. Editors: open `Runic.code-workspace` for the Engine, Platform, Game and Docs folders; `.vscode/` has build,
 test and sanitizer tasks and launch configurations for RunicServer and RunicClient.
 
+## Third-party code
+
+RunicEngine contains code derived from the Godot Engine 4.7.2-stable (MIT): Runic::Math's geometry today, and from
+slice 2 the renderer, then text, audio and animation. Godot's code is copied once and rewritten in Runic types, which
+removes the cost of Godot's API shape and keeps its algorithms; each derived file keeps Godot's header and its origin.
+The notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Documentation
 
 The architecture, the roadmap and the status of every package live in one place, the RunicDocs vault
