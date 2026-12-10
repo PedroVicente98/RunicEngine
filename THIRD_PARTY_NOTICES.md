@@ -56,4 +56,5 @@ Downloaded on configure at pinned versions (cmake/Dependencies.cmake, cmake/Runi
 | GLM | 1.0.3 | MIT (the Happy Bunny License is the alternative) | Runic::Math |
 | Flecs | 4.2.0 | MIT | Runic::ECS |
 | Jolt Physics | 5.6.0 | MIT | Runic::Physics |
+| SDL | 3.4.22 | zlib | Runic::Window |
 | GoogleTest | 1.17.0 | BSD-3-Clause | tests only, never shipped |

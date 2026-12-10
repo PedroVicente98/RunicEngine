@@ -8,7 +8,7 @@ include_guard(GLOBAL)
 # The library IDs are the ones catalog rows list (THIRD_PARTY) and the public-header exceptions name. A package that
 # first links a library without a recipe adds its recipe here, pinned the same way.
 #
-# Presentation libraries (SDL3, Vulkan headers, Dear ImGui, RmlUi...) join with the packages that first link them
+# Presentation libraries (Vulkan headers, Dear ImGui, RmlUi...) join with the packages that first link them
 # (WIN-1, REN-1, DEV-1...); Godot is never linked: its code is copied once and rewritten (RunicDocs › Godot-derived
 # code).
 
@@ -73,3 +73,43 @@ function(_runic_recipe_jolt)
         SOURCE_SUBDIR Build)
 endfunction()
 runic_third_party_recipe(jolt TARGETS Jolt FETCH _runic_recipe_jolt)
+
+# ---- SDL 3.4.22: windows, input, text input with IME, gamepads (private to Runic::Window) ----
+# RunicDocs › Decisions log › Window library (10 December 2026): SDL3 replaces GLFW for its input-method API (Chinese at
+# launch). Built static with only the subsystems the Engine uses: video (windows, the Vulkan surface, text input, the
+# hit test), joystick, gamepad, haptic (rumble), HIDAPI and sensor (gyro, touchpad, controller type). Audio, the 2D
+# renderer, the GPU API, camera, power, dialogs and the tray are off (Godot's audio code and the Runic renderer cover
+# those). OpenGL is off: the Renderer is Vulkan. On Linux, X11 and Wayland are both on, loaded at run time, with
+# D-Bus, IBus and Fcitx for input methods.
+function(_runic_recipe_sdl3)
+    set(SDL_SHARED OFF)
+    set(SDL_STATIC ON)
+    set(SDL_TEST_LIBRARY OFF)
+    set(SDL_TESTS OFF)
+    set(SDL_EXAMPLES OFF)
+    set(SDL_INSTALL OFF)
+    set(SDL_UNINSTALL OFF)
+    set(SDL_DISABLE_INSTALL ON)
+    set(SDL_AUDIO OFF)
+    set(SDL_RENDER OFF)
+    set(SDL_GPU OFF)
+    set(SDL_CAMERA OFF)
+    set(SDL_POWER OFF)
+    set(SDL_DIALOG OFF)
+    set(SDL_TRAY OFF)
+    set(SDL_VIDEO ON)
+    set(SDL_JOYSTICK ON)
+    set(SDL_HAPTIC ON)
+    set(SDL_HIDAPI ON)
+    set(SDL_SENSOR ON)
+    set(SDL_VULKAN ON)
+    set(SDL_OPENGL OFF)
+    set(SDL_OPENGLES OFF)
+    set(SDL_DBUS ON)
+    set(SDL_IBUS ON)
+    set(SDL_LIBURING OFF)
+    runic_fetch_archive(sdl3 FOLDER SDL-release-3.4.22
+        URL https://codeload.github.com/libsdl-org/SDL/tar.gz/refs/tags/release-3.4.22
+        SHA256 57f2e10625fcc9190e3393d1c28dc9162e86c72414c50fff679d3e3c3519c349)
+endfunction()
+runic_third_party_recipe(sdl3 TARGETS SDL3::SDL3-static FETCH _runic_recipe_sdl3 PRESENTATION)

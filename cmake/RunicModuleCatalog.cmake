@@ -136,6 +136,7 @@ runic_catalog_module(DistributedSimulation
 runic_catalog_module(Window
     GROUP Presentation
     ALLOWS Runic::Application
+    THIRD_PARTY sdl3
     HEADLESS no)
 runic_catalog_module(Renderer
     GROUP Presentation

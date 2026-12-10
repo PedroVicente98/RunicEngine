@@ -5,6 +5,7 @@ the camera, animation, audio and the development overlay. No headless target may
 
 | Module | Target | First package | Headless |
 | --- | --- | --- | --- |
+| [Window](Window/README.md) | `Runic::Window` | WIN-1 (slice 1) | no (presentation) |
 | [Client](Client/README.md) | `Runic::Client` | CLI-1 (slice 8; built on the preview) | no (presentation) |
 
 ## Planned modules
@@ -14,7 +15,6 @@ processes › Engine modules).
 
 | Module | Target | First package | Headless |
 | --- | --- | --- | --- |
-| Window | `Runic::Window` | WIN-1 (slice 1) | no (presentation) |
 | Renderer | `Runic::Renderer` | REN-1 (slice 2) | no (presentation) |
 | DevOverlay | `Runic::DevOverlay` | DEV-1 (slice 5) | no (presentation) |
 | Text | `Runic::Text` | TXT-1 (slice 19) | no (presentation) |
