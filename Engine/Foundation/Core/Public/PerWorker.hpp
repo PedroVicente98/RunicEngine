@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "Assert.hpp"
+#include "CacheLine.hpp"
 #include "WorkerPool.hpp"
 
 // Per-worker buffers: one T per worker slot, each on its own cache lines, so the workers of a
@@ -13,9 +14,6 @@
 // (RunicDocs › Simulation core clock and threads › Threading model).
 
 namespace Runic::Core {
-
-// The size a slot is aligned to: no two slots share a cache line on the CPUs the Engine targets.
-inline constexpr std::size_t kCacheLineBytes = 64;
 
 template <class T> class PerWorker {
   public:

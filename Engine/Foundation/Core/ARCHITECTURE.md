@@ -5,7 +5,9 @@ Group: Foundation · Headless: **yes** · Target: `Runic::Core` (`runic_core`) �
 Source: RunicDocs › Architecture › Repositories, build targets and processes (Engine modules); Modules, work packages
 and the implementation contract (CORE-1); World space coordinates, cells and activation (Which values are 64-bit);
 Application and LayerStack (Implementation rules); Simulation core clock and threads; Render data, extraction and world
-UI (RenderData in Core); Debug drawing (Engine). Status: **CORE-1 implemented** (slice 1); **CORE-3 implemented** (slice 2):
+UI (RenderData in Core); Debug drawing (Engine); Concurrency and names (Engine). Status: **CORE-1 implemented** (v4's
+slice 1, and Phase A's slice 1: the thread-crossing primitives `Task`, `SpscQueue` and `MpscQueue` and the
+concurrency note below); **CORE-3 implemented** (slice 2):
 the RenderData headers, `Source/RenderData/` and their acceptance tests, which pass with GCC (and under
 ThreadSanitizer for the frame exchange); awaiting the verify step. **CORE-2 implemented** (slice 3, on the preview
 branch `preview/slices-3-11`): the worker pool, the metrics and debug-stream registries, the per-tick arena and the
@@ -28,7 +30,7 @@ cached meshes, [preview/slice-08-physics-view.md](../../../preview/slice-08-phys
 The Engine's vocabulary: the types every module and every process shares. Plain IDs that cross processes, `Result`
 and asserts for failure, logging hooks a host plugs into, one monotonic clock with exact tick arithmetic, the 32-bit
 the 64-bit world-space types on Runic::Math and their type rule, fixed-capacity containers for paths that must
-not allocate, and RenderData: the plain frame the client extracts and only GodotBridge reads, starting with debug
+not allocate, and RenderData: the plain frame the client extracts and only the Renderer reads, starting with debug
 geometry and the debug-draw API (CORE-3). CORE-2 adds what a simulation runs on: the worker pool that owns every
 simulation thread, the metrics registry and the debug-stream registry a process records into, and the per-tick arenas
 and per-worker buffers its phases write into. CORE-8 adds process configuration: the typed settings a process reads
@@ -51,6 +53,10 @@ included by their path under `Public/` (`#include "WorldSpace.hpp"`, `#include "
 | `WorldSpace.hpp` | `WorldPosition`, `WorldDelta`, their operators, `DistanceSq`, `ToLocal`, `kMaxLocalOffsetM` | CORE-1 |
 | `FixedRingBuffer.hpp` | `FixedRingBuffer<T, N>` | CORE-1 |
 | `FixedVector.hpp` | `FixedVector<T, N>` | CORE-1 |
+| `CacheLine.hpp` | `kCacheLineBytes` (64): the alignment of data different threads write | CORE-1 (Phase A) |
+| `Task.hpp` | `Task`: a move-only callable stored inline (`kTaskInlineBytes`, 64); a larger callable does not compile, so a task never allocates | CORE-1 (Phase A) |
+| `SpscQueue.hpp` | `SpscQueue<T, Capacity>`: one producer thread, one consumer thread, elements inline; `TryPush`, `TryPop`, `DrainInto`, `SizeApprox` | CORE-1 (Phase A) |
+| `MpscQueue.hpp` | `MpscQueue<T>`: any thread pushes, one thread drains; capacity rounded up to a power of two and allocated at construction; `TryPush`, `TryPop`, `DrainInto(sink, limit)`, `Capacity` | CORE-1 (Phase A) |
 | `WorkerPool.hpp` | `WorkerIndex`, `kDrivingWorker`, `kSingleWorker`, `kMaxWorkers`, `kDefaultJobQueueCapacity`, `kMaxParallelChunks`, `Job`, `JobGroup` (the barrier's counter), `WorkerPoolSpec`, `ChunkRange`, `WorkerPool` (`Submit`, `Wait`, `ParallelFor`, `CurrentWorker`, `WorkerCount`, `JobsRunBy`, `JobsRunInline`) | CORE-2 |
 | `PerWorker.hpp` | `PerWorker<T>` (one `T` per worker slot, each on its own cache lines), `kCacheLineBytes` | CORE-2 |
 | `TickArena.hpp` | `TickArena` (`Allocate`, `AllocateArray`, `Create`, `Reset`, `UsedBytes`, `ReservedBytes`, `BlockCount`), `kDefaultArenaBlockBytes` | CORE-2 |
@@ -146,6 +152,10 @@ file and the process's environment once, at start.
 
 - The value types (IDs, `Result`, time types, math and world-space types) have no thread rules of their own.
 - `FixedRingBuffer` and `FixedVector` are not thread-safe: one owner at a time.
+- `Task` is not thread-safe; it is moved from one thread to another through a queue.
+- `SpscQueue`: exactly one producer thread and one consumer thread for its lifetime. `MpscQueue`: any number of
+  producer threads, exactly one consumer thread. Neither blocks or allocates after construction; a pop may miss a
+  value whose producer has claimed a slot but not finished writing it, and sees it at the next pop.
 - `SetLogSink` and `SetAssertHandler` are called at start, before other threads exist. The sink runs on the thread
   that logs, so a sink several threads use must be thread-safe. `SetMinimumLogLevel` and `IsLogLevelEnabled` are
   thread-safe. `MonotonicNow` is thread-safe.
@@ -171,6 +181,29 @@ file and the process's environment once, at start.
   once, at construction, the pool's queue and the registries' slots are allocated at construction, and an arena keeps
   its blocks across ticks.
 
+## Concurrency note
+
+RunicDocs › Concurrency and names defines how work crosses threads; the Engine-wide design, with every thread and
+five game operations end to end, is the threading design of Phase A (artifact "Runic Desenho de threads", version 2,
+10 December 2026; its decisions P1, P2 and P4 are provisional until the owner's review at the end of Phase A). The
+rule: every thread has one owner, and what crosses threads goes through one of six forms, each named for how it
+crosses.
+
+| Form | Type | Methods | Example |
+| --- | --- | --- | --- |
+| Work for the main thread | `Application::MainThreadQueue` over `MpscQueue<Task>` (APP-1) | `Post` from any thread, `Drain` at the EndOfFrame | a loaded asset handed to presentation |
+| One flow between two fixed threads | `SpscQueue<T, N>` | `TryPush`, `TryPop`, `DrainInto` | network thread to the tick; the I/O thread to Streaming |
+| Many producers, one consumer | `MpscQueue<T>` | `TryPush`, `DrainInto` | the MainThreadQueue's storage |
+| The latest value only | `...Exchange` (three slots) | `Publish`, `AcquireLatest` | `RenderFrameExchange` (CORE-3) |
+| A deferred list on one thread | `CommandList`, deferred layer changes | none needed | simulation commands; LayerStack changes |
+| An immutable read | `...Snapshot` | publish by swapping a pointer | cooked cells, definitions (slice 12) |
+
+- Nothing in these types blocks: a full queue refuses the push, and the producer decides what a drop means.
+- Every large flow has its own queue between two fixed threads; the MainThreadQueue is for occasional work.
+- The moments work is applied at are the EndOfFrame (Application, the main thread), the TickBoundary (Simulation,
+  the thread that drives it) and the SyncPoint (inside a tick, between phases).
+- Each primitive has a test with real threads that the `tsan` preset runs under ThreadSanitizer.
+
 ## Data ownership
 
 Core keeps three pieces of process-wide state: the log sink with its user pointer, the minimum log level, and the
@@ -186,7 +219,7 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
 
 - Hosts install `SetLogSink` (APP-1's entry point writes to stdout and stderr), `SetMinimumLogLevel` and
   `SetAssertHandler`.
-- Lines from another system (Godot's output, from GDB-1) enter through `WriteLog`.
+- Lines from another system (a library's own log) enter through `WriteLog`.
 - The client writes frames and GodotBridge reads them through one `RenderFrameExchange` the program owns (in slice 2
   the RunicClient program writes and GDB-2 reads); GodotBridge uploads `DebugGeometry`'s arrays as they are.
 - A simulation builds one `WorkerPool` (SIM-1) and runs its phases on it; Physics adapts Jolt's job system onto the
@@ -241,7 +274,7 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
 
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
-| CORE-1 | Plain ID types, Result, asserts, logging hooks, time types, the world-space types (on Runic::Math), fixed-capacity containers | Unit tests cover IDs, Result, time conversions and world-space arithmetic; adding two WorldPositions or converting one to a float vector does not compile; fixed-capacity containers never allocate after construction | **Implemented** (slice 1): `RunicCoreTests` passes, 39 tests in Debug, 31 in Release (where asserts are compiled out); awaiting the verify step |
+| CORE-1 | Plain ID types, Result, asserts, logging hooks, time types, the world-space types (on Runic::Math), fixed-capacity containers | Unit tests cover IDs, Result, time conversions and world-space arithmetic; adding two WorldPositions or converting one to a float vector does not compile; fixed-capacity containers never allocate after construction | **Implemented** (v4's slice 1; Phase A's slice 1 adds `Task`, `SpscQueue`, `MpscQueue` and the concurrency note, with 10 tests, clean under ThreadSanitizer) |
 | CORE-2 | Worker pool, metrics registry, debug-stream registry, per-tick arenas and per-worker buffers | Jobs run on the pool; metrics are recorded per tick domain; a per-tick arena resets without returning memory to the system | **Implemented** (slice 3, preview branch): `RunicCoreTests` passes with the 40 CORE-2 tests below, with GCC, with clang and warnings as errors, and under ThreadSanitizer, AddressSanitizer and UBSan; awaiting the owner's review |
 | CORE-3 | RenderData foundation: the double-buffered RenderFrame, DebugGeometry and the debug-draw API | A frame is written on one thread and read on another with no lock; debug vertices need no conversion before upload; every debug shape becomes lines and triangles | **Implemented** (slice 2): `RunicCoreTests` passes with the 23 CORE-3 tests below; decisions D1–D3, D5 and D6 in RunicEngine#145; awaiting the verify step |
 | CORE-4 to CORE-7 | RenderData kinds: scene, world state, water and fields, effects | See RunicDocs › Modules, work packages | Not started (slices 22, 25a, 42a, 44+) |
@@ -250,7 +283,8 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
 | CORE-8 | Process configuration | A setting resolves from each source in precedence order; an unknown key or a bad value is reported with its source | **Implemented** (slice 3, preview branch): `RunicCoreTests` passes with the 17 CORE-8 tests below (13 where asserts are compiled out); three decisions await the owner (file format, the `RUNIC_CFG_` prefix, `--set`), listed in the slice brief; awaiting the owner's review |
 
 CORE-1's acceptance tests (`RunicCoreTests`): `PlainIds.*`, `Result.*`, `Assert.*`, `Log.*`, `LogDefaultSink.*`,
-`Time.*`, `WorldSpace.*` and `FixedContainers.*`, plus the `*DeathTest.*` suites that run where asserts are on; the
+`Time.*`, `WorldSpace.*`, `FixedContainers.*`, and Phase A's `Task.*`, `SpscQueue.*` and `MpscQueue.*` (order across
+threads, nothing lost, no allocation after construction; clean under ThreadSanitizer), plus the `*DeathTest.*` suites that run where asserts are on; the
 type-rule checks are `static_assert`s in the test sources, so a violation stops the build.
 
 CORE-3's acceptance tests: `RenderFrameExchange.*` (a frame written on one thread is read whole on another; one
