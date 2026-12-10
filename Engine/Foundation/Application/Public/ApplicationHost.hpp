@@ -33,14 +33,18 @@ class ApplicationHost {
     // attached are kept for Shutdown, which detaches them, and the exit code becomes
     // kLayerFailedExit.
     Core::Result<void> Start();
-    // One complete frame: the queued events top-down, updates bottom-up, renders bottom-up, then
-    // the EndOfFrame.
+    // One complete frame: OnBeginFrame bottom-up, the queued events top-down, updates bottom-up,
+    // renders bottom-up, then the EndOfFrame: the layer changes, then the MainThreadQueue.
     void RunFrame(const FrameTime &time);
     // Detaches every layer, top-down, then calls Application::OnStopped. Safe to call twice.
     void Shutdown();
 
     // Thread-safe and safe in a signal handler; the first request's exit code wins.
     void RequestStop(int exitCode) noexcept;
+    // Any thread: queues a task for the main thread's next EndOfFrame (LayerContext::PostToMainThread).
+    Core::Result<void> PostToMainThread(Core::Task task);
+    // For a thread that keeps the queue instead of the host (an I/O system); valid while the host lives.
+    MainThreadQueue &MainThread() noexcept;
     bool StopRequested() const noexcept;
     int ExitCode() const noexcept;
     std::uint64_t FramesRun() const noexcept;
@@ -56,6 +60,7 @@ class ApplicationHost {
     std::unique_ptr<LoopClock> m_Clock;
     std::unique_ptr<HostContext> m_Context;
     Core::FixedRingBuffer<AppEvent, kEventQueueCapacity> m_Events;
+    MainThreadQueue m_MainThread;
     std::atomic<bool> m_StopRequested{false};
     std::atomic<int> m_ExitCode{kCleanExit};
     std::uint64_t m_Frames = 0;

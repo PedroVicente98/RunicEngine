@@ -7,6 +7,7 @@
 #include "AppEvent.hpp"
 #include "FrameTime.hpp"
 #include "Result.hpp"
+#include "Task.hpp"
 
 namespace Runic::Application {
 
@@ -35,6 +36,10 @@ class LayerContext {
     // The loop ends after the current frame's EndOfFrame. The first request's exit code wins.
     // Thread-safe.
     virtual void RequestStop(int exitCode) = 0;
+    // Queues work for the main thread, run at this frame's EndOfFrame (after the layer changes)
+    // when called from the main thread, or at the next EndOfFrame from any other thread. Never
+    // blocks: a full MainThreadQueue refuses the task with an error and counts it.
+    virtual Core::Result<void> PostToMainThread(Core::Task task) = 0;
 
     // Layer changes, applied in the order asked at the frame's EndOfFrame, never during a frame.
     virtual void PushLayer(std::unique_ptr<Layer> layer) = 0;
@@ -61,6 +66,10 @@ class Layer {
     virtual Core::Result<void> OnAttach(LayerContext &context);
     // Releases everything OnAttach acquired.
     virtual void OnDetach();
+    // Bottom to top, at the start of every frame, before the queued events are dispatched: a layer
+    // that turns another system's input into AppEvents (the window layer) posts them here, so they
+    // are dispatched in the same frame.
+    virtual void OnBeginFrame();
     // Top to bottom; set event.handled to stop the event here.
     virtual void OnEvent(AppEvent &event);
     // Bottom to top, once per frame.

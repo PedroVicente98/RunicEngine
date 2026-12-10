@@ -33,6 +33,7 @@ class RecordingLayer : public Layer {
     bool handlesKeys = false;
     std::function<void(LayerContext &, const FrameTime &)> onUpdate;
     std::function<void(LayerContext &)> onAttach;
+    std::function<void(LayerContext &)> onBeginFrame;
 
     Core::Result<void> OnAttach(LayerContext &context) override {
         m_Context = &context;
@@ -46,6 +47,12 @@ class RecordingLayer : public Layer {
         return {};
     }
     void OnDetach() override { m_Journal.Add(Name() + " detach"); }
+    void OnBeginFrame() override {
+        if (onBeginFrame) {
+            m_Journal.Add(Name() + " begin");
+            onBeginFrame(*m_Context);
+        }
+    }
     void OnEvent(AppEvent &event) override {
         m_Journal.Add(Name() + " event " + AppEventName(event));
         if (handlesKeys && event.Is<KeyEvent>()) {
@@ -84,6 +91,7 @@ class NullContext final : public LayerContext {
     std::uint64_t FramesRun() const override { return 0; }
     void PostEvent(const AppEvent &) override {}
     void RequestStop(int) override {}
+    Core::Result<void> PostToMainThread(Core::Task) override { return {}; }
     void PushLayer(std::unique_ptr<Layer>) override {}
     void PushOverlay(std::unique_ptr<Layer>) override {}
     void PopLayer(const Layer &) override {}

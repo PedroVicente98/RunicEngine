@@ -15,8 +15,7 @@
 namespace Runic::Application {
 
 // Defined by each executable: builds its Application from the command line. Returning nullptr ends
-// the process with exit code 0 before any layer runs (the RunicEditor refuses Godot's Play relaunch
-// this way).
+// the process with exit code 0 before any layer runs (a program that only printed its help, say).
 std::unique_ptr<Application> CreateApplication(const CommandLine &command);
 
 namespace Detail {

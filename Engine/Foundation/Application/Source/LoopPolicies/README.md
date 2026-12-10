@@ -1,6 +1,6 @@
 # Runic::Application › Source/LoopPolicies
 
-Loop policies: a fixed 60 Hz loop that sleeps until the next quantum (GameServer, RunicBot), and a loop paced by the top layer (GameClient and RunicEditor, where Godot's iteration waits for vsync or for the editor's low-processor mode).
+Loop policies: a fixed 60 Hz loop that sleeps until the next quantum (GameServer, RunicBot), and a loop paced by the top layer (GameClient and RunicEditor, where presenting waits for vsync).
 
 - **Filled by:** APP-1 (slice 1)
 - **Status:** has code since APP-1 (`LoopPolicy.cpp`)

@@ -27,6 +27,7 @@ class TestContext final : public Application::LayerContext {
     std::uint64_t FramesRun() const override { return 0; }
     void PostEvent(const Application::AppEvent &) override {}
     void RequestStop(int) override {}
+    Runic::Core::Result<void> PostToMainThread(Runic::Core::Task) override { return {}; }
     void PushLayer(std::unique_ptr<Application::Layer>) override {}
     void PushOverlay(std::unique_ptr<Application::Layer>) override {}
     void PopLayer(const Application::Layer &) override {}

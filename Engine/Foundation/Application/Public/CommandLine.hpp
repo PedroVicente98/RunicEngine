@@ -8,11 +8,11 @@
 
 namespace Runic::Application {
 
-// The frame limit flag: the Engine's loop stops after that many frames, and Godot reads it too.
+// The frame limit flag: the Engine's loop stops after that many frames.
 inline constexpr std::string_view kQuitAfterFlag = "--quit-after";
 
 // The process's command line as UTF-8 on every platform: argv[0] first and every argument
-// unchanged, because Godot's project manager relaunches the executable with its own arguments.
+// unchanged, so a layer may read flags the host does not know.
 class CommandLine {
   public:
     CommandLine() = default;

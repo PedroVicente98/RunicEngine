@@ -15,8 +15,8 @@ class LoopPolicy {
     // GameServer, RunicServer, RunicBot. A late frame runs at once; the schedule never drifts,
     // because every deadline comes from n.
     static LoopPolicy Fixed(std::uint32_t framesPerSecond) noexcept;
-    // No sleep: the top layer paces the loop (Godot's iteration waits for vsync or the editor's
-    // low-processor mode): GameClient, RunicClient, RunicEditor.
+    // No sleep: the top layer paces the loop (presenting waits for vsync): GameClient, RunicClient,
+    // RunicEditor.
     static LoopPolicy PacedByTopLayer() noexcept;
 
     bool IsFixed() const noexcept;

@@ -31,7 +31,8 @@ class LayerStack {
     Core::Result<void> ApplyPendingChanges(LayerContext &context);
 
     void DispatchEvent(AppEvent &event); // overlays top-down, then layers top-down, until handled
-    void UpdateBottomUp(const FrameTime &time); // layers bottom-up, then overlays bottom-up
+    void BeginFrameBottomUp();                  // layers bottom-up, then overlays bottom-up
+    void UpdateBottomUp(const FrameTime &time); // the same order
     void RenderBottomUp();                      // the same order
     void DetachAll(); // overlays then layers, top-down, each destroyed after its OnDetach
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -7,6 +8,7 @@
 #include "Layer.hpp"
 #include "LayerStack.hpp"
 #include "LoopPolicy.hpp"
+#include "MainThreadQueue.hpp"
 
 namespace Runic::Application {
 
@@ -18,6 +20,8 @@ struct ApplicationSpec {
     // How frames are paced.
     LoopPolicy loop = LoopPolicy::Fixed(Core::kMasterTicksPerSecond);
     std::uint64_t maxFrames = kRunUntilStopped; // stop after this many frames
+    // Tasks the MainThreadQueue holds between two EndOfFrames (rounded up to a power of two).
+    std::size_t mainThreadQueueCapacity = kDefaultMainThreadQueueCapacity;
 };
 
 // One executable's composition: its spec and its layers. CreateApplication builds it and the
