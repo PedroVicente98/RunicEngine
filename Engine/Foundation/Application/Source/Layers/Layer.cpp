@@ -14,6 +14,7 @@ const std::string &Layer::Name() const noexcept { return m_Name; }
 Core::Result<void> Layer::OnAttach(LayerContext &) { return {}; }
 void Layer::OnDetach() {}
 void Layer::OnEvent(AppEvent &) {}
+void Layer::OnBeginFrame() {}
 void Layer::OnUpdate(const FrameTime &) {}
 void Layer::OnRender() {}
 

@@ -30,6 +30,9 @@ class ApplicationHost::HostContext final : public LayerContext {
     }
 
     void RequestStop(int exitCode) override { m_Host.RequestStop(exitCode); }
+    Core::Result<void> PostToMainThread(Core::Task task) override {
+        return m_Host.PostToMainThread(std::move(task));
+    }
     void PushLayer(std::unique_ptr<Layer> layer) override { Stack().PushLayer(std::move(layer)); }
     void PushOverlay(std::unique_ptr<Layer> overlay) override {
         Stack().PushOverlay(std::move(overlay));
@@ -48,7 +51,9 @@ class ApplicationHost::HostContext final : public LayerContext {
 ApplicationHost::ApplicationHost(std::unique_ptr<Application> application, CommandLine command,
                                  std::unique_ptr<LoopClock> clock)
     : m_Application(std::move(application)), m_Command(std::move(command)),
-      m_Clock(std::move(clock)), m_Context(std::make_unique<HostContext>(*this)) {
+      m_Clock(std::move(clock)), m_Context(std::make_unique<HostContext>(*this)),
+      m_MainThread(m_Application != nullptr ? m_Application->Spec().mainThreadQueueCapacity
+                                            : kDefaultMainThreadQueueCapacity) {
     RUNIC_ASSERT_MSG(m_Application != nullptr, "ApplicationHost needs an application");
     if (m_Clock == nullptr) {
         m_Clock = MakeSystemClock();
@@ -109,6 +114,7 @@ Core::Result<void> ApplicationHost::Start() {
 
 void ApplicationHost::RunFrame(const FrameTime &time) {
     LayerStack &layers = m_Application->Layers();
+    layers.BeginFrameBottomUp();
     // The events queued before this frame, top-down; one posted meanwhile waits for the next frame.
     for (std::size_t queued = m_Events.Size(); queued > 0; --queued) {
         AppEvent event;
@@ -128,6 +134,7 @@ void ApplicationHost::RunFrame(const FrameTime &time) {
             RequestStop(kLayerFailedExit);
         }
     }
+    m_MainThread.Drain();
 }
 
 void ApplicationHost::Shutdown() {
@@ -146,6 +153,8 @@ void ApplicationHost::RequestStop(int exitCode) noexcept {
     }
 }
 
+Core::Result<void> ApplicationHost::PostToMainThread(Core::Task task) { return m_MainThread.Post(std::move(task)); }
+MainThreadQueue &ApplicationHost::MainThread() noexcept { return m_MainThread; }
 bool ApplicationHost::StopRequested() const noexcept { return m_StopRequested.load(); }
 int ApplicationHost::ExitCode() const noexcept { return m_ExitCode.load(); }
 std::uint64_t ApplicationHost::FramesRun() const noexcept { return m_Frames; }

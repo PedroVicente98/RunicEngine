@@ -128,6 +128,15 @@ void LayerStack::DispatchEvent(AppEvent &event) {
     }
 }
 
+void LayerStack::BeginFrameBottomUp() {
+    for (const std::unique_ptr<Layer> &layer : m_Layers) {
+        layer->OnBeginFrame();
+    }
+    for (const std::unique_ptr<Layer> &overlay : m_Overlays) {
+        overlay->OnBeginFrame();
+    }
+}
+
 void LayerStack::UpdateBottomUp(const FrameTime &time) {
     for (const std::unique_ptr<Layer> &layer : m_Layers) {
         layer->OnUpdate(time);
