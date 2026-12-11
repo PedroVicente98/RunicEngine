@@ -114,7 +114,7 @@ TEST(RenderDevice, DrawsATriangleIntoATexture) {
     RenderPipelineSpec pipelineSpec;
     pipelineSpec.shader = shader;
     pipelineSpec.framebufferFormat = device.GetFramebufferFormat(framebuffer);
-    pipelineSpec.vertexLayout = {2 * sizeof(float), {{0, DataFormat::R32G32Sfloat, 0}}};
+    pipelineSpec.vertexLayout = {{{0, DataFormat::R32G32Sfloat, 0, 0, 2 * sizeof(float)}}};
     pipelineSpec.name = "engine:test_triangle";
     const RenderPipelineId pipeline = device.CreateRenderPipeline(pipelineSpec);
     ASSERT_TRUE(pipeline);

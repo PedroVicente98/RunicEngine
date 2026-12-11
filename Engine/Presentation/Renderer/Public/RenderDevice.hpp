@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -113,8 +114,18 @@ class RenderDevice {
     std::vector<std::byte> GetBufferData(BufferId buffer);
 
     TextureId CreateTexture(const TextureSpec &spec);
-    // Waits for the GPU and returns the texture's pixels, rows packed (width × FormatBytes).
-    std::vector<std::byte> GetTextureData(TextureId texture);
+    // A view of texture (Godot's texture_create_shared): it shares the texture's memory, and the
+    // texture outlives it. Fails (no texture) for a format not among the texture's viewFormats.
+    TextureId CreateTextureView(TextureId texture, const TextureViewSpec &spec);
+    // Replaces a layer's first mipmap (data as TextureSpec::initialData describes it), ordered
+    // before the frame's later commands. The texture needs TextureUsage::CanUpdate.
+    Core::Result<void> UpdateTexture(TextureId texture, std::uint32_t layer,
+                                     std::span<const std::byte> data);
+    // Waits for the GPU and returns a layer's first mipmap, rows packed (width × FormatBytes).
+    std::vector<std::byte> GetTextureData(TextureId texture, std::uint32_t layer = 0);
+    TextureSpec GetTextureSpec(TextureId texture) const; // the texture's own spec (no data)
+
+    SamplerId CreateSampler(const SamplerSpec &spec);
 
     // Reflects the stages' SPIR-V for the shader's layout (uniform sets and push constants). Fails
     // (no shader, the reason logged) when the SPIR-V cannot be read or the stages disagree on a
@@ -135,6 +146,7 @@ class RenderDevice {
     void Free(RenderPipelineId id);
     void Free(ComputePipelineId id);
     void Free(FramebufferId id);
+    void Free(SamplerId id);
 
     // ---- screens: one swapchain per window (the window must outlive its screen) -----------------
     Core::Result<ScreenId> CreateScreen(Window::Window &window);
@@ -148,13 +160,27 @@ class RenderDevice {
     // ---- draw lists: one list open at a time, draw or compute ----------------------------------
     // Draws into the screen prepared this frame; its one color attachment is cleared.
     DrawListId DrawListBeginForScreen(ScreenId screen, const ClearColor &clear);
+    // Draws into a framebuffer. The color attachments are loaded with load (cleared with
+    // clearColors), the depth attachment with depthLoad (cleared to clearDepth). With a region, the
+    // list draws only there (a shadow atlas's tile): the viewport and the scissor are the region.
     DrawListId DrawListBegin(FramebufferId framebuffer, AttachmentLoad load,
-                             std::span<const ClearColor> clearColors, float clearDepth = 1.0f);
+                             std::span<const ClearColor> clearColors, float clearDepth = 1.0f,
+                             AttachmentLoad depthLoad = AttachmentLoad::Clear,
+                             std::optional<Region> region = std::nullopt);
     void DrawListBindRenderPipeline(DrawListId list, RenderPipelineId pipeline);
     void DrawListBindUniformSet(DrawListId list, UniformSetId set, std::uint32_t setIndex);
     void DrawListBindVertexBuffer(DrawListId list, BufferId buffer, std::uint64_t offset = 0);
+    // Binds buffers[i] at vertex binding i (offsets: one per buffer, or empty for zeros).
+    void DrawListBindVertexBuffers(DrawListId list, std::span<const BufferId> buffers,
+                                   std::span<const std::uint64_t> offsets = {});
+    void DrawListBindIndexBuffer(DrawListId list, BufferId buffer, IndexFormat format,
+                                 std::uint64_t offset = 0);
+    // The depth bias of a pipeline made with depthBias (Godot's shadow pass sets it per light).
+    void DrawListSetDepthBias(DrawListId list, float constantFactor, float slopeFactor);
     void DrawListSetPushConstant(DrawListId list, std::span<const std::byte> data);
     void DrawListDraw(DrawListId list, std::uint32_t vertexCount, std::uint32_t instanceCount = 1);
+    void DrawListDrawIndexed(DrawListId list, std::uint32_t indexCount,
+                             std::uint32_t instanceCount = 1, std::uint32_t firstIndex = 0);
     void DrawListEnd();
 
     ComputeListId ComputeListBegin();

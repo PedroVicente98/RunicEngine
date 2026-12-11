@@ -90,7 +90,7 @@ TEST_F(OffscreenScreen, PresentsAndSurvivesAResize) {
     RenderPipelineSpec pipelineSpec;
     pipelineSpec.shader = shader;
     pipelineSpec.framebufferFormat = info.format;
-    pipelineSpec.vertexLayout = {2 * sizeof(float), {{0, DataFormat::R32G32Sfloat, 0}}};
+    pipelineSpec.vertexLayout = {{{0, DataFormat::R32G32Sfloat, 0, 0, 2 * sizeof(float)}}};
     const RenderPipelineId pipeline = device.CreateRenderPipeline(pipelineSpec);
     ASSERT_TRUE(pipeline);
     const std::array<float, 6> positions{-0.5f, 0.5f, 0.5f, 0.5f, 0.0f, -0.5f};

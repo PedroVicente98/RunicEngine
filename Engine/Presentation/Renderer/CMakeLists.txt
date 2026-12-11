@@ -88,6 +88,14 @@ if(TARGET RunicRendererTests)
     runic_renderer_bake_shader(RunicRendererTests NAME scale SOURCE "${_runic_test_shaders}/scale.glsl"
         HEADER RendererTestComputeShaders.hpp NAMESPACE Runic::Renderer::Testing)
 
+    runic_renderer_bake_shader(RunicRendererTests NAME textured_quad
+        SOURCE "${_runic_test_shaders}/textured_quad.glsl" HEADER RendererTestQuadShaders.hpp
+        NAMESPACE Runic::Renderer::Testing)
+    runic_renderer_bake_shader(RunicRendererTests NAME fill SOURCE "${_runic_test_shaders}/fill.glsl"
+        HEADER RendererTestFillShaders.hpp NAMESPACE Runic::Renderer::Testing)
+    target_compile_definitions(RunicRendererTests PRIVATE
+        RUNIC_RENDERER_TEST_REFERENCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests/References")
+
     # A GLSL error fails the bake, naming its file and line (what fails the build of a target that bakes it).
     add_test(NAME renderer.shader_bake_reports_errors
         COMMAND runic_shader_bake --name engine_test_broken

@@ -27,6 +27,7 @@ constexpr std::size_t kOneItem = 1; // a span over a single value
 // x, y of each corner in clip space (y points down in Vulkan).
 constexpr std::array<float, 6> kCorners{0.0f, -0.6f, 0.6f, 0.6f, -0.6f, 0.6f};
 constexpr std::uint32_t kCornerStride = 2 * sizeof(float);
+constexpr std::uint32_t kCornerBinding = 0; // the one vertex buffer
 constexpr ClearColor kBackground{0.05f, 0.06f, 0.09f, 1.0f};
 constexpr LabelColor kTriangleLabelColor{0.9f, 0.6f, 0.2f, 1.0f};
 constexpr const char *kTriangleLabel = "RunicClient triangle";
@@ -93,7 +94,7 @@ Runic::Core::Result<void> TriangleLayer::CreateTriangle() {
     pipeline.name = "engine:client_triangle";
     pipeline.shader = m_Shader;
     pipeline.framebufferFormat = m_Device->GetScreenInfo(m_Screen).format;
-    pipeline.vertexLayout = {kCornerStride, {{kPositionLocation, DataFormat::R32G32Sfloat, kPositionOffset}}};
+    pipeline.vertexLayout = {{{kPositionLocation, DataFormat::R32G32Sfloat, kPositionOffset, kCornerBinding, kCornerStride}}};
     m_Pipeline = m_Device->CreateRenderPipeline(pipeline);
 
     m_Vertices = m_Device->CreateBuffer(

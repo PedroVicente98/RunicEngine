@@ -23,14 +23,15 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
 
 | Folder | Holds | Packages |
 | --- | --- | --- |
-| `Public/` | `RenderDevice.hpp` (the render device), `RenderDeviceTypes.hpp` (formats, usages, handles, descriptions, shader layouts) and `BakedShader.hpp` (shaders compiled at build time). No Vulkan types. | REN-1, REN-2 |
+| `Public/` | `RenderDevice.hpp` (the render device), `RenderDeviceTypes.hpp` (formats, usages, handles, descriptions, shader layouts), `BakedShader.hpp` (shaders compiled at build time), `SceneRenderer.hpp` and `SceneTypes.hpp` (the storage and the scene renderer). No Vulkan types. | REN-1, REN-2, REN-3 |
 | [`Source/Boundary/`](Source/Boundary/README.md) | The only files that include other modules (Runic::Window): instance extensions and surfaces. | REN-1 |
 | [`Source/Device/`](Source/Device/README.md) | The render device, the render graph, the driver interface. | REN-1 |
 | [`Source/Drivers/Vulkan/`](Source/Drivers/Vulkan/README.md) | Vulkan: the instance, GPU choice, validation and debug labels (context), and the driver. | REN-1 |
 | [`Source/Shaders/`](Source/Shaders/README.md) | Godot's shading language (preprocessor, parser, GLSL compiler), GLSL templates, glslang, reflection, material shaders. | REN-2 |
 | [`Source/Shaders/BuiltIn/`](Source/Shaders/BuiltIn/README.md) | The built-in GLSL, baked at build time. | REN-2 |
 | [`Bake/`](Bake/README.md) | `runic-shader-bake`, the build-time tool behind `runic_renderer_bake_shader`. | REN-2 |
-| `Tests/` | `RunicRendererTests`: the graph on a recording driver; the device on a GPU (a triangle, dependent dispatches, frames, a screen that is resized); the shader code (GLSL, templates, the preprocessor, the parser and compiler, materials drawn on a GPU, baked shaders and their layouts, the pipeline cache). `Tests/Shaders/` holds the GLSL the tests bake and the material tests' template. | REN-1, REN-2 |
+| `Tests/` | `RunicRendererTests`: the graph on a recording driver; the device on a GPU (a triangle, dependent dispatches, frames, a screen that is resized); the shader code (GLSL, templates, the preprocessor, the parser and compiler, materials drawn on a GPU, baked shaders and their layouts, the pipeline cache); the device's REN-3 additions (views, samplers, arrays, indexed and multi-buffer draws, depth, specialization constants) and the scene renderer against Godot's image. `Tests/Shaders/` holds the GLSL the tests bake and the material tests' template. | REN-1, REN-2, REN-3 |
+| [`Tests/References/`](Tests/References/README.md) | Reference scenes: Godot projects the official Godot 4.7.2 binary renders (`render_reference.sh`), with the image, its raw pixels and the scene's numbers. | REN-3 |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The module contract. | REN-1 |
 | [`CMakeLists.txt`](CMakeLists.txt) | One `runic_add_module(...)` call; Vulkan, glslang and SPIRV-Reflect private; the bake tool and `runic_renderer_bake_shader`; the built-in and test bakes; the tests see `Source/`, the window and SDL. | REN-1, REN-2 |
 

@@ -1,15 +1,17 @@
 # Runic::Renderer — module contract
 
-Group: Presentation · Headless: **no** · Target: `Runic::Renderer` (`runic_renderer`) · Packages: REN-1, REN-2 (then
-REN-3 to REN-13)
+Group: Presentation · Headless: **no** · Target: `Runic::Renderer` (`runic_renderer`) · Packages: REN-1, REN-2, REN-3
+(then REN-4 to REN-13)
 
 Source: RunicDocs › Architecture › Repositories, build targets and processes (Engine modules: Runic::Renderer);
 Godot-derived code (Engine) (The boundary of every derived module; What we take); Standalone runtime and editor
 (Engine); Concurrency and names (threads that touch the GPU); Modules, work packages and the implementation contract
-(REN-1, REN-2); Development › Slice 2 · Render device, Slice 3 · Shaders. Status: **REN-1 implemented** (Phase A, slice
-2); **REN-2 implemented** (Phase A, slice 3). The folder map and the Origin table are in [README.md](README.md); the
-packages are [RunicEngine#204](https://github.com/PedroVicente98/RunicEngine/issues/204) and
-[RunicEngine#205](https://github.com/PedroVicente98/RunicEngine/issues/205).
+(REN-1, REN-2, REN-3); Development › Slice 2 · Render device, Slice 3 · Shaders, Slice 4 · First lit scene. Status: **REN-1 implemented** (Phase A, slice
+2); **REN-2 implemented** (Phase A, slice 3); **REN-3 contract** (Phase A,
+slice 4). The folder map and the Origin table are in [README.md](README.md); the
+packages are [RunicEngine#204](https://github.com/PedroVicente98/RunicEngine/issues/204),
+[RunicEngine#205](https://github.com/PedroVicente98/RunicEngine/issues/205) and
+[RunicEngine#206](https://github.com/PedroVicente98/RunicEngine/issues/206).
 
 ## Purpose
 
@@ -17,7 +19,11 @@ The Engine's renderer: Godot 4.7.2's rendering code, copied once and rewritten i
 the first rung, the **render device**: Godot's RenderingDevice, its render graph and its Vulkan driver. Everything the
 later rungs (storage, the scene renderer, effects, the canvas) draw goes through it. REN-2 is the second, the
 **shaders**: Godot's shading language (its preprocessor, parser and GLSL compiler), GLSL to SPIR-V, the layout a
-shader declares read from its SPIR-V, the pipeline cache, and the built-in GLSL compiled at build time.
+shader declares read from its SPIR-V, the pipeline cache, and the built-in GLSL compiled at build time. REN-3 is
+the third, **storage and the scene renderer**: Godot's texture, material, mesh and light storage, render targets,
+culling and the Forward+ path (depth prepass, opaque pass, directional shadow, tonemapper), drawing with Godot's own
+scene shader (`scene_forward_clustered.glsl`) and checked against images the official Godot 4.7.2 binary renders of
+the same scenes.
 
 ## Public API
 
@@ -50,6 +56,26 @@ The build-time half is CMake: `runic_renderer_bake_shader(<target> NAME SOURCE H
 Godot's format when the target builds and writes a header of SPIR-V; a GLSL error fails the build with its file and
 line. The module bakes its built-in shaders (`Source/Shaders/BuiltIn/`) for itself; programs bake theirs.
 
+REN-3 adds to the device what the scene renderer needs, Godot's RenderingDevice features: texture types (2D, 2D
+array, 3D, cube), layers, mipmaps and views (`CreateTextureView`, an sRGB view of RGBA8 memory or a slice),
+`UpdateTexture`, `GetTextureSpec`, samplers (`CreateSampler`, comparison included), uniforms of samplers, textures and
+arrays of them, index buffers and `DrawListDrawIndexed`, several vertex buffers (`DrawListBindVertexBuffers`, vertex
+attributes with their binding, stride and frequency), depth attachments with their own load and clear value, a draw
+region, pipeline states (front face, depth compare, depth clamp and bias, color blending) and specialization constants.
+
+`SceneRenderer.hpp`, `SceneTypes.hpp` (REN-3): one `SceneRenderer` on a device holds what Godot reaches through the
+RenderingServer and its RSG globals (the renderer context):
+
+- Materials: `CreateMaterialShader` (a spatial shader in Godot's shading language; a broken one fails with
+  `path:line: message`), `CreateMaterial`, `SetMaterialParameter` (a `ShaderValue` checked against the uniform's type).
+- `CreateTexture2D` (RGBA8 images), `CreateMesh` (surfaces from Godot's arrays, packed as Godot packs them),
+  `GetMeshAABB`.
+- The scene: `CreateInstance` (a mesh and a transform), `SetInstanceTransform`, `SetInstanceMaterialOverride`,
+  `CreateDirectionalLight` (orthogonal shadow), `SetLightTransform`, `SetEnvironment` (background color, ambient color,
+  the linear tonemapper).
+- `CreateRenderTarget`, `GetRenderTargetTexture`, `Render(target, CameraSpec)` (recorded into the device's frame),
+  `LastRenderStats` (visible and culled instances, shadow casters, draw calls), `Free`.
+
 Material shaders (code in Godot's shading language) compile at run time inside the module (`Source/Shaders/`,
 `CompileMaterialShader`): REN-2 builds and tests the path with a test template; REN-3's scene renderer is its first
 user and brings the real templates and identifier actions. A material that does not parse reports its file (an
@@ -73,13 +99,21 @@ user and brings the real templates and identifier actions. A material that does 
 - The render passes, one per framebuffer format and load action, kept for the device's life (every pass carries the
   same external dependency, so a pipeline made for a format draws into a screen of that format too).
 - Swapchains: one per screen, rebuilt when the window's drawable size changes or Vulkan reports it out of date.
+- The storage (REN-3, `Source/Storage/`): Godot's default textures and samplers, textures, materials (their uniform
+  buffers and texture sets, compiled through the scene shader's template), meshes (vertex and index buffers in Godot's
+  packed format, bounds), lights and the directional shadow atlas, render targets.
+- The scene renderer (REN-3, `Source/Scene/`): instances and the frustum culling of the view and of the sun's shadow,
+  the scene data and render buffers, the render lists, Godot's Forward+ passes and the scene shader's uniform sets, the
+  DFG lookup texture, the tonemapper.
 
 ## Does not own
 
 - The window, its events and its surface's lifetime rules (Runic::Window; the device destroys the surface it was
   given before the window closes, as the Window contract asks).
-- Textures from assets, meshes, materials and the scene renderer with its shader templates (REN-3 on), the render
-  thread (REN-5). Global shader uniforms (Godot's material storage) and the shader editor's code completion (EDT).
+- Assets (textures and meshes come in as data; loading them is the caller's), the render thread (REN-5), the
+  presenter's change lists (REN-5). Global shader uniforms (an empty buffer is bound) and the shader editor's code
+  completion (EDT). Omni and spot lights, sky, fog, GI, decals, particles, reflection probes, lightmaps and the post
+  effects (REN-6); the parallel-split directional shadows (REN-6).
 
 ## Allowed dependencies
 
@@ -115,8 +149,12 @@ commands that use it, ordered by the graph.
   (`TriangleLayer`), so a run shows the device, the swapchain and resizing working; with no Vulkan GPU it logs why
   and runs on (`programs.runic_client_draws`).
 - RunicClient bakes its triangle's GLSL with `runic_renderer_bake_shader` (REN-2).
-- REN-3 adds samplers, sampled textures (uniform sets of them: layouts already name them), index buffers, depth, the
-  storage, and the scene renderer's templates on `CompileMaterialShader`; REN-5 moves the device to the render thread.
+- REN-3's reference scenes (`Tests/References/`): a Godot project per scene that the official Godot 4.7.2 binary
+  renders (`render_reference.sh`, on lavapipe under an X server such as Xvfb), writing the reference image, its raw
+  pixels and `scene.txt`, every number the Runic test builds the same scene from. The match is 99% of the pixels
+  within 8/255 on every channel (the owner's tolerance, 2026-12-11).
+- REN-4 draws debug geometry through the scene renderer; REN-5 feeds it the presenter's change lists and moves it to
+  the render thread; REN-6 adds Godot's other lights and effects to the same passes.
 
 ## Godot-derived code
 
@@ -125,7 +163,8 @@ commands that use it, ordered by the graph.
 | The graph's algorithm: usages, trackers, adjacency, levels, the priority order inside a level, grouped barriers, labels per level with the kind of work | Texture slices and partial coverage, discardable attachments, secondary command buffers and the split swapchain command buffer, ray tracing and acceleration structures, timestamps, driver callbacks, workarounds |
 | The device: handle owners, deferred frees per frame, staging buffers for uploads and downloads, draw and compute lists, `screen_prepare_for_drawing`, `swap_buffers`, frames in flight | Transfer workers, linear uniform set pools, vertex formats as objects, multiview, VRS, breadcrumbs |
 | The Vulkan driver: the context (instance, messenger, GPU list), VMA, render passes and framebuffers, the swapchain with a present semaphore per image | Dynamic buffers, immutable samplers, device fault reports, Swappy, every platform but Linux |
-| The shading language (REN-2): the preprocessor, the parser with its constant folding, built-ins and warnings, the GLSL compiler, ShaderRD's templates and variants, glslang's settings, the reflection of uniform sets and push constants, the pipeline cache's header | The editor's code completion, global shader uniforms, ShaderRD's shader cache on disk and its groups, the SPIR-V container formats of other drivers, specialization constants and vertex input reflection, the shader include resource (a loader the caller gives stands for it) |
+| The storage and the scene renderer (REN-3): Godot's default textures and samplers, texture and render target storage, material storage with the scene shader's ShaderData and MaterialData, mesh storage with Godot's vertex packing, the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the scene shader unchanged, the DFG integration, the tonemapper | RendererSceneCull's BVH (a frustum test per instance stands for it), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), the ubershader and background pipeline compiles, MSAA, decals, GI, sky, fog, particles, multimesh, skeletons and blend shapes, LODs, occlusion culling, the material's next pass, transparent and alpha-scissor paths |
+| The shading language (REN-2): the preprocessor, the parser with its constant folding, built-ins and warnings, the GLSL compiler, ShaderRD's templates and variants, glslang's settings, the reflection of uniform sets and push constants, the pipeline cache's header | The editor's code completion, global shader uniforms, ShaderRD's shader cache on disk and its groups, the SPIR-V container formats of other drivers, vertex input reflection, the shader include resource (a loader the caller gives stands for it) |
 
 One change from Godot's algorithm: a buffer's first use in a frame graph that knows no earlier use (usage none) adds
 no barrier, since there is nothing to wait for (textures still get their layout transition).
@@ -152,6 +191,7 @@ Changes in the shader code (REN-2), each a bug or a dependency Godot has and Run
 | --- | --- | --- | --- |
 | REN-1 | Render device: Godot's RenderingDevice, render graph and Vulkan driver in Runic types behind Source/Boundary/; a swapchain per window; GPU resource names and debug labels; the include check of derived code | A triangle draws, a compute dispatch runs and a resize survives with the Vulkan validation layers clean; derived code includes no other module | **Implemented** (Phase A, slice 2): `RunicRendererTests` (20 tests: `RenderGraphTest.*` on a recording driver; `RenderDevice.*` and `OffscreenScreen.*` on a GPU with validation and synchronization validation clean, skipped without one unless `RUNIC_TEST_REQUIRE_GPU` is set), `programs.runic_client_draws`, `build.boundary_include_*`; run on Intel (Mesa) and NVIDIA, and by hand on Wayland |
 | REN-2 | Shaders: Godot's shader language, preprocessor and compiler in Runic types; the built-in GLSL compiled to SPIR-V at build time; a pipeline cache; compiler errors with their line | Every built-in shader compiles at build time; a material shader compiles at run time and a broken one reports its line | **Implemented** (Phase A, slice 3): 37 tests in `RunicRendererTests` (`GlslCompiler.*`, `ShaderTemplate.*`, `ShaderExpression.*`, `ShaderPreprocessor.*`, `ShaderLanguage.*`, `ShaderCompiler.*`, `MaterialShader.*`, `BakedShader.*`, `ShaderReflection.*`, `PipelineCache.*`; the GPU ones with validation clean on Intel (Mesa), NVIDIA and lavapipe), `renderer.shader_bake_reports_errors` and `renderer.shader_bake_names_the_line`, the build itself (the built-in, test and RunicClient shaders are baked) |
+| REN-3 | Storage and the scene renderer: meshes, materials, textures, lights and render targets; culling and the Forward+ path; reference scenes rendered by Godot 4.7.2 as the check | A cube on a plane with a sun shadow matches Godot 4.7.2's image of the same scene within the tolerance | **Contract** (Phase A, slice 4): `SceneRenderer.*` (the reference match, culling, material errors and parameters, mesh bounds, render targets) and `DeviceResources.*` in `RunicRendererTests` |
 
 ## Future extensions
 

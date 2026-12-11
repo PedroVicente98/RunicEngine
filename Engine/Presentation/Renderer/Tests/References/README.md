@@ -1,0 +1,26 @@
+# Renderer › Tests/References
+
+Reference scenes (REN-3; RunicDocs › Godot-derived code › Godot itself is the reference). Each folder is a Godot
+project that the **official Godot 4.7.2 binary** renders. The Runic test builds the same scene and compares its image
+with Godot's: 99% of the pixels must be within 8/255 on every channel (the owner's tolerance, 2026-12-11).
+
+| Folder | Scene | Test |
+| --- | --- | --- |
+| `first_lit_scene/` | A unit cube on a 10 m checkered plane, a sun with an orthogonal shadow, a perspective camera; the material is `lit.gdshader` on both sides | `SceneRenderer.MatchesGodotsImageOfTheFirstLitScene` |
+
+Each folder holds:
+- `project.godot`, the settings the scene depends on (no anti-aliasing);
+- `render.gd`, which builds the scene, renders it and writes the results;
+- the inputs (`lit.gdshader`, `checker.png`);
+- the outputs: `reference.png`, its raw RGBA8 pixels `reference.rgba`, and `scene.txt`, every number of the scene (mesh
+  arrays, transforms, the light, the camera, the environment, the materials and the texture) as Godot holds them.
+
+To render a scene again (after changing it, or for a new Godot version):
+
+```sh
+GODOT=<Godot_v4.7.2-stable_linux.x86_64> DISPLAY=<an X display, e.g. an Xvfb> \
+VK_DRIVER_FILES=<Mesa's lvp_icd.json> ./render_reference.sh first_lit_scene first_lit_scene/reference.png
+```
+
+The references here were rendered on lavapipe (Mesa's CPU Vulkan driver), so they do not depend on a GPU vendor. Godot's
+own NVIDIA render of `first_lit_scene` matches its lavapipe one on 99.997% of the pixels.
