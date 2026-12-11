@@ -4,6 +4,9 @@
 add_executable(RunicClient Main.cpp TriangleLayer.cpp)
 target_link_libraries(RunicClient PRIVATE Runic::Application Runic::Window Runic::Renderer)
 runic_apply_toolchain(RunicClient)
+# The triangle's GLSL, compiled to SPIR-V at build time (REN-2): ClientShaders.hpp in the build tree.
+runic_renderer_bake_shader(RunicClient NAME client_triangle SOURCE Shaders/triangle.glsl
+    HEADER ClientShaders.hpp NAMESPACE RunicClient)
 
 if(RUNIC_ENGINE_BUILD_TESTS)
     # On SDL's offscreen video driver, so the check runs without a display.

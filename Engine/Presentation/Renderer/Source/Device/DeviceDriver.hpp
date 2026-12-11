@@ -259,7 +259,8 @@ class DeviceDriver {
     virtual void TextureFree(DriverTextureId texture) = 0;
 
     // ---- shaders, uniform sets, pipelines ----
-    virtual DriverShaderId ShaderCreate(const ShaderSpec &spec) = 0;
+    // The layout is the one reflected from the stages' SPIR-V (REN-2).
+    virtual DriverShaderId ShaderCreate(const ShaderSpec &spec, const ShaderLayout &layout) = 0;
     virtual void ShaderFree(DriverShaderId shader) = 0;
     virtual DriverUniformSetId UniformSetCreate(std::span<const DriverUniform> uniforms,
                                                 DriverShaderId shader, std::uint32_t setIndex) = 0;
@@ -267,6 +268,14 @@ class DeviceDriver {
     virtual DriverPipelineId RenderPipelineCreate(const DriverRenderPipelineSpec &spec) = 0;
     virtual DriverPipelineId ComputePipelineCreate(DriverShaderId shader) = 0;
     virtual void PipelineFree(DriverPipelineId pipeline) = 0;
+
+    // ---- the pipeline cache (Godot's pipeline_cache_*) ----
+    // Creates the cache every pipeline is built through, from data a PipelineCacheSerialize wrote
+    // before (empty: none). Returns the bytes of cache data it used: 0 when the data is not from
+    // this GPU and driver, or is broken (then the cache starts empty).
+    virtual std::uint64_t PipelineCacheCreate(std::span<const std::byte> data) = 0;
+    // The cache's data with its header, to give PipelineCacheCreate on a later run.
+    virtual std::vector<std::byte> PipelineCacheSerialize() = 0;
 
     // ---- render passes and framebuffers ----
     virtual DriverRenderPassId RenderPassCreate(std::span<const RenderPassAttachment> attachments) = 0;

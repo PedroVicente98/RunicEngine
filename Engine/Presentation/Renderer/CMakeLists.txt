@@ -87,4 +87,17 @@ if(TARGET RunicRendererTests)
         HEADER RendererTestShaders.hpp NAMESPACE Runic::Renderer::Testing VARIANTS NONE HALF_BRIGHT)
     runic_renderer_bake_shader(RunicRendererTests NAME scale SOURCE "${_runic_test_shaders}/scale.glsl"
         HEADER RendererTestComputeShaders.hpp NAMESPACE Runic::Renderer::Testing)
+
+    # A GLSL error fails the bake, naming its file and line (what fails the build of a target that bakes it).
+    add_test(NAME renderer.shader_bake_reports_errors
+        COMMAND runic_shader_bake --name engine_test_broken
+            --source "${_runic_test_shaders}/Broken/broken.glsl"
+            --output "${CMAKE_CURRENT_BINARY_DIR}/engine_test_broken.hpp" --namespace Runic::Testing)
+    set_tests_properties(renderer.shader_bake_reports_errors PROPERTIES LABELS checks WILL_FAIL TRUE)
+    add_test(NAME renderer.shader_bake_names_the_line
+        COMMAND runic_shader_bake --name engine_test_broken
+            --source "${_runic_test_shaders}/Broken/broken.glsl"
+            --output "${CMAKE_CURRENT_BINARY_DIR}/engine_test_broken.hpp" --namespace Runic::Testing)
+    set_tests_properties(renderer.shader_bake_names_the_line PROPERTIES LABELS checks
+        PASS_REGULAR_EXPRESSION "broken\\.glsl:6: error: .*engine_test_undeclared")
 endif()

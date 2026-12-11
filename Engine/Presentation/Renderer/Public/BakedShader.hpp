@@ -2,8 +2,7 @@
 
 // Shaders compiled to SPIR-V at build time (REN-2). runic_renderer_bake_shader() (the Renderer's
 // CMakeLists.txt) runs the bake tool on a GLSL file in Godot's format (#[vertex] and #[fragment],
-// or
-// #[compute], sections; #VERSION_DEFINES where a variant's defines go) and writes a header that
+// or #[compute], sections; #VERSION_DEFINES where a variant's defines go) and writes a header that
 // defines one BakedShader with a variant per set of defines. The SPIR-V lives in the program's
 // read-only data; nothing is compiled at run time.
 

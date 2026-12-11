@@ -7,7 +7,7 @@ Source: RunicDocs › Architecture › Repositories, build targets and processes
 Godot-derived code (Engine) (The boundary of every derived module; What we take); Standalone runtime and editor
 (Engine); Concurrency and names (threads that touch the GPU); Modules, work packages and the implementation contract
 (REN-1, REN-2); Development › Slice 2 · Render device, Slice 3 · Shaders. Status: **REN-1 implemented** (Phase A, slice
-2); **REN-2 contract** (Phase A, slice 3). The folder map and the Origin table are in [README.md](README.md); the
+2); **REN-2 implemented** (Phase A, slice 3). The folder map and the Origin table are in [README.md](README.md); the
 packages are [RunicEngine#204](https://github.com/PedroVicente98/RunicEngine/issues/204) and
 [RunicEngine#205](https://github.com/PedroVicente98/RunicEngine/issues/205).
 
@@ -151,7 +151,7 @@ Changes in the shader code (REN-2), each a bug or a dependency Godot has and Run
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
 | REN-1 | Render device: Godot's RenderingDevice, render graph and Vulkan driver in Runic types behind Source/Boundary/; a swapchain per window; GPU resource names and debug labels; the include check of derived code | A triangle draws, a compute dispatch runs and a resize survives with the Vulkan validation layers clean; derived code includes no other module | **Implemented** (Phase A, slice 2): `RunicRendererTests` (20 tests: `RenderGraphTest.*` on a recording driver; `RenderDevice.*` and `OffscreenScreen.*` on a GPU with validation and synchronization validation clean, skipped without one unless `RUNIC_TEST_REQUIRE_GPU` is set), `programs.runic_client_draws`, `build.boundary_include_*`; run on Intel (Mesa) and NVIDIA, and by hand on Wayland |
-| REN-2 | Shaders: Godot's shader language, preprocessor and compiler in Runic types; the built-in GLSL compiled to SPIR-V at build time; a pipeline cache; compiler errors with their line | Every built-in shader compiles at build time; a material shader compiles at run time and a broken one reports its line | **Contract** (Phase A, slice 3): `GlslCompiler.*`, `ShaderTemplate.*`, `ShaderExpression.*`, `ShaderPreprocessor.*`, `ShaderLanguage.*`, `ShaderCompiler.*`, `MaterialShader.*`, `BakedShader.*`, `ShaderReflection.*`, `PipelineCache.*` in `RunicRendererTests` |
+| REN-2 | Shaders: Godot's shader language, preprocessor and compiler in Runic types; the built-in GLSL compiled to SPIR-V at build time; a pipeline cache; compiler errors with their line | Every built-in shader compiles at build time; a material shader compiles at run time and a broken one reports its line | **Implemented** (Phase A, slice 3): 37 tests in `RunicRendererTests` (`GlslCompiler.*`, `ShaderTemplate.*`, `ShaderExpression.*`, `ShaderPreprocessor.*`, `ShaderLanguage.*`, `ShaderCompiler.*`, `MaterialShader.*`, `BakedShader.*`, `ShaderReflection.*`, `PipelineCache.*`; the GPU ones with validation clean on Intel (Mesa), NVIDIA and lavapipe), `renderer.shader_bake_reports_errors` and `renderer.shader_bake_names_the_line`, the build itself (the built-in, test and RunicClient shaders are baked) |
 
 ## Future extensions
 

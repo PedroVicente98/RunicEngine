@@ -30,12 +30,18 @@ struct Preprocessed {
     std::list<ShaderPreprocessor::FilePosition> errorPositions;
 };
 
-Preprocessed Run(const std::string &code, std::map<std::string, std::string> includes = {}) {
+Preprocessed Preprocess(const std::string &code, std::map<std::string, std::string> includes = {}) {
     ShaderPreprocessor preprocessor(MemoryLoader(std::move(includes)));
     Preprocessed result;
     result.status = preprocessor.Preprocess(code, "engine:test_material.gdshader", result.code,
                                             &result.error, &result.errorPositions);
     return result;
+}
+
+// The code without its spaces: Godot pads what a macro expands to with spaces.
+std::string WithoutSpaces(std::string code) {
+    std::erase(code, ' ');
+    return code;
 }
 
 std::int64_t Evaluate(std::string_view expression) {
@@ -73,17 +79,18 @@ TEST(ShaderExpression, RefusesWhatThePreprocessorCannotEvaluate) {
 }
 
 TEST(ShaderPreprocessor, ExpandsMacrosAndKeepsTheLines) {
-    const Preprocessed result = Run("#define SCALE 2.0\n#define MUL(a, b) ((a) * (b))\n"
+    const Preprocessed result = Preprocess("#define SCALE 2.0\n#define MUL(a, b) ((a) * (b))\n"
                                     "float x = MUL(SCALE, 3.0);\n");
     ASSERT_EQ(result.status, ShaderStatus::Ok) << result.error;
-    EXPECT_NE(result.code.find("float x = ((2.0) * (3.0));"), std::string::npos) << result.code;
+    EXPECT_NE(WithoutSpaces(result.code).find("floatx=((2.0)*(3.0));"), std::string::npos)
+        << result.code;
     // The directives' lines stay (empty), so the parser's line numbers are the file's.
     EXPECT_EQ(std::count(result.code.begin(), result.code.end(), '\n'), 3);
 }
 
 TEST(ShaderPreprocessor, EvaluatesConditions) {
     const Preprocessed result =
-        Run("#define LEVEL 3\n"
+        Preprocess("#define LEVEL 3\n"
             "#if LEVEL > 2 && defined(LEVEL)\nint high;\n#else\nint low;\n#endif\n"
             "#ifdef MISSING\nint missing;\n#elif CURRENT_RENDERER == RENDERER_FORWARD_PLUS\n"
             "int forward_plus;\n#endif\n");
@@ -96,16 +103,16 @@ TEST(ShaderPreprocessor, EvaluatesConditions) {
 
 TEST(ShaderPreprocessor, IncludesFilesThroughTheLoader) {
     const Preprocessed result =
-        Run("#include \"engine:test_common.gdshaderinc\"\nfloat y = COMMON_VALUE;\n",
+        Preprocess("#include \"engine:test_common.gdshaderinc\"\nfloat y = COMMON_VALUE;\n",
             {{"engine:test_common.gdshaderinc", "#define COMMON_VALUE 4.0\nfloat shared;\n"}});
     ASSERT_EQ(result.status, ShaderStatus::Ok) << result.error;
     EXPECT_NE(result.code.find("float shared;"), std::string::npos);
-    EXPECT_NE(result.code.find("float y = 4.0;"), std::string::npos);
+    EXPECT_NE(WithoutSpaces(result.code).find("floaty=4.0;"), std::string::npos) << result.code;
     EXPECT_NE(result.code.find("@@>engine:test_common.gdshaderinc"), std::string::npos);
 }
 
 TEST(ShaderPreprocessor, ReportsAnErrorWithItsLine) {
-    const Preprocessed result = Run("float a;\n#if\n#endif\n");
+    const Preprocessed result = Preprocess("float a;\n#if\n#endif\n");
     EXPECT_NE(result.status, ShaderStatus::Ok);
     EXPECT_FALSE(result.error.empty());
     ASSERT_FALSE(result.errorPositions.empty());
@@ -113,8 +120,8 @@ TEST(ShaderPreprocessor, ReportsAnErrorWithItsLine) {
 }
 
 TEST(ShaderPreprocessor, AMissingIncludeAndACycleAreErrors) {
-    EXPECT_NE(Run("#include \"engine:test_missing.gdshaderinc\"\n").status, ShaderStatus::Ok);
+    EXPECT_NE(Preprocess("#include \"engine:test_missing.gdshaderinc\"\n").status, ShaderStatus::Ok);
     const Preprocessed cycle =
-        Run("#include \"a\"\n", {{"a", "#include \"b\"\n"}, {"b", "#include \"a\"\n"}});
+        Preprocess("#include \"a\"\n", {{"a", "#include \"b\"\n"}, {"b", "#include \"a\"\n"}});
     EXPECT_NE(cycle.status, ShaderStatus::Ok);
 }

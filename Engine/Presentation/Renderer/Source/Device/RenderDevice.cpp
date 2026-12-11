@@ -35,6 +35,7 @@
 #include "Device/DeviceResources.hpp"
 #include "Drivers/Vulkan/VulkanContext.hpp"
 #include "Drivers/Vulkan/VulkanDriver.hpp"
+#include "Shaders/ShaderReflection.hpp"
 
 #include "Log.hpp"
 
@@ -43,6 +44,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 namespace Runic::Renderer {
@@ -64,6 +67,9 @@ constexpr std::size_t kOneItem = 1;         // a span over a single value
 constexpr std::size_t kComputeStageCount = 1; // a compute shader is its one stage
 constexpr std::uint32_t kNoImages = 0;
 constexpr std::int32_t kOrigin = 0;
+// The pipeline cache is written beside its file first, then renamed over it, so a crash mid-write
+// never leaves half a cache.
+constexpr std::string_view kPartialCacheSuffix = ".partial";
 
 constexpr PipelineStages kRenderPipelineStages =
     PipelineStages::VertexInput | PipelineStages::VertexShader | PipelineStages::FragmentShader |
@@ -119,8 +125,35 @@ Usage UsageOf(const UniformBinding &binding) {
     case UniformType::UniformBuffer: return Usage::UniformBufferRead;
     case UniformType::StorageBuffer: return binding.writable ? Usage::StorageBufferReadWrite : Usage::StorageBufferRead;
     case UniformType::StorageImage: return binding.writable ? Usage::StorageImageReadWrite : Usage::StorageImageRead;
+    case UniformType::Sampler:
+    case UniformType::Texture:
+    case UniformType::SamplerWithTexture: break; // uniform sets of them arrive with REN-3
     }
     return Usage::None;
+}
+
+// What a uniform set can hold today: buffers and storage images, one per binding. Shaders may
+// declare samplers, textures and arrays (their layouts do); sets of them arrive with REN-3.
+bool UniformSetsSupport(const UniformBinding &binding) {
+    constexpr std::uint32_t kSingleDescriptor = 1;
+    const bool supportedType = binding.type == UniformType::UniformBuffer || binding.type == UniformType::StorageBuffer ||
+                               binding.type == UniformType::StorageImage;
+    return supportedType && binding.arraySize == kSingleDescriptor;
+}
+
+// The pipeline cache file's bytes (none when there is no path or no file yet).
+std::vector<std::byte> ReadPipelineCache(const std::filesystem::path &path) {
+    if (path.empty()) {
+        return {};
+    }
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return {};
+    }
+    std::vector<char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    std::vector<std::byte> data(bytes.size());
+    std::memcpy(data.data(), bytes.data(), bytes.size());
+    return data;
 }
 
 std::unique_ptr<RenderGraph::ResourceTracker> BufferTracker(DriverBufferId buffer) {
@@ -224,6 +257,7 @@ Core::Result<std::unique_ptr<RenderDevice>> RenderDevice::Create(const RenderDev
     impl->info.kind = gpus[chosen].kind;
     impl->info.validation = vulkan.ValidationEnabled();
     impl->info.debugLabels = vulkan.DebugUtilsEnabled();
+    impl->info.pipelineCacheBytesLoaded = impl->driver->PipelineCacheCreate(ReadPipelineCache(spec.pipelineCachePath));
 
     impl->frames.resize(spec.framesInFlight);
     for (DeviceFrame &frame : impl->frames) {
@@ -251,6 +285,9 @@ RenderDevice::~RenderDevice() {
     d.graph->End(kReorderCommands, kFullBarriers, d.frames[d.frame].commandBuffer);
     driver.CommandBufferEnd(d.frames[d.frame].commandBuffer);
     driver.WaitIdle();
+    if (auto saved = SavePipelineCache(); !saved) {
+        RUNIC_LOG_WARNING("RUNIC: renderer: {}", saved.GetError().message);
+    }
     for (DeviceFrame &frame : d.frames) {
         for (auto &free : frame.pendingFrees) {
             free();
@@ -284,6 +321,37 @@ RenderDevice::~RenderDevice() {
 }
 
 const DeviceInfo &RenderDevice::Info() const { return m_Impl->info; }
+
+// ---- the pipeline cache (Godot's _load_pipeline_cache and _save_pipeline_cache) -------------------
+
+Core::Result<void> RenderDevice::SavePipelineCache() {
+    const std::filesystem::path &path = m_Impl->spec.pipelineCachePath;
+    if (path.empty()) {
+        return {};
+    }
+    const std::vector<std::byte> data = m_Impl->driver->PipelineCacheSerialize();
+    if (data.empty()) {
+        return Core::Fail("the pipeline cache has no data to save");
+    }
+    std::error_code error;
+    if (path.has_parent_path()) {
+        std::filesystem::create_directories(path.parent_path(), error);
+    }
+    std::filesystem::path partial = path;
+    partial += kPartialCacheSuffix;
+    {
+        std::ofstream file(partial, std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char *>(data.data()), static_cast<std::streamsize>(data.size()));
+        if (!file) {
+            return Core::Fail(std::format("cannot write the pipeline cache {}", partial.string()));
+        }
+    }
+    std::filesystem::rename(partial, path, error);
+    if (error) {
+        return Core::Fail(std::format("cannot replace the pipeline cache {}: {}", path.string(), error.message()));
+    }
+    return {};
+}
 ValidationReport RenderDevice::ValidationMessages() const { return m_Impl->context->Report(); }
 std::uint64_t RenderDevice::FramesDrawn() const { return m_Impl->framesDrawn; }
 
@@ -498,6 +566,11 @@ std::vector<std::byte> RenderDevice::GetTextureData(TextureId id) {
 
 // ---- shaders, uniform sets, pipelines ----------------------------------------------------------------
 
+ShaderLayout RenderDevice::GetShaderLayout(ShaderId shaderId) const {
+    const DeviceShader *shader = m_Impl->shaders.Get(shaderId.value);
+    return shader == nullptr ? ShaderLayout{} : shader->layout;
+}
+
 ShaderId RenderDevice::CreateShader(const ShaderSpec &spec) {
     Impl &d = *m_Impl;
     if (spec.stages.empty()) {
@@ -516,27 +589,33 @@ ShaderId RenderDevice::CreateShader(const ShaderSpec &spec) {
             return {};
         }
     }
-    if (spec.pushConstantBytes > d.driver->Capabilities().maxPushConstantBytes) {
-        RUNIC_LOG_ERROR("RUNIC: renderer: shader {}: {} push constant bytes exceed the GPU's {}", spec.name,
-                        spec.pushConstantBytes, d.driver->Capabilities().maxPushConstantBytes);
+    auto layout = ReflectShader(spec.stages);
+    if (!layout) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: shader {}: {}", spec.name, layout.GetError().message);
         return {};
     }
-    const DriverShaderId driver = d.driver->ShaderCreate(spec);
+    const std::uint32_t pushConstantBytes = layout.Value().pushConstantBytes;
+    if (pushConstantBytes > d.driver->Capabilities().maxPushConstantBytes) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: shader {}: {} push constant bytes exceed the GPU's {}", spec.name,
+                        pushConstantBytes, d.driver->Capabilities().maxPushConstantBytes);
+        return {};
+    }
+    const DriverShaderId driver = d.driver->ShaderCreate(spec, layout.Value());
     if (!driver) {
         return {};
     }
     d.driver->SetObjectName(ObjectKind::Shader, driver.id, spec.name);
-    return ShaderId{d.shaders.Insert(DeviceShader{driver, spec.uniformSets, spec.pushConstantBytes, compute})};
+    return ShaderId{d.shaders.Insert(DeviceShader{driver, std::move(layout).Value(), compute})};
 }
 
 UniformSetId RenderDevice::CreateUniformSet(std::span<const Uniform> uniforms, ShaderId shaderId, std::uint32_t setIndex) {
     Impl &d = *m_Impl;
     const DeviceShader *shader = d.shaders.Get(shaderId.value);
-    if (shader == nullptr || setIndex >= shader->uniformSets.size()) {
+    if (shader == nullptr || setIndex >= shader->layout.uniformSets.size()) {
         RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: no such shader or set {}", setIndex);
         return {};
     }
-    const std::vector<UniformBinding> &layout = shader->uniformSets[setIndex];
+    const std::vector<UniformBinding> &layout = shader->layout.uniformSets[setIndex];
     if (uniforms.size() != layout.size()) {
         RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: set {} has {} bindings, {} given", setIndex, layout.size(),
                         uniforms.size());
@@ -550,6 +629,11 @@ UniformSetId RenderDevice::CreateUniformSet(std::span<const Uniform> uniforms, S
         if (binding == layout.end() || binding->type != uniform.type) {
             RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: binding {} is not in set {} as that type", uniform.binding,
                             setIndex);
+            return {};
+        }
+        if (!UniformSetsSupport(*binding)) {
+            RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: binding {} is a sampler, texture or array (REN-3)",
+                            uniform.binding);
             return {};
         }
         DriverUniform driverUniform{uniform.binding, uniform.type, {}, {}};
@@ -988,7 +1072,7 @@ void RenderDevice::DrawListSetPushConstant(DrawListId list, std::span<const std:
     }
     const DeviceRenderPipeline *pipeline = d.renderPipelines.Get(d.drawListPipeline->value);
     const DeviceShader *shader = d.shaders.Get(pipeline->shader.value);
-    if (shader == nullptr || data.size() != shader->pushConstantBytes) {
+    if (shader == nullptr || data.size() != shader->layout.pushConstantBytes) {
         RUNIC_LOG_ERROR("RUNIC: renderer: the push constant size does not match the shader's");
         return;
     }
@@ -1076,7 +1160,7 @@ void RenderDevice::ComputeListSetPushConstant(ComputeListId list, std::span<cons
     }
     const DeviceComputePipeline *pipeline = d.computePipelines.Get(d.computeListPipeline->value);
     const DeviceShader *shader = d.shaders.Get(pipeline->shader.value);
-    if (shader == nullptr || data.size() != shader->pushConstantBytes) {
+    if (shader == nullptr || data.size() != shader->layout.pushConstantBytes) {
         RUNIC_LOG_ERROR("RUNIC: renderer: the push constant size does not match the shader's");
         return;
     }

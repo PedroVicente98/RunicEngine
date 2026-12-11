@@ -132,8 +132,7 @@ struct DeviceTexture {
 
 struct DeviceShader {
     DriverShaderId driver;
-    std::vector<std::vector<UniformBinding>> uniformSets;
-    std::uint32_t pushConstantBytes = 0;
+    ShaderLayout layout; // reflected from the SPIR-V (REN-2)
     bool compute = false;
 };
 

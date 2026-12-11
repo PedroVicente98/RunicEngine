@@ -66,7 +66,11 @@ class RecordingDriver final : public DeviceDriver {
     void BufferUnmap(DriverBufferId) override {}
     DriverTextureId TextureCreate(const TextureSpec &) override { return {++m_Next}; }
     void TextureFree(DriverTextureId) override {}
-    DriverShaderId ShaderCreate(const ShaderSpec &) override { return {++m_Next}; }
+    DriverShaderId ShaderCreate(const ShaderSpec &, const ShaderLayout &) override {
+        return {++m_Next};
+    }
+    std::uint64_t PipelineCacheCreate(std::span<const std::byte>) override { return 0; }
+    std::vector<std::byte> PipelineCacheSerialize() override { return {}; }
     void ShaderFree(DriverShaderId) override {}
     DriverUniformSetId UniformSetCreate(std::span<const DriverUniform>, DriverShaderId,
                                         std::uint32_t) override {

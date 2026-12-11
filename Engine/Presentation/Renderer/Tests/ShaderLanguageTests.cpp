@@ -97,11 +97,12 @@ TEST(ShaderLanguage, FoldsConstantMatrixTimesVector) {
         parser.GetShader()->constants.at("kFolded");
     ASSERT_NE(constant.initializer, nullptr);
     const std::vector<ShaderLanguage::Scalar> values = constant.initializer->GetValues();
-    if (!values.empty()) { // folded: the values are the diagonal
-        ASSERT_EQ(values.size(), 4u);
-        EXPECT_FLOAT_EQ(values[0].real, 2.0f);
-        EXPECT_FLOAT_EQ(values[3].real, 5.0f);
-    }
+    // Folded at parse time: the product's values are the matrix's diagonal.
+    ASSERT_EQ(values.size(), 4u);
+    EXPECT_FLOAT_EQ(values[0].real, 2.0f);
+    EXPECT_FLOAT_EQ(values[1].real, 3.0f);
+    EXPECT_FLOAT_EQ(values[2].real, 4.0f);
+    EXPECT_FLOAT_EQ(values[3].real, 5.0f);
 }
 
 TEST(ShaderCompiler, TranslatesASpatialShaderToGlsl) {

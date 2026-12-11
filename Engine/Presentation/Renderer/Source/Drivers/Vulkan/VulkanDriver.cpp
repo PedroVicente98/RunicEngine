@@ -33,6 +33,7 @@
 
 #include "Assert.hpp"
 #include "Log.hpp"
+#include "Shaders/ShaderCommon.hpp"
 
 #include <algorithm>
 #include <array>
@@ -51,6 +52,25 @@ constexpr std::uint32_t kNoImage = std::numeric_limits<std::uint32_t>::max();
 constexpr std::uint32_t kWindowDefinedExtent = std::numeric_limits<std::uint32_t>::max();
 constexpr const char *kShaderEntryPoint = "main";
 constexpr std::uint32_t kSingleBinding = 1;
+
+// Godot's PipelineCacheHeader: what the cache data was made on. Data saved by another GPU, driver
+// or ABI, or whose size or hash does not match, is ignored (the driver would refuse or misread it).
+struct PipelineCacheHeader {
+    std::uint32_t magic;
+    std::uint32_t dataSize;
+    std::uint64_t dataHash;
+    std::uint32_t vendorId;
+    std::uint32_t deviceId;
+    std::uint32_t driverVersion;
+    std::uint8_t uuid[VK_UUID_SIZE];
+    std::uint8_t driverAbi;
+};
+// Godot's magic number: 868 plus the Vulkan cache header version.
+constexpr std::uint32_t kPipelineCacheMagicBase = 868;
+constexpr std::uint32_t kPipelineCacheMagic = kPipelineCacheMagicBase + VK_PIPELINE_CACHE_HEADER_VERSION_ONE;
+constexpr std::uint8_t kDriverAbi = sizeof(void *); // 32- and 64-bit builds keep separate caches
+constexpr std::uint64_t kNoCacheDataUsed = 0;
+constexpr std::string_view kPipelineCacheName = "engine:pipeline_cache";
 // Vulkan calls take arrays; these pass exactly one structure (a queue, a set, a pipeline, a fence...).
 constexpr std::uint32_t kOneItem = 1;
 constexpr std::uint32_t kFirstQueue = 0;
@@ -263,6 +283,9 @@ VkDescriptorType ToVk(UniformType type) {
     case UniformType::UniformBuffer: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     case UniformType::StorageBuffer: return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     case UniformType::StorageImage: return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    case UniformType::Sampler: return VK_DESCRIPTOR_TYPE_SAMPLER;
+    case UniformType::Texture: return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    case UniformType::SamplerWithTexture: return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     }
     return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 }
@@ -469,6 +492,9 @@ VulkanDriver::~VulkanDriver() {
     if (m_Device != VK_NULL_HANDLE) {
         m_Vk.vkDeviceWaitIdle(m_Device);
     }
+    if (m_PipelineCache != VK_NULL_HANDLE) {
+        m_Vk.vkDestroyPipelineCache(m_Device, m_PipelineCache, nullptr);
+    }
     if (m_Allocator != VK_NULL_HANDLE) {
         vmaDestroyAllocator(m_Allocator);
     }
@@ -591,7 +617,7 @@ void VulkanDriver::TextureFree(DriverTextureId id) {
 
 // ---- shaders, uniform sets and pipelines ----
 
-DriverShaderId VulkanDriver::ShaderCreate(const ShaderSpec &spec) {
+DriverShaderId VulkanDriver::ShaderCreate(const ShaderSpec &spec, const ShaderLayout &shaderLayout) {
     auto *shader = new Shader();
     const auto fail = [&](const char *what) {
         RUNIC_LOG_ERROR("RUNIC: renderer: shader {}: {}", spec.name, what);
@@ -611,11 +637,11 @@ DriverShaderId VulkanDriver::ShaderCreate(const ShaderSpec &spec) {
         shader->stages.push_back(ToVk(stage.stage));
         allStages |= ToVk(stage.stage);
     }
-    shader->sets = spec.uniformSets;
-    for (const std::vector<UniformBinding> &set : spec.uniformSets) {
+    shader->sets = shaderLayout.uniformSets;
+    for (const std::vector<UniformBinding> &set : shaderLayout.uniformSets) {
         std::vector<VkDescriptorSetLayoutBinding> bindings;
         for (const UniformBinding &binding : set) {
-            bindings.push_back({binding.binding, ToVk(binding.type), kSingleBinding, ToVk(binding.stages), nullptr});
+            bindings.push_back({binding.binding, ToVk(binding.type), binding.arraySize, ToVk(binding.stages), nullptr});
         }
         VkDescriptorSetLayoutCreateInfo layoutInfo = VulkanStruct<VkDescriptorSetLayoutCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
         layoutInfo.bindingCount = static_cast<std::uint32_t>(bindings.size());
@@ -626,11 +652,11 @@ DriverShaderId VulkanDriver::ShaderCreate(const ShaderSpec &spec) {
         }
         shader->setLayouts.push_back(layout);
     }
-    VkPushConstantRange pushRange{allStages, kPushConstantsStart, spec.pushConstantBytes};
+    VkPushConstantRange pushRange{allStages, kPushConstantsStart, shaderLayout.pushConstantBytes};
     VkPipelineLayoutCreateInfo layoutInfo = VulkanStruct<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
     layoutInfo.setLayoutCount = static_cast<std::uint32_t>(shader->setLayouts.size());
     layoutInfo.pSetLayouts = shader->setLayouts.data();
-    if (spec.pushConstantBytes > 0) {
+    if (shaderLayout.pushConstantBytes > 0) {
         layoutInfo.pushConstantRangeCount = kOneItem;
         layoutInfo.pPushConstantRanges = &pushRange;
         shader->pushConstantStages = allStages;
@@ -782,7 +808,7 @@ DriverPipelineId VulkanDriver::RenderPipelineCreate(const DriverRenderPipelineSp
     createInfo.layout = shader->layout;
     createInfo.renderPass = reinterpret_cast<VkRenderPass>(spec.renderPass.id);
     auto *pipeline = new Pipeline();
-    if (m_Vk.vkCreateGraphicsPipelines(m_Device, VK_NULL_HANDLE, kOneItem, &createInfo, nullptr, &pipeline->handle) !=
+    if (m_Vk.vkCreateGraphicsPipelines(m_Device, m_PipelineCache, kOneItem, &createInfo, nullptr, &pipeline->handle) !=
         VK_SUCCESS) {
         delete pipeline;
         return {};
@@ -802,7 +828,7 @@ DriverPipelineId VulkanDriver::ComputePipelineCreate(DriverShaderId shaderId) {
     createInfo.stage.pName = kShaderEntryPoint;
     createInfo.layout = shader->layout;
     auto *pipeline = new Pipeline();
-    if (m_Vk.vkCreateComputePipelines(m_Device, VK_NULL_HANDLE, kOneItem, &createInfo, nullptr, &pipeline->handle) !=
+    if (m_Vk.vkCreateComputePipelines(m_Device, m_PipelineCache, kOneItem, &createInfo, nullptr, &pipeline->handle) !=
         VK_SUCCESS) {
         delete pipeline;
         return {};
@@ -1406,6 +1432,82 @@ void VulkanDriver::SetObjectName(ObjectKind kind, std::uint64_t driverId, std::s
         NameHandle(VK_OBJECT_TYPE_FRAMEBUFFER, HandleId(As<Framebuffer>(driverId)->handle), name);
         break;
     }
+}
+
+// ---- the pipeline cache ----
+
+namespace {
+
+PipelineCacheHeader CurrentCacheHeader(const VkPhysicalDeviceProperties &properties) {
+    PipelineCacheHeader header;
+    std::memset(&header, 0, sizeof(header)); // the padding too: the header is written as bytes
+    header.magic = kPipelineCacheMagic;
+    header.vendorId = properties.vendorID;
+    header.deviceId = properties.deviceID;
+    header.driverVersion = properties.driverVersion;
+    std::memcpy(header.uuid, properties.pipelineCacheUUID, VK_UUID_SIZE);
+    header.driverAbi = kDriverAbi;
+    return header;
+}
+
+std::uint64_t HashCacheData(std::span<const std::byte> data) {
+    return Hash64(std::string_view(reinterpret_cast<const char *>(data.data()), data.size()));
+}
+
+} // namespace
+
+std::uint64_t VulkanDriver::PipelineCacheCreate(std::span<const std::byte> data) {
+    const PipelineCacheHeader current = CurrentCacheHeader(m_Properties);
+    std::span<const std::byte> cacheData;
+    if (data.size() > sizeof(PipelineCacheHeader)) {
+        PipelineCacheHeader loaded;
+        std::memcpy(&loaded, data.data(), sizeof(loaded));
+        const std::span<const std::byte> loadedData = data.subspan(sizeof(PipelineCacheHeader));
+        if (loaded.magic == current.magic && loaded.dataSize == loadedData.size() &&
+            loaded.dataHash == HashCacheData(loadedData) && loaded.vendorId == current.vendorId &&
+            loaded.deviceId == current.deviceId && loaded.driverVersion == current.driverVersion &&
+            std::memcmp(loaded.uuid, current.uuid, VK_UUID_SIZE) == 0 && loaded.driverAbi == current.driverAbi) {
+            cacheData = loadedData;
+        } else {
+            RUNIC_LOG_INFO("RUNIC: renderer: the pipeline cache is from another GPU or driver, or broken; starting empty");
+        }
+    } else if (!data.empty()) {
+        RUNIC_LOG_INFO("RUNIC: renderer: the pipeline cache is too short; starting empty");
+    }
+
+    VkPipelineCacheCreateInfo info = VulkanStruct<VkPipelineCacheCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
+    info.initialDataSize = cacheData.size();
+    info.pInitialData = cacheData.data();
+    if (m_Vk.vkCreatePipelineCache(m_Device, &info, nullptr, &m_PipelineCache) != VK_SUCCESS) {
+        m_PipelineCache = VK_NULL_HANDLE;
+        RUNIC_LOG_WARNING("RUNIC: renderer: vkCreatePipelineCache failed; pipelines are built without a cache");
+        return kNoCacheDataUsed;
+    }
+    NameHandle(VK_OBJECT_TYPE_PIPELINE_CACHE, reinterpret_cast<std::uint64_t>(m_PipelineCache), kPipelineCacheName);
+    return cacheData.size();
+}
+
+std::vector<std::byte> VulkanDriver::PipelineCacheSerialize() {
+    if (m_PipelineCache == VK_NULL_HANDLE) {
+        return {};
+    }
+    std::size_t size = 0;
+    if (m_Vk.vkGetPipelineCacheData(m_Device, m_PipelineCache, &size, nullptr) != VK_SUCCESS) {
+        return {};
+    }
+    std::vector<std::byte> buffer(sizeof(PipelineCacheHeader) + size);
+    const VkResult result =
+        m_Vk.vkGetPipelineCacheData(m_Device, m_PipelineCache, &size, buffer.data() + sizeof(PipelineCacheHeader));
+    // Incomplete is fine: the cache may have grown since its size was asked (Godot's note).
+    if (result != VK_SUCCESS && result != VK_INCOMPLETE) {
+        return {};
+    }
+    buffer.resize(sizeof(PipelineCacheHeader) + size);
+    PipelineCacheHeader header = CurrentCacheHeader(m_Properties);
+    header.dataSize = static_cast<std::uint32_t>(size);
+    header.dataHash = HashCacheData(std::span<const std::byte>(buffer).subspan(sizeof(PipelineCacheHeader)));
+    std::memcpy(buffer.data(), &header, sizeof(header));
+    return buffer;
 }
 
 } // namespace Runic::Renderer::Detail

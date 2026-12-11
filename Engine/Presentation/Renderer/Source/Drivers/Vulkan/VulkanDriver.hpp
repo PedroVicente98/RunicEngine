@@ -72,7 +72,7 @@ class VulkanDriver final : public DeviceDriver {
     DriverTextureId TextureCreate(const TextureSpec &spec) override;
     void TextureFree(DriverTextureId texture) override;
 
-    DriverShaderId ShaderCreate(const ShaderSpec &spec) override;
+    DriverShaderId ShaderCreate(const ShaderSpec &spec, const ShaderLayout &layout) override;
     void ShaderFree(DriverShaderId shader) override;
     DriverUniformSetId UniformSetCreate(std::span<const DriverUniform> uniforms, DriverShaderId shader,
                                         std::uint32_t setIndex) override;
@@ -141,6 +141,9 @@ class VulkanDriver final : public DeviceDriver {
 
     void SetObjectName(ObjectKind kind, std::uint64_t driverId, std::string_view name) override;
 
+    std::uint64_t PipelineCacheCreate(std::span<const std::byte> data) override;
+    std::vector<std::byte> PipelineCacheSerialize() override;
+
     struct SwapChain;
 
   private:
@@ -157,6 +160,7 @@ class VulkanDriver final : public DeviceDriver {
     std::uint32_t m_QueueFamily = 0;
     VkQueue m_Queue = VK_NULL_HANDLE;
     VmaAllocator m_Allocator = VK_NULL_HANDLE;
+    VkPipelineCache m_PipelineCache = VK_NULL_HANDLE; // every pipeline is created through it
     DriverCapabilities m_Capabilities;
     std::uint32_t m_FramesInFlight = 0;
     // The image-acquired semaphores the next submission waits on.

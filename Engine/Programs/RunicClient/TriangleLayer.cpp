@@ -87,11 +87,7 @@ Runic::Core::Result<void> TriangleLayer::CreateTriangle() {
     }
     m_Screen = screen.Value();
 
-    ShaderSpec shader;
-    shader.name = "engine:client_triangle";
-    shader.stages = {{ShaderStage::Vertex, kTriangleVertex}, {ShaderStage::Fragment, kTriangleFragment}};
-    shader.uniformSets = {{{kTintBinding, UniformType::UniformBuffer, ShaderStages::Fragment}}};
-    m_Shader = m_Device->CreateShader(shader);
+    m_Shader = m_Device->CreateShader(*kClientTriangle.Spec());
 
     RenderPipelineSpec pipeline;
     pipeline.name = "engine:client_triangle";

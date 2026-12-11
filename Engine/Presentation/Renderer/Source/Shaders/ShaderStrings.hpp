@@ -61,6 +61,7 @@ std::int64_t HexToInt(std::string_view text);
 // The value of a valid float text (0 when invalid).
 double ToFloat(std::string_view text);
 std::string ToLower(std::string_view text);
+std::string ToUpper(std::string_view text);
 std::vector<std::string> Split(std::string_view text, std::string_view separator);
 // Every occurrence of what replaced (Godot's String::replace).
 std::string ReplaceAll(std::string_view text, std::string_view what, std::string_view with);
