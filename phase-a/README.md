@@ -18,7 +18,7 @@ was built, how the code is organized, how to read and run it, the decisions take
 | 1 · Window and layers | CORE-1, APP-1, WIN-1 | Done (10 December 2026) | [slice-01](slice-01-window-and-layers.md) |
 | G1 · RunicGame on the Engine | GAME-0 (RunicGame) | Done (10 December 2026) | [slice-G1](slice-G1-runicgame-on-the-engine.md) |
 | 2 · Render device | REN-1 | Done (10 December 2026) | [slice-02](slice-02-render-device.md) |
-| 3 · Shaders | REN-2 | Not started | — |
+| 3 · Shaders | REN-2 | Done (11 December 2026) | [slice-03](slice-03-shaders.md) |
 | 4 · First lit scene | REN-3 | Not started | — |
 | 5 · Debug drawing and the overlay | CORE-3, REN-4, DEV-1 | Not started | — |
 | 6 · Fixed-step clock | SIM-1, CORE-2, CORE-8, DEV-4 | Not started | — |
