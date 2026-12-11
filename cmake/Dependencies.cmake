@@ -151,3 +151,34 @@ function(_runic_recipe_vma)
         SHA256 c5f3db848fca9cb9726b41f256cc3007773321fa92a86d1e0902e66474e8a9e3)
 endfunction()
 runic_third_party_recipe(vma TARGETS GPUOpen::VulkanMemoryAllocator FETCH _runic_recipe_vma PRESENTATION)
+
+# ---- Shaders: glslang (GLSL to SPIR-V) and SPIRV-Reflect (private to Runic::Renderer, REN-2) ----
+# The same Vulkan SDK release as the headers. glslang is built without its optimizer (no SPIRV-Tools), HLSL, tools or
+# tests: the Renderer compiles GLSL at run time (material shaders) and at build time (the built-in shaders, through
+# its own bake tool). SPIRV-Reflect reads a shader's uniform sets and push constants from its SPIR-V.
+function(_runic_recipe_glslang)
+    set(BUILD_EXTERNAL OFF)
+    set(ENABLE_OPT OFF)
+    set(ENABLE_HLSL OFF)
+    set(ENABLE_GLSLANG_BINARIES OFF)
+    set(ENABLE_GLSLANG_JS OFF)
+    set(ENABLE_PCH OFF)
+    set(GLSLANG_TESTS OFF)
+    set(GLSLANG_ENABLE_INSTALL OFF)
+    set(BUILD_SHARED_LIBS OFF)
+    runic_fetch_archive(glslang FOLDER glslang-vulkan-sdk-1.4.363.0
+        URL https://codeload.github.com/KhronosGroup/glslang/tar.gz/refs/tags/vulkan-sdk-1.4.363.0
+        SHA256 cda24ec765e6d2845d106b7caa593f34127195a88524cf87821ff0088fb6edec)
+endfunction()
+runic_third_party_recipe(glslang TARGETS glslang::glslang glslang::glslang-default-resource-limits
+    FETCH _runic_recipe_glslang PRESENTATION)
+
+function(_runic_recipe_spirv_reflect)
+    set(SPIRV_REFLECT_EXECUTABLE OFF)
+    set(SPIRV_REFLECT_STATIC_LIB ON)
+    set(SPIRV_REFLECT_INSTALL OFF)
+    runic_fetch_archive(spirv_reflect FOLDER SPIRV-Reflect-vulkan-sdk-1.4.363.0
+        URL https://codeload.github.com/KhronosGroup/SPIRV-Reflect/tar.gz/refs/tags/vulkan-sdk-1.4.363.0
+        SHA256 e0b2914648ab2eac1c83851911199e73f868d966e183531e4c227a258ea07bc6)
+endfunction()
+runic_third_party_recipe(spirv_reflect TARGETS spirv-reflect-static FETCH _runic_recipe_spirv_reflect PRESENTATION)

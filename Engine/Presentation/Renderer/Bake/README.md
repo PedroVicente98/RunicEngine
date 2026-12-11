@@ -1,0 +1,23 @@
+# Renderer › Bake
+
+`runic-shader-bake` (target `runic_shader_bake`), the build-time half of REN-2: `runic_renderer_bake_shader` (the
+module's `CMakeLists.txt`) runs it when a target that bakes a shader builds. It does what Godot does in
+`glsl_builders.py` and in ShaderRD at startup, ahead of time:
+
+1. reads a GLSL file in Godot's format and its `#include`s (beside the including file, then in the `--include-dir`s),
+   through `ShaderTemplate`;
+2. builds each variant's stages (the variant's macros defined at `#VERSION_DEFINES`) and compiles them with glslang
+   (`GlslCompiler`);
+3. writes a header that defines `inline constexpr Runic::Renderer::BakedShader k<Name>` (SPIR-V words per variant
+   and stage), and a depfile naming every file read, so an edited include rebakes.
+
+A GLSL error prints `file:line: error: message` for each error and exits non-zero, which fails the build.
+
+```sh
+runic-shader-bake --name blit --source blit.glsl --output RendererBuiltInShaders.hpp \
+    --namespace Runic::Renderer::Detail --depfile RendererBuiltInShaders.hpp.d \
+    --variant NONE --variant USE_LAYER --variant USE_LAYER,APPLY_LENS_DISTORTION
+```
+
+It compiles the module's shader sources itself (`Source/Shaders/GlslCompiler.cpp`, `ShaderTemplate.cpp`,
+`ShaderStrings.cpp`) with Core and glslang: no window, device or Vulkan. Filled by REN-2.

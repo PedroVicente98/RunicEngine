@@ -4,7 +4,7 @@
 
 #include "GpuTestSupport.hpp"
 #include "RenderDevice.hpp"
-#include "TestShaders.hpp"
+#include "RendererTestShaders.hpp"
 #include "Window.hpp"
 
 #include <SDL3/SDL.h>
@@ -86,10 +86,7 @@ TEST_F(OffscreenScreen, PresentsAndSurvivesAResize) {
     ASSERT_EQ(info.format.colors.size(), 1u);
     EXPECT_GE(info.imageCount, 2u);
 
-    ShaderSpec shaderSpec;
-    shaderSpec.stages = {{ShaderStage::Vertex, kTriangleVertex}, {ShaderStage::Fragment, kTriangleFragment}};
-    shaderSpec.uniformSets = {{{0, UniformType::UniformBuffer, ShaderStages::Fragment}}};
-    const ShaderId shader = device.CreateShader(shaderSpec);
+    const ShaderId shader = device.CreateShader(*kTriangle.Spec());
     RenderPipelineSpec pipelineSpec;
     pipelineSpec.shader = shader;
     pipelineSpec.framebufferFormat = info.format;
@@ -97,10 +94,12 @@ TEST_F(OffscreenScreen, PresentsAndSurvivesAResize) {
     const RenderPipelineId pipeline = device.CreateRenderPipeline(pipelineSpec);
     ASSERT_TRUE(pipeline);
     const std::array<float, 6> positions{-0.5f, 0.5f, 0.5f, 0.5f, 0.0f, -0.5f};
-    const BufferId vertices = device.CreateBuffer(
-        {sizeof(positions), BufferUsage::Vertex, "engine:test_vertices", std::as_bytes(std::span(positions))});
+    const BufferId vertices =
+        device.CreateBuffer({sizeof(positions), BufferUsage::Vertex, "engine:test_vertices",
+                             std::as_bytes(std::span(positions))});
     const Runic::Math::Vec4 color{1.0f, 0.5f, 0.0f, 1.0f};
-    const BufferId tint = device.CreateBuffer({sizeof(color), BufferUsage::Uniform, "engine:test_tint", Bytes(color)});
+    const BufferId tint = device.CreateBuffer(
+        {sizeof(color), BufferUsage::Uniform, "engine:test_tint", Bytes(color)});
     const Uniform uniform{0, UniformType::UniformBuffer, tint, {}};
     const UniformSetId set = device.CreateUniformSet({&uniform, 1}, shader, 0);
 
@@ -114,7 +113,8 @@ TEST_F(OffscreenScreen, PresentsAndSurvivesAResize) {
     }
 
     // SDL_GetWindows hands back an array the caller frees.
-    const std::unique_ptr<SDL_Window *, decltype(&SDL_free)> windows(SDL_GetWindows(nullptr), &SDL_free);
+    const std::unique_ptr<SDL_Window *, decltype(&SDL_free)> windows(SDL_GetWindows(nullptr),
+                                                                     &SDL_free);
     ASSERT_NE(windows, nullptr);
     SDL_Window *const sdlWindow = windows.get()[0];
     ASSERT_TRUE(SDL_SetWindowSize(sdlWindow, 400, 300));

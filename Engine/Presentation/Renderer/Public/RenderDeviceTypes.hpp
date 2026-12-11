@@ -101,8 +101,16 @@ enum class ShaderStages : std::uint32_t {
 };
 RUNIC_RENDERER_FLAGS(ShaderStages);
 
-// What a shader binding holds. Samplers and sampled textures arrive with REN-3's storage.
-enum class UniformType : std::uint8_t { UniformBuffer, StorageBuffer, StorageImage };
+// What a shader binding holds. A shader's layout (reflected from its SPIR-V) may name any of them;
+// uniform sets of samplers and sampled textures arrive with REN-3's storage.
+enum class UniformType : std::uint8_t {
+    UniformBuffer,
+    StorageBuffer,
+    StorageImage,
+    Sampler,
+    Texture,            // a sampled image without its sampler
+    SamplerWithTexture, // a combined image sampler (GLSL sampler2D...)
+};
 
 enum class PrimitiveTopology : std::uint8_t { Points, Lines, LineStrip, Triangles, TriangleStrip };
 enum class CullMode : std::uint8_t { None, Front, Back };
@@ -159,19 +167,28 @@ struct ShaderStageCode {
     std::span<const std::uint32_t> spirv; // copied by CreateShader
 };
 
-// One binding of a uniform set, as the shader declares it. Until REN-2 reflects SPIR-V, the caller
-// describes the layout.
+// One binding of a uniform set, as the shader declares it (reflected from its SPIR-V).
 struct UniformBinding {
     std::uint32_t binding = 0;
     UniformType type = UniformType::UniformBuffer;
     ShaderStages stages = ShaderStages::None;
     bool writable = true; // a storage buffer or image the shader writes (false: read only)
+    std::uint32_t arraySize = 1;
+    friend bool operator==(const UniformBinding &, const UniformBinding &) = default;
 };
 
-struct ShaderSpec {
-    std::vector<ShaderStageCode> stages;
+// What a shader's stages declare, read from their SPIR-V when the shader is created (Godot's
+// shader reflection): the uniform sets with their bindings in binding order, and the push
+// constant block's size.
+struct ShaderLayout {
     std::vector<std::vector<UniformBinding>> uniformSets; // index = the set number
     std::uint32_t pushConstantBytes = 0;
+    friend bool operator==(const ShaderLayout &, const ShaderLayout &) = default;
+};
+
+// SPIR-V stages (vertex and fragment, or one compute stage). The layout is reflected, never given.
+struct ShaderSpec {
+    std::vector<ShaderStageCode> stages;
     std::string name;
 };
 

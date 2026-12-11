@@ -3,8 +3,8 @@
 // Runic::Renderer's render device (REN-1): Godot's RenderingDevice in Runic types. It creates GPU
 // buffers, textures, shaders, uniform sets, pipelines and framebuffers; records draw lists and
 // compute lists into a render graph that orders them and places every barrier; and presents to one
-// swapchain per window (a screen). The Vulkan driver, the graph and the frames in flight are private
-// (Source/). Contract: ARCHITECTURE.md.
+// swapchain per window (a screen). The Vulkan driver, the graph and the frames in flight are
+// private (Source/). Contract: ARCHITECTURE.md.
 //
 // Threads: one thread owns a device and calls every function (the main thread until REN-5 moves
 // rendering to its own thread). Nothing here blocks except where a function says it waits for the
@@ -14,6 +14,7 @@
 #include "Result.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
@@ -58,14 +59,19 @@ struct RenderDeviceSpec {
     // The window the device will present to, when it has one: its surface extensions are enabled
     // and the chosen GPU must present to it. A device without a window renders offscreen only.
     Window::Window *window = nullptr;
+    // Where the pipeline cache is kept between runs (Godot's pipeline cache): loaded at Create when
+    // it was saved by the same driver on the same GPU (any other file is ignored), saved by
+    // SavePipelineCache and when the device is destroyed. Empty: no cache file.
+    std::filesystem::path pipelineCachePath;
 };
 
 struct DeviceInfo {
     std::string name;       // "NVIDIA GeForce RTX 3050", "llvmpipe"...
     std::string apiVersion; // "1.4.357"
     DeviceKind kind = DeviceKind::Other;
-    bool validation = false; // the validation layer is on
+    bool validation = false;  // the validation layer is on
     bool debugLabels = false; // VK_EXT_debug_utils: object names and command labels reach tools
+    std::uint64_t pipelineCacheBytesLoaded = 0; // 0: no cache file, or one this GPU cannot use
 };
 
 // What the validation layer reported since the device was created (every message is also logged).
@@ -76,19 +82,20 @@ struct ValidationReport {
 };
 
 struct ScreenInfo {
-    Extent size;                         // the swapchain's size in pixels
-    FramebufferFormat format;            // what a pipeline drawing to the screen uses
+    Extent size;              // the swapchain's size in pixels
+    FramebufferFormat format; // what a pipeline drawing to the screen uses
     std::uint32_t imageCount = 0;
-    std::uint32_t resizes = 0;           // swapchain rebuilds since CreateScreen
+    std::uint32_t resizes = 0; // swapchain rebuilds since CreateScreen
     std::uint64_t presents = 0;
 };
 
 class RenderDevice {
   public:
-    // Opens Vulkan (through the loader found at run time), picks a GPU and creates the device. Fails
-    // when no Vulkan loader or no GPU (that presents to spec.window, when given) is found.
+    // Opens Vulkan (through the loader found at run time), picks a GPU and creates the device.
+    // Fails when no Vulkan loader or no GPU (that presents to spec.window, when given) is found.
     static Core::Result<std::unique_ptr<RenderDevice>> Create(const RenderDeviceSpec &spec);
-    ~RenderDevice(); // waits for the GPU, then frees every object still alive
+    // Waits for the GPU, saves the pipeline cache, then frees every object still alive.
+    ~RenderDevice();
     RenderDevice(const RenderDevice &) = delete;
     RenderDevice &operator=(const RenderDevice &) = delete;
 
@@ -109,7 +116,11 @@ class RenderDevice {
     // Waits for the GPU and returns the texture's pixels, rows packed (width × FormatBytes).
     std::vector<std::byte> GetTextureData(TextureId texture);
 
+    // Reflects the stages' SPIR-V for the shader's layout (uniform sets and push constants). Fails
+    // (no shader, the reason logged) when the SPIR-V cannot be read or the stages disagree on a
+    // binding.
     ShaderId CreateShader(const ShaderSpec &spec);
+    ShaderLayout GetShaderLayout(ShaderId shader) const; // empty for no shader
     UniformSetId CreateUniformSet(std::span<const Uniform> uniforms, ShaderId shader,
                                   std::uint32_t setIndex);
     RenderPipelineId CreateRenderPipeline(const RenderPipelineSpec &spec);
@@ -166,6 +177,10 @@ class RenderDevice {
     void SwapBuffers();
     // Submits what is recorded and waits until the GPU is idle (a test's or a tool's checkpoint).
     void Flush();
+
+    // Writes the pipeline cache to spec.pipelineCachePath (with a header naming the GPU and driver,
+    // as Godot's does). Succeeds without writing when the spec has no path.
+    Core::Result<void> SavePipelineCache();
 
     struct Impl;
 

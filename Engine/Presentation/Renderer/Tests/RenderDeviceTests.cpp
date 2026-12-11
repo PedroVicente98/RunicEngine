@@ -1,10 +1,11 @@
-// REN-1: the render device on a real Vulkan GPU (or lavapipe on CI): a triangle drawn into a texture
-// and read back, compute dispatches that depend on each other, frames in flight, labels and names,
-// and freed handles. Every test checks the validation layer reported nothing.
+// REN-1: the render device on a real Vulkan GPU (or lavapipe on CI): a triangle drawn into a
+// texture and read back, compute dispatches that depend on each other, frames in flight, labels and
+// names, and freed handles. Every test checks the validation layer reported nothing.
 
 #include "GpuTestSupport.hpp"
 #include "RenderDevice.hpp"
-#include "TestShaders.hpp"
+#include "RendererTestComputeShaders.hpp"
+#include "RendererTestShaders.hpp"
 
 #include <gtest/gtest.h>
 
@@ -30,7 +31,8 @@ struct Rgba8 {
 
 Rgba8 PixelAt(const std::vector<std::byte> &pixels, Extent size, std::uint32_t x, std::uint32_t y) {
     Rgba8 pixel{};
-    std::memcpy(&pixel, pixels.data() + (static_cast<std::size_t>(y) * size.width + x) * sizeof(Rgba8),
+    std::memcpy(&pixel,
+                pixels.data() + (static_cast<std::size_t>(y) * size.width + x) * sizeof(Rgba8),
                 sizeof(Rgba8));
     return pixel;
 }
@@ -43,11 +45,7 @@ std::vector<std::uint32_t> ToWords(const std::vector<std::byte> &bytes) {
 
 // The triangle's shader: one vertex buffer of vec2, a uniform buffer with the color at set 0.
 ShaderId CreateTriangleShader(RenderDevice &device) {
-    ShaderSpec spec;
-    spec.stages = {{ShaderStage::Vertex, kTriangleVertex}, {ShaderStage::Fragment, kTriangleFragment}};
-    spec.uniformSets = {{{0, UniformType::UniformBuffer, ShaderStages::Fragment}}};
-    spec.name = "engine:test_triangle";
-    return device.CreateShader(spec);
+    return device.CreateShader(*kTriangle.Spec());
 }
 
 struct ScaleParams {
@@ -55,17 +53,10 @@ struct ScaleParams {
     std::uint32_t offset;
 };
 
-ShaderId CreateScaleShader(RenderDevice &device) {
-    ShaderSpec spec;
-    spec.stages = {{ShaderStage::Compute, kScaleCompute}};
-    spec.uniformSets = {{{0, UniformType::StorageBuffer, ShaderStages::Compute, false},
-                         {1, UniformType::StorageBuffer, ShaderStages::Compute, true}}};
-    spec.pushConstantBytes = sizeof(ScaleParams);
-    spec.name = "engine:test_scale";
-    return device.CreateShader(spec);
-}
+ShaderId CreateScaleShader(RenderDevice &device) { return device.CreateShader(*kScale.Spec()); }
 
-void Dispatch(RenderDevice &device, ComputePipelineId pipeline, UniformSetId set, ScaleParams params) {
+void Dispatch(RenderDevice &device, ComputePipelineId pipeline, UniformSetId set,
+              ScaleParams params) {
     const ComputeListId list = device.ComputeListBegin();
     device.ComputeListBindComputePipeline(list, pipeline);
     device.ComputeListBindUniformSet(list, set, 0);
@@ -105,15 +96,18 @@ TEST(RenderDevice, DrawsATriangleIntoATexture) {
     const TextureId target = device.CreateTexture(
         {DataFormat::R8G8B8A8Unorm, kTargetSize,
          TextureUsage::ColorAttachment | TextureUsage::CanCopyFrom, "engine:test_target"});
-    const FramebufferId framebuffer = device.CreateFramebuffer({{target}, "engine:test_framebuffer"});
+    const FramebufferId framebuffer =
+        device.CreateFramebuffer({{target}, "engine:test_framebuffer"});
     ASSERT_TRUE(target);
     ASSERT_TRUE(framebuffer);
 
     const std::array<float, 6> vertices{-0.5f, 0.5f, 0.5f, 0.5f, 0.0f, -0.5f};
-    const BufferId vertexBuffer = device.CreateBuffer(
-        {sizeof(vertices), BufferUsage::Vertex, "engine:test_vertices", std::as_bytes(std::span(vertices))});
+    const BufferId vertexBuffer =
+        device.CreateBuffer({sizeof(vertices), BufferUsage::Vertex, "engine:test_vertices",
+                             std::as_bytes(std::span(vertices))});
     const Runic::Math::Vec4 green{0.0f, 1.0f, 0.0f, 1.0f};
-    const BufferId tint = device.CreateBuffer({sizeof(green), BufferUsage::Uniform, "engine:test_tint", Bytes(green)});
+    const BufferId tint = device.CreateBuffer(
+        {sizeof(green), BufferUsage::Uniform, "engine:test_tint", Bytes(green)});
 
     const ShaderId shader = CreateTriangleShader(device);
     ASSERT_TRUE(shader);
@@ -167,7 +161,8 @@ TEST(RenderDevice, RunsComputeDispatchesThatDependOnEachOther) {
     }
     const std::uint64_t bytes = kValueCount * sizeof(std::uint32_t);
     const BufferUsage usage = BufferUsage::Storage | BufferUsage::CopyFrom;
-    const BufferId source = device.CreateBuffer({bytes, usage, "engine:test_source", std::as_bytes(std::span(input))});
+    const BufferId source =
+        device.CreateBuffer({bytes, usage, "engine:test_source", std::as_bytes(std::span(input))});
     const BufferId middle = device.CreateBuffer({bytes, usage, "engine:test_middle", {}});
     const BufferId result = device.CreateBuffer({bytes, usage, "engine:test_result", {}});
 
@@ -228,10 +223,12 @@ TEST(RenderDevice, RejectsWhatItCannotBuild) {
     RenderDevice &device = *test.device;
 
     EXPECT_FALSE(device.CreateBuffer({0, BufferUsage::Storage, "engine:test_empty", {}}));
-    EXPECT_FALSE(device.CreateTexture({DataFormat::R8G8B8A8Unorm, {0, 0}, TextureUsage::Sampling, "engine:test_empty"}));
+    EXPECT_FALSE(device.CreateTexture(
+        {DataFormat::R8G8B8A8Unorm, {0, 0}, TextureUsage::Sampling, "engine:test_empty"}));
     EXPECT_FALSE(device.CreateShader({}));
 
-    const BufferId buffer = device.CreateBuffer({16, BufferUsage::Storage | BufferUsage::CopyFrom, "engine:test_buffer", {}});
+    const BufferId buffer = device.CreateBuffer(
+        {16, BufferUsage::Storage | BufferUsage::CopyFrom, "engine:test_buffer", {}});
     ASSERT_TRUE(buffer);
     device.Free(buffer);
     EXPECT_TRUE(device.GetBufferData(buffer).empty()); // a freed handle names nothing
