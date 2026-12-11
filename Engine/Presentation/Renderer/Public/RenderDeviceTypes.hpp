@@ -165,6 +165,7 @@ struct UniformBinding {
     std::uint32_t binding = 0;
     UniformType type = UniformType::UniformBuffer;
     ShaderStages stages = ShaderStages::None;
+    bool writable = true; // a storage buffer or image the shader writes (false: read only)
 };
 
 struct ShaderSpec {

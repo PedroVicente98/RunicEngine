@@ -24,21 +24,28 @@ jobs:
       fail-fast: false
       matrix:
         compiler: [gcc, clang]
+    env:
+      # REN-1: the Renderer's GPU tests and programs.runic_client_draws run on lavapipe (Mesa's CPU Vulkan driver) with
+      # the validation layer; set, these fail instead of skipping when either is missing.
+      RUNIC_TEST_REQUIRE_GPU: "1"
+      RUNIC_TEST_REQUIRE_VALIDATION: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Tools, and the system headers SDL3 builds its X11, Wayland, input-method and gamepad support against
+      - name: Tools, the system headers SDL3 builds its X11, Wayland, input-method and gamepad support against, and a
+          Vulkan loader, lavapipe and the validation layer for the Renderer's GPU tests
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev \
             libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev \
-            libegl-dev libdbus-1-dev libibus-1.0-dev libudev-dev
+            libegl-dev libdbus-1-dev libibus-1.0-dev libudev-dev \
+            libvulkan1 mesa-vulkan-drivers vulkan-validationlayers
       - name: Configure (warnings as errors)
         run: cmake --preset ci-${{ matrix.compiler }}
       - name: Build
         run: cmake --build --preset ci-${{ matrix.compiler }}
-      - name: Test (module, build, checks and programs)
+      - name: Test (module, build, checks and programs; the Renderer's on lavapipe)
         run: ctest --preset ci-${{ matrix.compiler }}
 
   headless:

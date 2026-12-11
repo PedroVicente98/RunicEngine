@@ -6,4 +6,4 @@ the build otherwise. Filled by REN-1.
 
 | File | Holds |
 | --- | --- |
-| `WindowSurfaces.cpp` | From Runic::Window: the instance extensions a surface needs, the window's surface for a screen, its drawable size. |
+| `WindowSurfaces.hpp`, `.cpp` | From Runic::Window: the instance extensions a surface needs, the window's surface for a screen, its drawable size. |

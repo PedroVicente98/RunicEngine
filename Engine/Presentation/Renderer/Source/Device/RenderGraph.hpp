@@ -53,6 +53,11 @@
 
 namespace Runic::Renderer::Detail {
 
+// No command, list node, barrier or label: Godot's -1 in the graph's indices.
+inline constexpr std::int32_t kNoGraphIndex = -1;
+// A tracker no frame has used yet.
+inline constexpr std::int64_t kNoGraphFrame = -1;
+
 class RenderGraph {
   public:
     enum class ResourceUsage : std::uint8_t {
@@ -76,14 +81,14 @@ class RenderGraph {
     // The graph's view of one buffer or texture: how the last command used it and which commands
     // of this frame wrote or read it. The device keeps one per resource.
     struct ResourceTracker {
-        std::int64_t commandFrame = -1;
+        std::int64_t commandFrame = kNoGraphFrame;
         PipelineStages previousFrameStages = PipelineStages::None;
         PipelineStages currentFrameStages = PipelineStages::None;
-        std::int32_t readCommandListIndex = -1;
-        std::int32_t writeCommandIndex = -1;
-        std::int32_t drawListIndex = -1;
+        std::int32_t readCommandListIndex = kNoGraphIndex;
+        std::int32_t writeCommandIndex = kNoGraphIndex;
+        std::int32_t drawListIndex = kNoGraphIndex;
         ResourceUsage drawListUsage = ResourceUsage::None;
-        std::int32_t computeListIndex = -1;
+        std::int32_t computeListIndex = kNoGraphIndex;
         ResourceUsage computeListUsage = ResourceUsage::None;
         ResourceUsage usage = ResourceUsage::None;
         BarrierAccess usageAccess = BarrierAccess::None;
@@ -96,10 +101,10 @@ class RenderGraph {
                 commandFrame = newCommandFrame;
                 previousFrameStages = currentFrameStages;
                 currentFrameStages = PipelineStages::None;
-                readCommandListIndex = -1;
-                writeCommandIndex = -1;
-                drawListIndex = -1;
-                computeListIndex = -1;
+                readCommandListIndex = kNoGraphIndex;
+                writeCommandIndex = kNoGraphIndex;
+                drawListIndex = kNoGraphIndex;
+                computeListIndex = kNoGraphIndex;
             }
         }
     };
@@ -117,6 +122,7 @@ class RenderGraph {
     };
 
     explicit RenderGraph(DeviceDriver &driver);
+    ~RenderGraph(); // out of line: the sorted-command type is private to RenderGraph.cpp
 
     // Starts recording a frame: clears the previous frame's commands. Trackers keep their usage
     // (the layout a texture is in) across frames.
@@ -211,8 +217,8 @@ class RenderGraph {
                                         bool fullMemoryBarrier);
 
     struct CommandListNode {
-        std::int32_t commandIndex = -1;
-        std::int32_t nextListIndex = -1;
+        std::int32_t commandIndex = kNoGraphIndex;
+        std::int32_t nextListIndex = kNoGraphIndex;
     };
 
     struct InstructionList {
@@ -249,8 +255,8 @@ class RenderGraph {
     std::vector<CommandListNode> m_CommandListNodes;
     std::uint32_t m_CommandCount = 0;
     std::uint32_t m_CommandLabelCount = 0;
-    std::int32_t m_CommandLabelIndex = -1;
-    std::int32_t m_CommandSynchronizationIndex = -1;
+    std::int32_t m_CommandLabelIndex = kNoGraphIndex;
+    std::int32_t m_CommandSynchronizationIndex = kNoGraphIndex;
     bool m_CommandSynchronizationPending = false;
     std::int64_t m_TrackingFrame = 0;
 

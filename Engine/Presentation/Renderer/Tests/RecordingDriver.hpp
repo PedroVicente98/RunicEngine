@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Runic::Renderer::Testing {
@@ -28,6 +29,9 @@ struct RecordedCall {
     std::uint64_t object = 0;
     std::string label;
     RecordedBarrier barrier;
+
+    RecordedCall(std::string kind_, std::uint64_t object_ = 0, std::string label_ = {})
+        : kind(std::move(kind_)), object(object_), label(std::move(label_)) {}
 };
 
 class RecordingDriver final : public DeviceDriver {

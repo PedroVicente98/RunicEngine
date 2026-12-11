@@ -1,0 +1,1411 @@
+/**************************************************************************/
+/*  rendering_device_driver_vulkan.cpp                                    */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), drivers/vulkan/rendering_device_driver_vulkan.cpp; rewritten in Runic types.
+
+#include "Drivers/Vulkan/VulkanDriver.hpp"
+
+#include "Assert.hpp"
+#include "Log.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <format>
+#include <limits>
+#include <string>
+
+namespace Runic::Renderer::Detail {
+
+namespace {
+
+constexpr float kQueuePriority = 1.0f;
+constexpr std::uint64_t kWaitForever = std::numeric_limits<std::uint64_t>::max();
+constexpr std::uint32_t kNoImage = std::numeric_limits<std::uint32_t>::max();
+constexpr std::uint32_t kWindowDefinedExtent = std::numeric_limits<std::uint32_t>::max();
+constexpr const char *kShaderEntryPoint = "main";
+constexpr std::uint32_t kSingleBinding = 1;
+// Vulkan calls take arrays; these pass exactly one structure (a queue, a set, a pipeline, a fence...).
+constexpr std::uint32_t kOneItem = 1;
+constexpr std::uint32_t kFirstQueue = 0;
+constexpr std::uint32_t kFirstSubpass = 0;
+constexpr std::uint32_t kFirstMip = 0;
+constexpr std::uint32_t kFirstLayer = 0;
+constexpr std::uint32_t kOneDepthSlice = 1;
+constexpr VkDeviceSize kFromStart = 0;
+constexpr std::uint32_t kPushConstantsStart = 0;
+constexpr std::uint32_t kNoDescriptorCopies = 0;
+constexpr VkFlags kNoFlags = 0;
+constexpr std::uint32_t kNoDynamicOffsets = 0;
+constexpr std::uint32_t kFirstVertex = 0;
+constexpr std::uint32_t kFirstInstance = 0;
+constexpr std::uint32_t kStrideSetBelow = 0;
+constexpr VkAccessFlags kNoAccess = 0;
+constexpr std::uint32_t kVertexBinding = 0;
+constexpr std::uint32_t kFirstViewport = 0;
+constexpr std::uint32_t kOneViewport = 1;
+constexpr std::uint32_t kOneLayer = 1;
+constexpr std::uint32_t kOneMip = 1;
+constexpr float kMinDepth = 0.0f;
+constexpr float kMaxDepth = 1.0f;
+constexpr float kLineWidth = 1.0f;
+
+// ---- the objects behind the driver IDs ----
+
+struct Buffer {
+    VkBuffer handle = VK_NULL_HANDLE;
+    VmaAllocation allocation = VK_NULL_HANDLE;
+    VmaAllocationInfo info{};
+    MemoryKind memory = MemoryKind::GpuOnly;
+    std::uint64_t size = 0;
+};
+
+struct Texture {
+    VkImage image = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VmaAllocation allocation = VK_NULL_HANDLE; // none for a swapchain's image
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    Extent size;
+    bool depth = false;
+};
+
+struct Shader {
+    std::vector<VkShaderModule> modules;
+    std::vector<VkShaderStageFlagBits> stages;
+    std::vector<VkDescriptorSetLayout> setLayouts;
+    std::vector<std::vector<UniformBinding>> sets;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkShaderStageFlags pushConstantStages = 0;
+};
+
+struct UniformSet {
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+};
+
+struct Pipeline {
+    VkPipeline handle = VK_NULL_HANDLE;
+};
+
+struct Framebuffer {
+    VkFramebuffer handle = VK_NULL_HANDLE;
+    Extent size;
+};
+
+template <class T> T *As(std::uint64_t id) { return reinterpret_cast<T *>(id); }
+template <class T> std::uint64_t IdOf(T *object) { return reinterpret_cast<std::uint64_t>(object); }
+template <class T> std::uint64_t HandleId(T handle) { return reinterpret_cast<std::uint64_t>(handle); }
+
+VkFormat ToVk(DataFormat format) {
+    switch (format) {
+    case DataFormat::Undefined: return VK_FORMAT_UNDEFINED;
+    case DataFormat::R8G8B8A8Unorm: return VK_FORMAT_R8G8B8A8_UNORM;
+    case DataFormat::R8G8B8A8Srgb: return VK_FORMAT_R8G8B8A8_SRGB;
+    case DataFormat::B8G8R8A8Unorm: return VK_FORMAT_B8G8R8A8_UNORM;
+    case DataFormat::B8G8R8A8Srgb: return VK_FORMAT_B8G8R8A8_SRGB;
+    case DataFormat::R16G16B16A16Sfloat: return VK_FORMAT_R16G16B16A16_SFLOAT;
+    case DataFormat::R32Uint: return VK_FORMAT_R32_UINT;
+    case DataFormat::R32Sfloat: return VK_FORMAT_R32_SFLOAT;
+    case DataFormat::R32G32Sfloat: return VK_FORMAT_R32G32_SFLOAT;
+    case DataFormat::R32G32B32Sfloat: return VK_FORMAT_R32G32B32_SFLOAT;
+    case DataFormat::R32G32B32A32Sfloat: return VK_FORMAT_R32G32B32A32_SFLOAT;
+    case DataFormat::D32Sfloat: return VK_FORMAT_D32_SFLOAT;
+    }
+    return VK_FORMAT_UNDEFINED;
+}
+
+DataFormat FromVk(VkFormat format) {
+    switch (format) {
+    case VK_FORMAT_R8G8B8A8_UNORM: return DataFormat::R8G8B8A8Unorm;
+    case VK_FORMAT_R8G8B8A8_SRGB: return DataFormat::R8G8B8A8Srgb;
+    case VK_FORMAT_B8G8R8A8_UNORM: return DataFormat::B8G8R8A8Unorm;
+    case VK_FORMAT_B8G8R8A8_SRGB: return DataFormat::B8G8R8A8Srgb;
+    case VK_FORMAT_R16G16B16A16_SFLOAT: return DataFormat::R16G16B16A16Sfloat;
+    default: return DataFormat::Undefined;
+    }
+}
+
+VkImageLayout ToVk(TextureLayout layout) {
+    switch (layout) {
+    case TextureLayout::Undefined: return VK_IMAGE_LAYOUT_UNDEFINED;
+    case TextureLayout::General:
+    case TextureLayout::StorageOptimal: return VK_IMAGE_LAYOUT_GENERAL;
+    case TextureLayout::ColorAttachmentOptimal: return VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    case TextureLayout::DepthStencilAttachmentOptimal: return VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    case TextureLayout::DepthStencilReadOnlyOptimal: return VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    case TextureLayout::ShaderReadOnlyOptimal: return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    case TextureLayout::CopySrcOptimal:
+    case TextureLayout::ResolveSrcOptimal: return VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    case TextureLayout::CopyDstOptimal:
+    case TextureLayout::ResolveDstOptimal: return VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    case TextureLayout::PresentSrc: return VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    }
+    return VK_IMAGE_LAYOUT_UNDEFINED;
+}
+
+VkPipelineStageFlags ToVk(PipelineStages stages) {
+    struct Pair {
+        PipelineStages runic;
+        VkPipelineStageFlags vk;
+    };
+    static constexpr Pair kPairs[] = {
+        {PipelineStages::TopOfPipe, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT},
+        {PipelineStages::DrawIndirect, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT},
+        {PipelineStages::VertexInput, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT},
+        {PipelineStages::VertexShader, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT},
+        {PipelineStages::FragmentShader, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT},
+        {PipelineStages::EarlyFragmentTests, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT},
+        {PipelineStages::LateFragmentTests, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT},
+        {PipelineStages::ColorAttachmentOutput, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT},
+        {PipelineStages::ComputeShader, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT},
+        {PipelineStages::Copy, VK_PIPELINE_STAGE_TRANSFER_BIT},
+        {PipelineStages::BottomOfPipe, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT},
+        {PipelineStages::Resolve, VK_PIPELINE_STAGE_TRANSFER_BIT},
+        {PipelineStages::AllGraphics, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT},
+        {PipelineStages::AllCommands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT},
+        {PipelineStages::ClearStorage, VK_PIPELINE_STAGE_TRANSFER_BIT},
+    };
+    VkPipelineStageFlags flags = 0;
+    for (const Pair &pair : kPairs) {
+        if (HasAll(stages, pair.runic)) {
+            flags |= pair.vk;
+        }
+    }
+    return flags;
+}
+
+VkAccessFlags ToVk(BarrierAccess access) {
+    struct Pair {
+        BarrierAccess runic;
+        VkAccessFlags vk;
+    };
+    static constexpr Pair kPairs[] = {
+        {BarrierAccess::IndirectCommandRead, VK_ACCESS_INDIRECT_COMMAND_READ_BIT},
+        {BarrierAccess::IndexRead, VK_ACCESS_INDEX_READ_BIT},
+        {BarrierAccess::VertexAttributeRead, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT},
+        {BarrierAccess::UniformRead, VK_ACCESS_UNIFORM_READ_BIT},
+        {BarrierAccess::InputAttachmentRead, VK_ACCESS_INPUT_ATTACHMENT_READ_BIT},
+        {BarrierAccess::ShaderRead, VK_ACCESS_SHADER_READ_BIT},
+        {BarrierAccess::ShaderWrite, VK_ACCESS_SHADER_WRITE_BIT},
+        {BarrierAccess::ColorAttachmentRead, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT},
+        {BarrierAccess::ColorAttachmentWrite, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT},
+        {BarrierAccess::DepthStencilAttachmentRead, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT},
+        {BarrierAccess::DepthStencilAttachmentWrite, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT},
+        {BarrierAccess::CopyRead, VK_ACCESS_TRANSFER_READ_BIT},
+        {BarrierAccess::CopyWrite, VK_ACCESS_TRANSFER_WRITE_BIT},
+        {BarrierAccess::HostRead, VK_ACCESS_HOST_READ_BIT},
+        {BarrierAccess::HostWrite, VK_ACCESS_HOST_WRITE_BIT},
+        {BarrierAccess::MemoryRead, VK_ACCESS_MEMORY_READ_BIT},
+        {BarrierAccess::MemoryWrite, VK_ACCESS_MEMORY_WRITE_BIT},
+        {BarrierAccess::ResolveRead, VK_ACCESS_TRANSFER_READ_BIT},
+        {BarrierAccess::ResolveWrite, VK_ACCESS_TRANSFER_WRITE_BIT},
+    };
+    VkAccessFlags flags = 0;
+    for (const Pair &pair : kPairs) {
+        if (HasAll(access, pair.runic)) {
+            flags |= pair.vk;
+        }
+    }
+    return flags;
+}
+
+VkShaderStageFlagBits ToVk(ShaderStage stage) {
+    switch (stage) {
+    case ShaderStage::Vertex: return VK_SHADER_STAGE_VERTEX_BIT;
+    case ShaderStage::Fragment: return VK_SHADER_STAGE_FRAGMENT_BIT;
+    case ShaderStage::Compute: return VK_SHADER_STAGE_COMPUTE_BIT;
+    }
+    return VK_SHADER_STAGE_VERTEX_BIT;
+}
+
+VkShaderStageFlags ToVk(ShaderStages stages) {
+    VkShaderStageFlags flags = 0;
+    if (HasAll(stages, ShaderStages::Vertex)) {
+        flags |= VK_SHADER_STAGE_VERTEX_BIT;
+    }
+    if (HasAll(stages, ShaderStages::Fragment)) {
+        flags |= VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+    if (HasAll(stages, ShaderStages::Compute)) {
+        flags |= VK_SHADER_STAGE_COMPUTE_BIT;
+    }
+    return flags;
+}
+
+VkDescriptorType ToVk(UniformType type) {
+    switch (type) {
+    case UniformType::UniformBuffer: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    case UniformType::StorageBuffer: return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    case UniformType::StorageImage: return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    }
+    return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+}
+
+VkPrimitiveTopology ToVk(PrimitiveTopology topology) {
+    switch (topology) {
+    case PrimitiveTopology::Points: return VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+    case PrimitiveTopology::Lines: return VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+    case PrimitiveTopology::LineStrip: return VK_PRIMITIVE_TOPOLOGY_LINE_STRIP;
+    case PrimitiveTopology::Triangles: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    case PrimitiveTopology::TriangleStrip: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+    }
+    return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+}
+
+VkCullModeFlags ToVk(CullMode cull) {
+    switch (cull) {
+    case CullMode::None: return VK_CULL_MODE_NONE;
+    case CullMode::Front: return VK_CULL_MODE_FRONT_BIT;
+    case CullMode::Back: return VK_CULL_MODE_BACK_BIT;
+    }
+    return VK_CULL_MODE_NONE;
+}
+
+VkAttachmentLoadOp ToVk(AttachmentLoadOp load) {
+    switch (load) {
+    case AttachmentLoadOp::Load: return VK_ATTACHMENT_LOAD_OP_LOAD;
+    case AttachmentLoadOp::Clear: return VK_ATTACHMENT_LOAD_OP_CLEAR;
+    case AttachmentLoadOp::DontCare: return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    }
+    return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+}
+
+VkBufferUsageFlags ToVk(BufferUsage usage) {
+    // Every buffer can be the source and destination of a copy: uploads and readbacks use them.
+    VkBufferUsageFlags flags = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (HasAll(usage, BufferUsage::Uniform)) {
+        flags |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+    }
+    if (HasAll(usage, BufferUsage::Storage)) {
+        flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    }
+    if (HasAll(usage, BufferUsage::Vertex)) {
+        flags |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    }
+    if (HasAll(usage, BufferUsage::Index)) {
+        flags |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+    }
+    if (HasAll(usage, BufferUsage::Indirect)) {
+        flags |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+    }
+    return flags;
+}
+
+VkImageUsageFlags ToVk(TextureUsage usage) {
+    VkImageUsageFlags flags = 0;
+    if (HasAll(usage, TextureUsage::Sampling)) {
+        flags |= VK_IMAGE_USAGE_SAMPLED_BIT;
+    }
+    if (HasAll(usage, TextureUsage::ColorAttachment)) {
+        flags |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    }
+    if (HasAll(usage, TextureUsage::DepthStencilAttachment)) {
+        flags |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    }
+    if (HasAll(usage, TextureUsage::Storage)) {
+        flags |= VK_IMAGE_USAGE_STORAGE_BIT;
+    }
+    if (HasAll(usage, TextureUsage::CanUpdate) || HasAll(usage, TextureUsage::CanCopyTo)) {
+        flags |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    }
+    if (HasAll(usage, TextureUsage::CanCopyFrom)) {
+        flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    }
+    return flags;
+}
+
+VkImageAspectFlags AspectOf(bool depth) { return depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT; }
+
+VkRect2D ToVkRect(const PixelRect &rect) {
+    return {{rect.x, rect.y}, {rect.size.width, rect.size.height}};
+}
+
+std::string VersionText(std::uint32_t version) {
+    return std::format("{}.{}.{}", VK_API_VERSION_MAJOR(version), VK_API_VERSION_MINOR(version),
+                       VK_API_VERSION_PATCH(version));
+}
+
+} // namespace
+
+// ---- the swapchain ----
+
+struct VulkanDriver::SwapChain {
+    SurfaceId surface;
+    VkSwapchainKHR handle = VK_NULL_HANDLE;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkColorSpaceKHR colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    Extent extent;
+    std::vector<Texture *> images;
+    std::vector<DriverFramebufferId> framebuffers;
+    DriverRenderPassId renderPass;
+    // One semaphore per frame in flight for acquiring, one per image for presenting (the image's
+    // semaphore is free again when the image comes back from the presentation engine).
+    std::vector<VkSemaphore> acquireSemaphores;
+    std::vector<VkSemaphore> presentSemaphores;
+    std::uint32_t imageIndex = kNoImage;
+};
+
+// ---- device ----
+
+bool VulkanDriver::FindGraphicsQueueFamily(const VulkanGpu &gpu, std::uint32_t &family) {
+    std::uint32_t count = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(gpu.handle, &count, nullptr);
+    std::vector<VkQueueFamilyProperties> families(count);
+    vkGetPhysicalDeviceQueueFamilyProperties(gpu.handle, &count, families.data());
+    const VkQueueFlags wanted = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        if ((families[i].queueFlags & wanted) == wanted) {
+            family = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool VulkanDriver::CanPresent(const VulkanGpu &gpu, VkSurfaceKHR surface) {
+    std::uint32_t family = 0;
+    if (!FindGraphicsQueueFamily(gpu, family)) {
+        return false;
+    }
+    VkBool32 supported = VK_FALSE;
+    vkGetPhysicalDeviceSurfaceSupportKHR(gpu.handle, family, surface, &supported);
+    return supported == VK_TRUE;
+}
+
+Core::Result<std::unique_ptr<VulkanDriver>> VulkanDriver::Create(VulkanContext &context, const VulkanGpu &gpu,
+                                                                std::uint32_t framesInFlight) {
+    std::unique_ptr<VulkanDriver> driver(new VulkanDriver(context));
+    if (auto initialized = driver->Initialize(gpu, framesInFlight); !initialized) {
+        return initialized.GetError();
+    }
+    return driver;
+}
+
+Core::Result<void> VulkanDriver::Initialize(const VulkanGpu &gpu, std::uint32_t framesInFlight) {
+    m_PhysicalDevice = gpu.handle;
+    m_FramesInFlight = framesInFlight;
+    vkGetPhysicalDeviceProperties(m_PhysicalDevice, &m_Properties);
+    if (!FindGraphicsQueueFamily(gpu, m_QueueFamily)) {
+        return Core::Fail(std::format("{} has no graphics queue", gpu.name));
+    }
+
+    VkDeviceQueueCreateInfo queueInfo = VulkanStruct<VkDeviceQueueCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO);
+    queueInfo.queueFamilyIndex = m_QueueFamily;
+    queueInfo.queueCount = kOneItem;
+    queueInfo.pQueuePriorities = &kQueuePriority;
+
+    std::vector<const char *> extensions;
+    std::uint32_t count = 0;
+    vkEnumerateDeviceExtensionProperties(m_PhysicalDevice, nullptr, &count, nullptr);
+    std::vector<VkExtensionProperties> available(count);
+    vkEnumerateDeviceExtensionProperties(m_PhysicalDevice, nullptr, &count, available.data());
+    const bool hasSwapchain = std::any_of(available.begin(), available.end(), [](const VkExtensionProperties &e) {
+        return std::strcmp(e.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
+    });
+    if (hasSwapchain && m_Context.SurfacesEnabled()) {
+        extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    }
+
+    VkDeviceCreateInfo createInfo = VulkanStruct<VkDeviceCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
+    createInfo.queueCreateInfoCount = kOneItem;
+    createInfo.pQueueCreateInfos = &queueInfo;
+    createInfo.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
+    createInfo.ppEnabledExtensionNames = extensions.data();
+    const VkResult created = vkCreateDevice(m_PhysicalDevice, &createInfo, nullptr, &m_Device);
+    if (created != VK_SUCCESS) {
+        return Core::Fail(std::format("vkCreateDevice failed on {} (VkResult {})", gpu.name, static_cast<int>(created)));
+    }
+    volkLoadDeviceTable(&m_Vk, m_Device);
+    m_Vk.vkGetDeviceQueue(m_Device, m_QueueFamily, kFirstQueue, &m_Queue);
+
+    VmaVulkanFunctions functions{};
+    functions.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
+    functions.vkGetDeviceProcAddr = vkGetDeviceProcAddr;
+    VmaAllocatorCreateInfo allocatorInfo{};
+    allocatorInfo.physicalDevice = m_PhysicalDevice;
+    allocatorInfo.device = m_Device;
+    allocatorInfo.instance = m_Context.Instance();
+    allocatorInfo.vulkanApiVersion = VK_API_VERSION_1_2;
+    allocatorInfo.pVulkanFunctions = &functions;
+    if (vmaCreateAllocator(&allocatorInfo, &m_Allocator) != VK_SUCCESS) {
+        return Core::Fail("vmaCreateAllocator failed");
+    }
+
+    const VkPhysicalDeviceLimits &limits = m_Properties.limits;
+    m_Capabilities.maxPushConstantBytes = limits.maxPushConstantsSize;
+    m_Capabilities.minUniformBufferOffsetAlignment = limits.minUniformBufferOffsetAlignment;
+    m_Capabilities.minStorageBufferOffsetAlignment = limits.minStorageBufferOffsetAlignment;
+    m_Capabilities.bufferImageCopyOffsetAlignment = limits.optimalBufferCopyOffsetAlignment;
+    return {};
+}
+
+VulkanDriver::~VulkanDriver() {
+    if (m_Device != VK_NULL_HANDLE) {
+        m_Vk.vkDeviceWaitIdle(m_Device);
+    }
+    if (m_Allocator != VK_NULL_HANDLE) {
+        vmaDestroyAllocator(m_Allocator);
+    }
+    if (m_Device != VK_NULL_HANDLE) {
+        m_Vk.vkDestroyDevice(m_Device, nullptr);
+    }
+}
+
+std::string VulkanDriver::ApiVersionText() const { return VersionText(m_Properties.apiVersion); }
+
+// ---- buffers ----
+
+DriverBufferId VulkanDriver::BufferCreate(std::uint64_t size, BufferUsage usage, MemoryKind memory) {
+    VkBufferCreateInfo createInfo = VulkanStruct<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
+    createInfo.size = size;
+    createInfo.usage = ToVk(usage);
+    createInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationCreateInfo allocationInfo{};
+    allocationInfo.usage = VMA_MEMORY_USAGE_AUTO;
+    switch (memory) {
+    case MemoryKind::GpuOnly: break;
+    case MemoryKind::Upload:
+        allocationInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        allocationInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+        break;
+    case MemoryKind::Readback:
+        allocationInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        allocationInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+        break;
+    }
+
+    auto *buffer = new Buffer();
+    buffer->memory = memory;
+    buffer->size = size;
+    const VkResult result =
+        vmaCreateBuffer(m_Allocator, &createInfo, &allocationInfo, &buffer->handle, &buffer->allocation, &buffer->info);
+    if (result != VK_SUCCESS) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: could not create a buffer of {} bytes (VkResult {})", size,
+                        static_cast<int>(result));
+        delete buffer;
+        return {};
+    }
+    return DriverBufferId{IdOf(buffer)};
+}
+
+void VulkanDriver::BufferFree(DriverBufferId id) {
+    Buffer *buffer = As<Buffer>(id.id);
+    vmaDestroyBuffer(m_Allocator, buffer->handle, buffer->allocation);
+    delete buffer;
+}
+
+std::byte *VulkanDriver::BufferMap(DriverBufferId id) {
+    Buffer *buffer = As<Buffer>(id.id);
+    RUNIC_ASSERT_MSG(buffer->memory != MemoryKind::GpuOnly, "only upload and readback buffers map");
+    if (buffer->memory == MemoryKind::Readback) {
+        vmaInvalidateAllocation(m_Allocator, buffer->allocation, kFromStart, VK_WHOLE_SIZE);
+    }
+    return static_cast<std::byte *>(buffer->info.pMappedData);
+}
+
+void VulkanDriver::BufferUnmap(DriverBufferId id) {
+    Buffer *buffer = As<Buffer>(id.id);
+    if (buffer->memory == MemoryKind::Upload) {
+        vmaFlushAllocation(m_Allocator, buffer->allocation, kFromStart, VK_WHOLE_SIZE);
+    }
+}
+
+// ---- textures ----
+
+DriverTextureId VulkanDriver::TextureCreate(const TextureSpec &spec) {
+    auto *texture = new Texture();
+    texture->format = ToVk(spec.format);
+    texture->size = spec.size;
+    texture->depth = IsDepthFormat(spec.format);
+
+    VkImageCreateInfo imageInfo = VulkanStruct<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = texture->format;
+    imageInfo.extent = {spec.size.width, spec.size.height, kOneDepthSlice};
+    imageInfo.mipLevels = kOneMip;
+    imageInfo.arrayLayers = kOneLayer;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage = ToVk(spec.usage);
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VmaAllocationCreateInfo allocationInfo{};
+    allocationInfo.usage = VMA_MEMORY_USAGE_AUTO;
+    VkResult result = vmaCreateImage(m_Allocator, &imageInfo, &allocationInfo, &texture->image, &texture->allocation, nullptr);
+    if (result != VK_SUCCESS) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: could not create a {}x{} texture (VkResult {})", spec.size.width,
+                        spec.size.height, static_cast<int>(result));
+        delete texture;
+        return {};
+    }
+
+    VkImageViewCreateInfo viewInfo = VulkanStruct<VkImageViewCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
+    viewInfo.image = texture->image;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = texture->format;
+    viewInfo.subresourceRange = {AspectOf(texture->depth), kFirstMip, kOneMip, kFirstLayer, kOneLayer};
+    result = m_Vk.vkCreateImageView(m_Device, &viewInfo, nullptr, &texture->view);
+    if (result != VK_SUCCESS) {
+        vmaDestroyImage(m_Allocator, texture->image, texture->allocation);
+        delete texture;
+        return {};
+    }
+    return DriverTextureId{IdOf(texture)};
+}
+
+void VulkanDriver::TextureFree(DriverTextureId id) {
+    Texture *texture = As<Texture>(id.id);
+    m_Vk.vkDestroyImageView(m_Device, texture->view, nullptr);
+    if (texture->allocation != VK_NULL_HANDLE) {
+        vmaDestroyImage(m_Allocator, texture->image, texture->allocation);
+    }
+    delete texture;
+}
+
+// ---- shaders, uniform sets and pipelines ----
+
+DriverShaderId VulkanDriver::ShaderCreate(const ShaderSpec &spec) {
+    auto *shader = new Shader();
+    const auto fail = [&](const char *what) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: shader {}: {}", spec.name, what);
+        ShaderFree(DriverShaderId{IdOf(shader)});
+        return DriverShaderId{};
+    };
+    VkShaderStageFlags allStages = 0;
+    for (const ShaderStageCode &stage : spec.stages) {
+        VkShaderModuleCreateInfo moduleInfo = VulkanStruct<VkShaderModuleCreateInfo>(VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
+        moduleInfo.codeSize = stage.spirv.size_bytes();
+        moduleInfo.pCode = stage.spirv.data();
+        VkShaderModule module = VK_NULL_HANDLE;
+        if (m_Vk.vkCreateShaderModule(m_Device, &moduleInfo, nullptr, &module) != VK_SUCCESS) {
+            return fail("vkCreateShaderModule failed");
+        }
+        shader->modules.push_back(module);
+        shader->stages.push_back(ToVk(stage.stage));
+        allStages |= ToVk(stage.stage);
+    }
+    shader->sets = spec.uniformSets;
+    for (const std::vector<UniformBinding> &set : spec.uniformSets) {
+        std::vector<VkDescriptorSetLayoutBinding> bindings;
+        for (const UniformBinding &binding : set) {
+            bindings.push_back({binding.binding, ToVk(binding.type), kSingleBinding, ToVk(binding.stages), nullptr});
+        }
+        VkDescriptorSetLayoutCreateInfo layoutInfo = VulkanStruct<VkDescriptorSetLayoutCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
+        layoutInfo.bindingCount = static_cast<std::uint32_t>(bindings.size());
+        layoutInfo.pBindings = bindings.data();
+        VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+        if (m_Vk.vkCreateDescriptorSetLayout(m_Device, &layoutInfo, nullptr, &layout) != VK_SUCCESS) {
+            return fail("vkCreateDescriptorSetLayout failed");
+        }
+        shader->setLayouts.push_back(layout);
+    }
+    VkPushConstantRange pushRange{allStages, kPushConstantsStart, spec.pushConstantBytes};
+    VkPipelineLayoutCreateInfo layoutInfo = VulkanStruct<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
+    layoutInfo.setLayoutCount = static_cast<std::uint32_t>(shader->setLayouts.size());
+    layoutInfo.pSetLayouts = shader->setLayouts.data();
+    if (spec.pushConstantBytes > 0) {
+        layoutInfo.pushConstantRangeCount = kOneItem;
+        layoutInfo.pPushConstantRanges = &pushRange;
+        shader->pushConstantStages = allStages;
+    }
+    if (m_Vk.vkCreatePipelineLayout(m_Device, &layoutInfo, nullptr, &shader->layout) != VK_SUCCESS) {
+        return fail("vkCreatePipelineLayout failed");
+    }
+    return DriverShaderId{IdOf(shader)};
+}
+
+void VulkanDriver::ShaderFree(DriverShaderId id) {
+    Shader *shader = As<Shader>(id.id);
+    for (VkShaderModule module : shader->modules) {
+        m_Vk.vkDestroyShaderModule(m_Device, module, nullptr);
+    }
+    for (VkDescriptorSetLayout layout : shader->setLayouts) {
+        m_Vk.vkDestroyDescriptorSetLayout(m_Device, layout, nullptr);
+    }
+    if (shader->layout != VK_NULL_HANDLE) {
+        m_Vk.vkDestroyPipelineLayout(m_Device, shader->layout, nullptr);
+    }
+    delete shader;
+}
+
+DriverUniformSetId VulkanDriver::UniformSetCreate(std::span<const DriverUniform> uniforms, DriverShaderId shaderId,
+                                                  std::uint32_t setIndex) {
+    const Shader *shader = As<Shader>(shaderId.id);
+    if (setIndex >= shader->setLayouts.size()) {
+        return {};
+    }
+    // One pool per set, sized for it (Godot pools sets by layout; a later rung brings that back).
+    std::vector<VkDescriptorPoolSize> sizes;
+    for (const DriverUniform &uniform : uniforms) {
+        sizes.push_back({ToVk(uniform.type), kSingleBinding});
+    }
+    auto *set = new UniformSet();
+    VkDescriptorPoolCreateInfo poolInfo = VulkanStruct<VkDescriptorPoolCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO);
+    poolInfo.maxSets = kOneItem;
+    poolInfo.poolSizeCount = static_cast<std::uint32_t>(sizes.size());
+    poolInfo.pPoolSizes = sizes.data();
+    if (m_Vk.vkCreateDescriptorPool(m_Device, &poolInfo, nullptr, &set->pool) != VK_SUCCESS) {
+        delete set;
+        return {};
+    }
+    VkDescriptorSetAllocateInfo allocateInfo = VulkanStruct<VkDescriptorSetAllocateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO);
+    allocateInfo.descriptorPool = set->pool;
+    allocateInfo.descriptorSetCount = kOneItem;
+    allocateInfo.pSetLayouts = &shader->setLayouts[setIndex];
+    if (m_Vk.vkAllocateDescriptorSets(m_Device, &allocateInfo, &set->set) != VK_SUCCESS) {
+        m_Vk.vkDestroyDescriptorPool(m_Device, set->pool, nullptr);
+        delete set;
+        return {};
+    }
+
+    std::vector<VkDescriptorBufferInfo> bufferInfos(uniforms.size());
+    std::vector<VkDescriptorImageInfo> imageInfos(uniforms.size());
+    std::vector<VkWriteDescriptorSet> writes;
+    for (std::size_t i = 0; i < uniforms.size(); ++i) {
+        const DriverUniform &uniform = uniforms[i];
+        VkWriteDescriptorSet write = VulkanStruct<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
+        write.dstSet = set->set;
+        write.dstBinding = uniform.binding;
+        write.descriptorCount = kSingleBinding;
+        write.descriptorType = ToVk(uniform.type);
+        if (uniform.type == UniformType::StorageImage) {
+            imageInfos[i] = {VK_NULL_HANDLE, As<Texture>(uniform.texture.id)->view, VK_IMAGE_LAYOUT_GENERAL};
+            write.pImageInfo = &imageInfos[i];
+        } else {
+            bufferInfos[i] = {As<Buffer>(uniform.buffer.id)->handle, kFromStart, VK_WHOLE_SIZE};
+            write.pBufferInfo = &bufferInfos[i];
+        }
+        writes.push_back(write);
+    }
+    m_Vk.vkUpdateDescriptorSets(m_Device, static_cast<std::uint32_t>(writes.size()), writes.data(), kNoDescriptorCopies, nullptr);
+    return DriverUniformSetId{IdOf(set)};
+}
+
+void VulkanDriver::UniformSetFree(DriverUniformSetId id) {
+    UniformSet *set = As<UniformSet>(id.id);
+    m_Vk.vkDestroyDescriptorPool(m_Device, set->pool, nullptr);
+    delete set;
+}
+
+DriverPipelineId VulkanDriver::RenderPipelineCreate(const DriverRenderPipelineSpec &spec) {
+    const Shader *shader = As<Shader>(spec.shader.id);
+    std::vector<VkPipelineShaderStageCreateInfo> stages;
+    for (std::size_t i = 0; i < shader->modules.size(); ++i) {
+        VkPipelineShaderStageCreateInfo stage = VulkanStruct<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
+        stage.stage = shader->stages[i];
+        stage.module = shader->modules[i];
+        stage.pName = kShaderEntryPoint;
+        stages.push_back(stage);
+    }
+
+    VkVertexInputBindingDescription binding{kVertexBinding, kStrideSetBelow, VK_VERTEX_INPUT_RATE_VERTEX};
+    std::vector<VkVertexInputAttributeDescription> attributes;
+    VkPipelineVertexInputStateCreateInfo vertexInput = VulkanStruct<VkPipelineVertexInputStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO);
+    if (spec.vertexLayout != nullptr && !spec.vertexLayout->attributes.empty()) {
+        binding.stride = spec.vertexLayout->stride;
+        for (const VertexAttribute &attribute : spec.vertexLayout->attributes) {
+            attributes.push_back({attribute.location, kVertexBinding, ToVk(attribute.format), attribute.offset});
+        }
+        vertexInput.vertexBindingDescriptionCount = kSingleBinding;
+        vertexInput.pVertexBindingDescriptions = &binding;
+        vertexInput.vertexAttributeDescriptionCount = static_cast<std::uint32_t>(attributes.size());
+        vertexInput.pVertexAttributeDescriptions = attributes.data();
+    }
+
+    VkPipelineInputAssemblyStateCreateInfo assembly = VulkanStruct<VkPipelineInputAssemblyStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO);
+    assembly.topology = ToVk(spec.topology);
+    VkPipelineViewportStateCreateInfo viewport = VulkanStruct<VkPipelineViewportStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO);
+    viewport.viewportCount = kOneViewport;
+    viewport.scissorCount = kOneViewport;
+    VkPipelineRasterizationStateCreateInfo raster = VulkanStruct<VkPipelineRasterizationStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO);
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = ToVk(spec.cull);
+    raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
+    raster.lineWidth = kLineWidth;
+    VkPipelineMultisampleStateCreateInfo multisample = VulkanStruct<VkPipelineMultisampleStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO);
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo depth = VulkanStruct<VkPipelineDepthStencilStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO);
+    depth.depthTestEnable = spec.depthTest ? VK_TRUE : VK_FALSE;
+    depth.depthWriteEnable = spec.depthWrite ? VK_TRUE : VK_FALSE;
+    depth.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+    std::vector<VkPipelineColorBlendAttachmentState> blendAttachments(spec.colorAttachmentCount);
+    for (VkPipelineColorBlendAttachmentState &attachment : blendAttachments) {
+        attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                                    VK_COLOR_COMPONENT_A_BIT;
+    }
+    VkPipelineColorBlendStateCreateInfo blend = VulkanStruct<VkPipelineColorBlendStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO);
+    blend.attachmentCount = static_cast<std::uint32_t>(blendAttachments.size());
+    blend.pAttachments = blendAttachments.data();
+    const auto dynamicStates = std::to_array<VkDynamicState>({VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR});
+    VkPipelineDynamicStateCreateInfo dynamic = VulkanStruct<VkPipelineDynamicStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
+    dynamic.dynamicStateCount = static_cast<std::uint32_t>(dynamicStates.size());
+    dynamic.pDynamicStates = dynamicStates.data();
+
+    VkGraphicsPipelineCreateInfo createInfo = VulkanStruct<VkGraphicsPipelineCreateInfo>(VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
+    createInfo.stageCount = static_cast<std::uint32_t>(stages.size());
+    createInfo.pStages = stages.data();
+    createInfo.pVertexInputState = &vertexInput;
+    createInfo.pInputAssemblyState = &assembly;
+    createInfo.pViewportState = &viewport;
+    createInfo.pRasterizationState = &raster;
+    createInfo.pMultisampleState = &multisample;
+    createInfo.pDepthStencilState = &depth;
+    createInfo.pColorBlendState = &blend;
+    createInfo.pDynamicState = &dynamic;
+    createInfo.layout = shader->layout;
+    createInfo.renderPass = reinterpret_cast<VkRenderPass>(spec.renderPass.id);
+    auto *pipeline = new Pipeline();
+    if (m_Vk.vkCreateGraphicsPipelines(m_Device, VK_NULL_HANDLE, kOneItem, &createInfo, nullptr, &pipeline->handle) !=
+        VK_SUCCESS) {
+        delete pipeline;
+        return {};
+    }
+    return DriverPipelineId{IdOf(pipeline)};
+}
+
+DriverPipelineId VulkanDriver::ComputePipelineCreate(DriverShaderId shaderId) {
+    const Shader *shader = As<Shader>(shaderId.id);
+    if (shader->modules.size() != 1 || shader->stages[0] != VK_SHADER_STAGE_COMPUTE_BIT) {
+        return {};
+    }
+    VkComputePipelineCreateInfo createInfo = VulkanStruct<VkComputePipelineCreateInfo>(VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO);
+    createInfo.stage = VulkanStruct<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
+    createInfo.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    createInfo.stage.module = shader->modules[0];
+    createInfo.stage.pName = kShaderEntryPoint;
+    createInfo.layout = shader->layout;
+    auto *pipeline = new Pipeline();
+    if (m_Vk.vkCreateComputePipelines(m_Device, VK_NULL_HANDLE, kOneItem, &createInfo, nullptr, &pipeline->handle) !=
+        VK_SUCCESS) {
+        delete pipeline;
+        return {};
+    }
+    return DriverPipelineId{IdOf(pipeline)};
+}
+
+void VulkanDriver::PipelineFree(DriverPipelineId id) {
+    Pipeline *pipeline = As<Pipeline>(id.id);
+    m_Vk.vkDestroyPipeline(m_Device, pipeline->handle, nullptr);
+    delete pipeline;
+}
+
+// ---- render passes and framebuffers ----
+
+DriverRenderPassId VulkanDriver::RenderPassCreate(std::span<const RenderPassAttachment> attachments) {
+    std::vector<VkAttachmentDescription> descriptions;
+    std::vector<VkAttachmentReference> colorReferences;
+    VkAttachmentReference depthReference{};
+    bool hasDepth = false;
+    for (std::uint32_t i = 0; i < attachments.size(); ++i) {
+        const RenderPassAttachment &attachment = attachments[i];
+        VkAttachmentDescription description{};
+        description.format = ToVk(attachment.format);
+        description.samples = VK_SAMPLE_COUNT_1_BIT;
+        description.loadOp = ToVk(attachment.load);
+        description.storeOp = attachment.store == AttachmentStoreOp::Store ? VK_ATTACHMENT_STORE_OP_STORE
+                                                                           : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        description.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        description.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        description.initialLayout = ToVk(attachment.initialLayout);
+        description.finalLayout = ToVk(attachment.finalLayout);
+        descriptions.push_back(description);
+        if (IsDepthFormat(attachment.format)) {
+            depthReference = {i, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+            hasDepth = true;
+        } else {
+            colorReferences.push_back({i, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL});
+        }
+    }
+    VkSubpassDescription subpass{};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = static_cast<std::uint32_t>(colorReferences.size());
+    subpass.pColorAttachments = colorReferences.data();
+    subpass.pDepthStencilAttachment = hasDepth ? &depthReference : nullptr;
+
+    // A swapchain image is written after the acquire semaphore's wait (at the color output stage):
+    // the pass's layout transition must wait for it too (VkSubpassDependency from EXTERNAL).
+    VkSubpassDependency acquireDependency{};
+    acquireDependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+    acquireDependency.dstSubpass = kFirstSubpass;
+    acquireDependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    acquireDependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    acquireDependency.srcAccessMask = kNoAccess;
+    acquireDependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+    VkRenderPassCreateInfo createInfo = VulkanStruct<VkRenderPassCreateInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO);
+    createInfo.attachmentCount = static_cast<std::uint32_t>(descriptions.size());
+    createInfo.pAttachments = descriptions.data();
+    createInfo.subpassCount = kOneItem;
+    createInfo.pSubpasses = &subpass;
+    // Every pass carries it, swapchain or not: passes that differ in dependencies are incompatible,
+    // and a pipeline is made with the offscreen pass of the formats it draws to.
+    createInfo.dependencyCount = kOneItem;
+    createInfo.pDependencies = &acquireDependency;
+    VkRenderPass pass = VK_NULL_HANDLE;
+    if (m_Vk.vkCreateRenderPass(m_Device, &createInfo, nullptr, &pass) != VK_SUCCESS) {
+        return {};
+    }
+    return DriverRenderPassId{HandleId(pass)};
+}
+
+void VulkanDriver::RenderPassFree(DriverRenderPassId pass) {
+    m_Vk.vkDestroyRenderPass(m_Device, reinterpret_cast<VkRenderPass>(pass.id), nullptr);
+}
+
+DriverFramebufferId VulkanDriver::FramebufferCreate(DriverRenderPassId pass, std::span<const DriverTextureId> attachments,
+                                                    Extent size) {
+    std::vector<VkImageView> views;
+    for (DriverTextureId attachment : attachments) {
+        views.push_back(As<Texture>(attachment.id)->view);
+    }
+    VkFramebufferCreateInfo createInfo = VulkanStruct<VkFramebufferCreateInfo>(VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO);
+    createInfo.renderPass = reinterpret_cast<VkRenderPass>(pass.id);
+    createInfo.attachmentCount = static_cast<std::uint32_t>(views.size());
+    createInfo.pAttachments = views.data();
+    createInfo.width = size.width;
+    createInfo.height = size.height;
+    createInfo.layers = kOneLayer;
+    auto *framebuffer = new Framebuffer();
+    framebuffer->size = size;
+    if (m_Vk.vkCreateFramebuffer(m_Device, &createInfo, nullptr, &framebuffer->handle) != VK_SUCCESS) {
+        delete framebuffer;
+        return {};
+    }
+    return DriverFramebufferId{IdOf(framebuffer)};
+}
+
+void VulkanDriver::FramebufferFree(DriverFramebufferId id) {
+    Framebuffer *framebuffer = As<Framebuffer>(id.id);
+    m_Vk.vkDestroyFramebuffer(m_Device, framebuffer->handle, nullptr);
+    delete framebuffer;
+}
+
+// ---- synchronization ----
+
+DriverFenceId VulkanDriver::FenceCreate() {
+    VkFenceCreateInfo createInfo = VulkanStruct<VkFenceCreateInfo>(VK_STRUCTURE_TYPE_FENCE_CREATE_INFO);
+    VkFence fence = VK_NULL_HANDLE;
+    m_Vk.vkCreateFence(m_Device, &createInfo, nullptr, &fence);
+    return DriverFenceId{HandleId(fence)};
+}
+
+void VulkanDriver::FenceWait(DriverFenceId id) {
+    auto fence = reinterpret_cast<VkFence>(id.id);
+    m_Vk.vkWaitForFences(m_Device, kOneItem, &fence, VK_TRUE, kWaitForever);
+    m_Vk.vkResetFences(m_Device, kOneItem, &fence);
+}
+
+void VulkanDriver::FenceFree(DriverFenceId id) { m_Vk.vkDestroyFence(m_Device, reinterpret_cast<VkFence>(id.id), nullptr); }
+
+DriverSemaphoreId VulkanDriver::SemaphoreCreate() {
+    VkSemaphoreCreateInfo createInfo = VulkanStruct<VkSemaphoreCreateInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO);
+    VkSemaphore semaphore = VK_NULL_HANDLE;
+    m_Vk.vkCreateSemaphore(m_Device, &createInfo, nullptr, &semaphore);
+    return DriverSemaphoreId{HandleId(semaphore)};
+}
+
+void VulkanDriver::SemaphoreFree(DriverSemaphoreId id) {
+    m_Vk.vkDestroySemaphore(m_Device, reinterpret_cast<VkSemaphore>(id.id), nullptr);
+}
+
+DriverCommandPoolId VulkanDriver::CommandPoolCreate() {
+    VkCommandPoolCreateInfo createInfo = VulkanStruct<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
+    createInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    createInfo.queueFamilyIndex = m_QueueFamily;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    m_Vk.vkCreateCommandPool(m_Device, &createInfo, nullptr, &pool);
+    return DriverCommandPoolId{HandleId(pool)};
+}
+
+void VulkanDriver::CommandPoolReset(DriverCommandPoolId pool) {
+    m_Vk.vkResetCommandPool(m_Device, reinterpret_cast<VkCommandPool>(pool.id), kNoFlags);
+}
+
+void VulkanDriver::CommandPoolFree(DriverCommandPoolId pool) {
+    m_Vk.vkDestroyCommandPool(m_Device, reinterpret_cast<VkCommandPool>(pool.id), nullptr);
+}
+
+DriverCommandBufferId VulkanDriver::CommandBufferCreate(DriverCommandPoolId pool) {
+    VkCommandBufferAllocateInfo allocateInfo = VulkanStruct<VkCommandBufferAllocateInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
+    allocateInfo.commandPool = reinterpret_cast<VkCommandPool>(pool.id);
+    allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocateInfo.commandBufferCount = kOneItem;
+    VkCommandBuffer buffer = VK_NULL_HANDLE;
+    m_Vk.vkAllocateCommandBuffers(m_Device, &allocateInfo, &buffer);
+    return DriverCommandBufferId{HandleId(buffer)};
+}
+
+void VulkanDriver::CommandBufferBegin(DriverCommandBufferId buffer) {
+    VkCommandBufferBeginInfo beginInfo = VulkanStruct<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    m_Vk.vkBeginCommandBuffer(reinterpret_cast<VkCommandBuffer>(buffer.id), &beginInfo);
+}
+
+void VulkanDriver::CommandBufferEnd(DriverCommandBufferId buffer) {
+    m_Vk.vkEndCommandBuffer(reinterpret_cast<VkCommandBuffer>(buffer.id));
+}
+
+bool VulkanDriver::QueueExecuteAndPresent(std::span<const DriverCommandBufferId> buffers, DriverFenceId fence,
+                                          std::span<const DriverSwapChainId> swapChains) {
+    std::vector<VkCommandBuffer> commandBuffers;
+    for (DriverCommandBufferId buffer : buffers) {
+        commandBuffers.push_back(reinterpret_cast<VkCommandBuffer>(buffer.id));
+    }
+    std::vector<VkSemaphore> presentSemaphores;
+    for (DriverSwapChainId id : swapChains) {
+        const SwapChain *swapChain = As<SwapChain>(id.id);
+        presentSemaphores.push_back(swapChain->presentSemaphores[swapChain->imageIndex]);
+    }
+    // The command buffers wait for the acquired images where they first write them.
+    const std::vector<VkPipelineStageFlags> waitStages(m_PendingAcquireSemaphores.size(),
+                                                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    VkSubmitInfo submitInfo = VulkanStruct<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
+    submitInfo.waitSemaphoreCount = static_cast<std::uint32_t>(m_PendingAcquireSemaphores.size());
+    submitInfo.pWaitSemaphores = m_PendingAcquireSemaphores.data();
+    submitInfo.pWaitDstStageMask = waitStages.data();
+    submitInfo.commandBufferCount = static_cast<std::uint32_t>(commandBuffers.size());
+    submitInfo.pCommandBuffers = commandBuffers.data();
+    submitInfo.signalSemaphoreCount = static_cast<std::uint32_t>(presentSemaphores.size());
+    submitInfo.pSignalSemaphores = presentSemaphores.data();
+    const VkResult submitted = m_Vk.vkQueueSubmit(m_Queue, kOneItem, &submitInfo, reinterpret_cast<VkFence>(fence.id));
+    m_PendingAcquireSemaphores.clear();
+    RUNIC_ASSERT_MSG(submitted != VK_ERROR_DEVICE_LOST, "RUNIC: the Vulkan device was lost");
+    if (submitted != VK_SUCCESS) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: vkQueueSubmit failed (VkResult {})", static_cast<int>(submitted));
+        return false;
+    }
+    if (swapChains.empty()) {
+        return true;
+    }
+
+    std::vector<VkSwapchainKHR> handles;
+    std::vector<std::uint32_t> imageIndices;
+    for (DriverSwapChainId id : swapChains) {
+        const SwapChain *swapChain = As<SwapChain>(id.id);
+        handles.push_back(swapChain->handle);
+        imageIndices.push_back(swapChain->imageIndex);
+    }
+    std::vector<VkResult> results(handles.size(), VK_SUCCESS);
+    VkPresentInfoKHR presentInfo = VulkanStruct<VkPresentInfoKHR>(VK_STRUCTURE_TYPE_PRESENT_INFO_KHR);
+    presentInfo.waitSemaphoreCount = static_cast<std::uint32_t>(presentSemaphores.size());
+    presentInfo.pWaitSemaphores = presentSemaphores.data();
+    presentInfo.swapchainCount = static_cast<std::uint32_t>(handles.size());
+    presentInfo.pSwapchains = handles.data();
+    presentInfo.pImageIndices = imageIndices.data();
+    presentInfo.pResults = results.data();
+    const VkResult presented = m_Vk.vkQueuePresentKHR(m_Queue, &presentInfo);
+
+    bool anyOutOfDate = false;
+    for (std::size_t i = 0; i < swapChains.size(); ++i) {
+        SwapChain *swapChain = As<SwapChain>(swapChains[i].id);
+        swapChain->imageIndex = kNoImage;
+        if (results[i] == VK_ERROR_OUT_OF_DATE_KHR || results[i] == VK_SUBOPTIMAL_KHR) {
+            m_Context.SurfaceSetNeedsResize(swapChain->surface, true);
+            anyOutOfDate = true;
+        }
+    }
+    if (presented != VK_SUCCESS && presented != VK_SUBOPTIMAL_KHR && presented != VK_ERROR_OUT_OF_DATE_KHR) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: vkQueuePresentKHR failed (VkResult {})", static_cast<int>(presented));
+    }
+    return !anyOutOfDate;
+}
+
+void VulkanDriver::WaitIdle() { m_Vk.vkDeviceWaitIdle(m_Device); }
+
+// ---- swapchains ----
+
+DriverSwapChainId VulkanDriver::SwapChainCreate(SurfaceId surface) {
+    auto *swapChain = new SwapChain();
+    swapChain->surface = surface;
+    for (std::uint32_t i = 0; i < m_FramesInFlight; ++i) {
+        swapChain->acquireSemaphores.push_back(reinterpret_cast<VkSemaphore>(SemaphoreCreate().id));
+    }
+    return DriverSwapChainId{IdOf(swapChain)};
+}
+
+void VulkanDriver::SwapChainRelease(SwapChain &swapChain) {
+    for (DriverFramebufferId framebuffer : swapChain.framebuffers) {
+        FramebufferFree(framebuffer);
+    }
+    for (Texture *image : swapChain.images) {
+        TextureFree(DriverTextureId{IdOf(image)});
+    }
+    for (VkSemaphore semaphore : swapChain.presentSemaphores) {
+        m_Vk.vkDestroySemaphore(m_Device, semaphore, nullptr);
+    }
+    swapChain.framebuffers.clear();
+    swapChain.images.clear();
+    swapChain.presentSemaphores.clear();
+    swapChain.imageIndex = kNoImage;
+}
+
+bool VulkanDriver::SwapChainResize(DriverSwapChainId id, std::uint32_t desiredImageCount) {
+    SwapChain *swapChain = As<SwapChain>(id.id);
+    const VkSurfaceKHR surface = m_Context.SurfaceHandle(swapChain->surface);
+
+    VkSurfaceCapabilitiesKHR capabilities{};
+    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_PhysicalDevice, surface, &capabilities);
+    Extent extent{capabilities.currentExtent.width, capabilities.currentExtent.height};
+    if (capabilities.currentExtent.width == kWindowDefinedExtent) {
+        // The window decides (Wayland, headless): its drawable size, within the surface's limits.
+        const Extent windowSize = m_Context.SurfaceSize(swapChain->surface);
+        extent.width = std::clamp(windowSize.width, capabilities.minImageExtent.width, capabilities.maxImageExtent.width);
+        extent.height =
+            std::clamp(windowSize.height, capabilities.minImageExtent.height, capabilities.maxImageExtent.height);
+    }
+    if (extent.width == 0 || extent.height == 0) {
+        return false; // minimized: no swapchain until the window has an area again
+    }
+
+    // Format: an 8-bit UNORM format in sRGB space, as Godot prefers.
+    std::uint32_t formatCount = 0;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(m_PhysicalDevice, surface, &formatCount, nullptr);
+    std::vector<VkSurfaceFormatKHR> formats(formatCount);
+    vkGetPhysicalDeviceSurfaceFormatsKHR(m_PhysicalDevice, surface, &formatCount, formats.data());
+    if (formats.empty()) {
+        return false;
+    }
+    VkSurfaceFormatKHR chosen = formats[0];
+    for (const VkSurfaceFormatKHR &format : formats) {
+        if ((format.format == VK_FORMAT_B8G8R8A8_UNORM || format.format == VK_FORMAT_R8G8B8A8_UNORM) &&
+            format.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+            chosen = format;
+            break;
+        }
+    }
+
+    std::uint32_t imageCount = std::max(desiredImageCount, capabilities.minImageCount);
+    if (capabilities.maxImageCount > 0) {
+        imageCount = std::min(imageCount, capabilities.maxImageCount);
+    }
+    VkCompositeAlphaFlagBitsKHR compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    if ((capabilities.supportedCompositeAlpha & compositeAlpha) == 0) {
+        compositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    }
+
+    VkSwapchainCreateInfoKHR createInfo = VulkanStruct<VkSwapchainCreateInfoKHR>(VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR);
+    createInfo.surface = surface;
+    createInfo.minImageCount = imageCount;
+    createInfo.imageFormat = chosen.format;
+    createInfo.imageColorSpace = chosen.colorSpace;
+    createInfo.imageExtent = {extent.width, extent.height};
+    createInfo.imageArrayLayers = kOneLayer;
+    createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    createInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    createInfo.preTransform = capabilities.currentTransform;
+    createInfo.compositeAlpha = compositeAlpha;
+    createInfo.presentMode = VK_PRESENT_MODE_FIFO_KHR; // vsync; the only mode every driver has
+    createInfo.clipped = VK_TRUE;
+    createInfo.oldSwapchain = swapChain->handle;
+    VkSwapchainKHR handle = VK_NULL_HANDLE;
+    const VkResult created = m_Vk.vkCreateSwapchainKHR(m_Device, &createInfo, nullptr, &handle);
+    // The old swapchain and its images go whether or not the new one came.
+    SwapChainRelease(*swapChain);
+    if (swapChain->handle != VK_NULL_HANDLE) {
+        m_Vk.vkDestroySwapchainKHR(m_Device, swapChain->handle, nullptr);
+        swapChain->handle = VK_NULL_HANDLE;
+    }
+    if (created != VK_SUCCESS) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: vkCreateSwapchainKHR failed (VkResult {})", static_cast<int>(created));
+        return false;
+    }
+    swapChain->handle = handle;
+    swapChain->format = chosen.format;
+    swapChain->colorSpace = chosen.colorSpace;
+    swapChain->extent = extent;
+
+    if (!swapChain->renderPass) {
+        const RenderPassAttachment attachment{FromVk(chosen.format), AttachmentLoadOp::Clear, AttachmentStoreOp::Store,
+                                              TextureLayout::Undefined, TextureLayout::PresentSrc};
+        swapChain->renderPass = RenderPassCreate({&attachment, kOneItem});
+    }
+
+    std::uint32_t count = 0;
+    m_Vk.vkGetSwapchainImagesKHR(m_Device, handle, &count, nullptr);
+    std::vector<VkImage> images(count);
+    m_Vk.vkGetSwapchainImagesKHR(m_Device, handle, &count, images.data());
+    for (VkImage image : images) {
+        auto *texture = new Texture();
+        texture->image = image;
+        texture->format = chosen.format;
+        texture->size = extent;
+        VkImageViewCreateInfo viewInfo = VulkanStruct<VkImageViewCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
+        viewInfo.image = image;
+        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        viewInfo.format = chosen.format;
+        viewInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, kFirstMip, kOneMip, kFirstLayer, kOneLayer};
+        m_Vk.vkCreateImageView(m_Device, &viewInfo, nullptr, &texture->view);
+        swapChain->images.push_back(texture);
+        const DriverTextureId textureId{IdOf(texture)};
+        swapChain->framebuffers.push_back(FramebufferCreate(swapChain->renderPass, {&textureId, kOneItem}, extent));
+        swapChain->presentSemaphores.push_back(reinterpret_cast<VkSemaphore>(SemaphoreCreate().id));
+    }
+    m_Context.SurfaceSetNeedsResize(swapChain->surface, false);
+    return true;
+}
+
+DriverFramebufferId VulkanDriver::SwapChainAcquireFramebuffer(DriverSwapChainId id, std::uint32_t frameIndex,
+                                                              bool &resizeRequired) {
+    SwapChain *swapChain = As<SwapChain>(id.id);
+    if (swapChain->handle == VK_NULL_HANDLE || m_Context.SurfaceNeedsResize(swapChain->surface)) {
+        resizeRequired = true;
+        return {};
+    }
+    VkSemaphore semaphore = swapChain->acquireSemaphores[frameIndex % swapChain->acquireSemaphores.size()];
+    const VkResult result =
+        m_Vk.vkAcquireNextImageKHR(m_Device, swapChain->handle, kWaitForever, semaphore, VK_NULL_HANDLE, &swapChain->imageIndex);
+    if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+        // The semaphore was not signaled: it stays usable.
+        resizeRequired = true;
+        return {};
+    }
+    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: vkAcquireNextImageKHR failed (VkResult {})", static_cast<int>(result));
+        return {};
+    }
+    m_PendingAcquireSemaphores.push_back(semaphore);
+    return swapChain->framebuffers[swapChain->imageIndex];
+}
+
+DriverRenderPassId VulkanDriver::SwapChainRenderPass(DriverSwapChainId id) { return As<SwapChain>(id.id)->renderPass; }
+DataFormat VulkanDriver::SwapChainFormat(DriverSwapChainId id) { return FromVk(As<SwapChain>(id.id)->format); }
+Extent VulkanDriver::SwapChainExtent(DriverSwapChainId id) { return As<SwapChain>(id.id)->extent; }
+std::uint32_t VulkanDriver::SwapChainImageCount(DriverSwapChainId id) {
+    return static_cast<std::uint32_t>(As<SwapChain>(id.id)->images.size());
+}
+
+void VulkanDriver::SwapChainFree(DriverSwapChainId id) {
+    SwapChain *swapChain = As<SwapChain>(id.id);
+    SwapChainRelease(*swapChain);
+    if (swapChain->handle != VK_NULL_HANDLE) {
+        m_Vk.vkDestroySwapchainKHR(m_Device, swapChain->handle, nullptr);
+    }
+    if (swapChain->renderPass) {
+        RenderPassFree(swapChain->renderPass);
+    }
+    for (VkSemaphore semaphore : swapChain->acquireSemaphores) {
+        m_Vk.vkDestroySemaphore(m_Device, semaphore, nullptr);
+    }
+    delete swapChain;
+}
+
+// ---- commands ----
+
+void VulkanDriver::CommandPipelineBarrier(DriverCommandBufferId buffer, PipelineStages srcStages,
+                                          PipelineStages dstStages, std::span<const MemoryBarrier> memoryBarriers,
+                                          std::span<const BufferBarrier> bufferBarriers,
+                                          std::span<const TextureBarrier> textureBarriers) {
+    std::vector<VkMemoryBarrier> memory;
+    for (const MemoryBarrier &barrier : memoryBarriers) {
+        VkMemoryBarrier vk = VulkanStruct<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
+        vk.srcAccessMask = ToVk(barrier.srcAccess);
+        vk.dstAccessMask = ToVk(barrier.dstAccess);
+        memory.push_back(vk);
+    }
+    std::vector<VkBufferMemoryBarrier> buffers;
+    for (const BufferBarrier &barrier : bufferBarriers) {
+        VkBufferMemoryBarrier vk = VulkanStruct<VkBufferMemoryBarrier>(VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER);
+        vk.srcAccessMask = ToVk(barrier.srcAccess);
+        vk.dstAccessMask = ToVk(barrier.dstAccess);
+        vk.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        vk.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        vk.buffer = As<Buffer>(barrier.buffer.id)->handle;
+        vk.offset = barrier.offset;
+        vk.size = barrier.size == kWholeBufferSize ? VK_WHOLE_SIZE : barrier.size;
+        buffers.push_back(vk);
+    }
+    std::vector<VkImageMemoryBarrier> images;
+    for (const TextureBarrier &barrier : textureBarriers) {
+        VkImageMemoryBarrier vk = VulkanStruct<VkImageMemoryBarrier>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
+        vk.srcAccessMask = ToVk(barrier.srcAccess);
+        vk.dstAccessMask = ToVk(barrier.dstAccess);
+        vk.oldLayout = ToVk(barrier.prevLayout);
+        vk.newLayout = ToVk(barrier.nextLayout);
+        vk.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        vk.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        vk.image = As<Texture>(barrier.texture.id)->image;
+        vk.subresourceRange = {AspectOf(barrier.depth), kFirstMip, kOneMip, kFirstLayer, kOneLayer};
+        images.push_back(vk);
+    }
+    m_Vk.vkCmdPipelineBarrier(reinterpret_cast<VkCommandBuffer>(buffer.id), ToVk(srcStages), ToVk(dstStages), kNoFlags,
+                              static_cast<std::uint32_t>(memory.size()), memory.data(),
+                              static_cast<std::uint32_t>(buffers.size()), buffers.data(),
+                              static_cast<std::uint32_t>(images.size()), images.data());
+}
+
+void VulkanDriver::CommandCopyBuffer(DriverCommandBufferId buffer, DriverBufferId src, DriverBufferId dst,
+                                     const BufferCopyRegion &region) {
+    const VkBufferCopy copy{region.srcOffset, region.dstOffset, region.size};
+    m_Vk.vkCmdCopyBuffer(reinterpret_cast<VkCommandBuffer>(buffer.id), As<Buffer>(src.id)->handle,
+                         As<Buffer>(dst.id)->handle, kOneItem, &copy);
+}
+
+void VulkanDriver::CommandCopyTextureToBuffer(DriverCommandBufferId buffer, DriverTextureId src, TextureLayout srcLayout,
+                                              DriverBufferId dst, const BufferTextureCopyRegion &region) {
+    VkBufferImageCopy copy{};
+    copy.bufferOffset = region.bufferOffset;
+    copy.imageSubresource = {AspectOf(region.depth), kFirstMip, kFirstLayer, kOneLayer};
+    copy.imageExtent = {region.size.width, region.size.height, kOneDepthSlice};
+    m_Vk.vkCmdCopyImageToBuffer(reinterpret_cast<VkCommandBuffer>(buffer.id), As<Texture>(src.id)->image,
+                                ToVk(srcLayout), As<Buffer>(dst.id)->handle, kOneItem, &copy);
+}
+
+void VulkanDriver::CommandBeginRenderPass(DriverCommandBufferId buffer, DriverRenderPassId pass,
+                                          DriverFramebufferId framebuffer, const PixelRect &region,
+                                          std::span<const ClearValue> clearValues) {
+    std::vector<VkClearValue> clears;
+    for (const ClearValue &value : clearValues) {
+        VkClearValue clear{};
+        std::memcpy(clear.color.float32, &value.color, sizeof(clear.color.float32));
+        clears.push_back(clear);
+    }
+    VkRenderPassBeginInfo beginInfo = VulkanStruct<VkRenderPassBeginInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
+    beginInfo.renderPass = reinterpret_cast<VkRenderPass>(pass.id);
+    beginInfo.framebuffer = As<Framebuffer>(framebuffer.id)->handle;
+    beginInfo.renderArea = ToVkRect(region);
+    beginInfo.clearValueCount = static_cast<std::uint32_t>(clears.size());
+    beginInfo.pClearValues = clears.data();
+    m_Vk.vkCmdBeginRenderPass(reinterpret_cast<VkCommandBuffer>(buffer.id), &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
+}
+
+void VulkanDriver::CommandEndRenderPass(DriverCommandBufferId buffer) {
+    m_Vk.vkCmdEndRenderPass(reinterpret_cast<VkCommandBuffer>(buffer.id));
+}
+
+void VulkanDriver::CommandSetViewport(DriverCommandBufferId buffer, const PixelRect &rect) {
+    const VkViewport viewport{static_cast<float>(rect.x), static_cast<float>(rect.y),
+                              static_cast<float>(rect.size.width), static_cast<float>(rect.size.height),
+                              kMinDepth, kMaxDepth};
+    m_Vk.vkCmdSetViewport(reinterpret_cast<VkCommandBuffer>(buffer.id), kFirstViewport, kOneViewport, &viewport);
+}
+
+void VulkanDriver::CommandSetScissor(DriverCommandBufferId buffer, const PixelRect &rect) {
+    const VkRect2D scissor = ToVkRect(rect);
+    m_Vk.vkCmdSetScissor(reinterpret_cast<VkCommandBuffer>(buffer.id), kFirstViewport, kOneViewport, &scissor);
+}
+
+void VulkanDriver::CommandBindRenderPipeline(DriverCommandBufferId buffer, DriverPipelineId pipeline) {
+    m_Vk.vkCmdBindPipeline(reinterpret_cast<VkCommandBuffer>(buffer.id), VK_PIPELINE_BIND_POINT_GRAPHICS,
+                           As<Pipeline>(pipeline.id)->handle);
+}
+
+void VulkanDriver::CommandBindComputePipeline(DriverCommandBufferId buffer, DriverPipelineId pipeline) {
+    m_Vk.vkCmdBindPipeline(reinterpret_cast<VkCommandBuffer>(buffer.id), VK_PIPELINE_BIND_POINT_COMPUTE,
+                           As<Pipeline>(pipeline.id)->handle);
+}
+
+void VulkanDriver::CommandBindUniformSet(DriverCommandBufferId buffer, DriverUniformSetId set, DriverShaderId shader,
+                                         std::uint32_t setIndex, bool compute) {
+    const VkDescriptorSet handle = As<UniformSet>(set.id)->set;
+    m_Vk.vkCmdBindDescriptorSets(reinterpret_cast<VkCommandBuffer>(buffer.id),
+                                 compute ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                 As<Shader>(shader.id)->layout, setIndex, kOneItem, &handle, kNoDynamicOffsets, nullptr);
+}
+
+void VulkanDriver::CommandBindVertexBuffer(DriverCommandBufferId buffer, DriverBufferId vertices, std::uint64_t offset) {
+    const VkBuffer handle = As<Buffer>(vertices.id)->handle;
+    const VkDeviceSize vkOffset = offset;
+    m_Vk.vkCmdBindVertexBuffers(reinterpret_cast<VkCommandBuffer>(buffer.id), kVertexBinding, kSingleBinding, &handle,
+                                &vkOffset);
+}
+
+void VulkanDriver::CommandPushConstants(DriverCommandBufferId buffer, DriverShaderId shaderId,
+                                        std::span<const std::byte> data) {
+    const Shader *shader = As<Shader>(shaderId.id);
+    m_Vk.vkCmdPushConstants(reinterpret_cast<VkCommandBuffer>(buffer.id), shader->layout, shader->pushConstantStages, kPushConstantsStart,
+                            static_cast<std::uint32_t>(data.size()), data.data());
+}
+
+void VulkanDriver::CommandDraw(DriverCommandBufferId buffer, std::uint32_t vertexCount, std::uint32_t instanceCount) {
+    m_Vk.vkCmdDraw(reinterpret_cast<VkCommandBuffer>(buffer.id), vertexCount, instanceCount, kFirstVertex, kFirstInstance);
+}
+
+void VulkanDriver::CommandDispatch(DriverCommandBufferId buffer, std::uint32_t x, std::uint32_t y, std::uint32_t z) {
+    m_Vk.vkCmdDispatch(reinterpret_cast<VkCommandBuffer>(buffer.id), x, y, z);
+}
+
+void VulkanDriver::CommandBeginLabel(DriverCommandBufferId buffer, std::string_view name, const LabelColor &color) {
+    if (!m_Context.DebugUtilsEnabled()) {
+        return;
+    }
+    const std::string text(name);
+    VkDebugUtilsLabelEXT label = VulkanStruct<VkDebugUtilsLabelEXT>(VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT);
+    label.pLabelName = text.c_str();
+    std::memcpy(label.color, &color, sizeof(label.color));
+    vkCmdBeginDebugUtilsLabelEXT(reinterpret_cast<VkCommandBuffer>(buffer.id), &label);
+}
+
+void VulkanDriver::CommandEndLabel(DriverCommandBufferId buffer) {
+    if (m_Context.DebugUtilsEnabled()) {
+        vkCmdEndDebugUtilsLabelEXT(reinterpret_cast<VkCommandBuffer>(buffer.id));
+    }
+}
+
+// ---- names ----
+
+void VulkanDriver::NameHandle(VkObjectType type, std::uint64_t handle, std::string_view name) {
+    if (!m_Context.DebugUtilsEnabled() || name.empty()) {
+        return;
+    }
+    const std::string text(name);
+    VkDebugUtilsObjectNameInfoEXT info = VulkanStruct<VkDebugUtilsObjectNameInfoEXT>(VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT);
+    info.objectType = type;
+    info.objectHandle = handle;
+    info.pObjectName = text.c_str();
+    vkSetDebugUtilsObjectNameEXT(m_Device, &info);
+}
+
+void VulkanDriver::SetObjectName(ObjectKind kind, std::uint64_t driverId, std::string_view name) {
+    switch (kind) {
+    case ObjectKind::Buffer: NameHandle(VK_OBJECT_TYPE_BUFFER, HandleId(As<Buffer>(driverId)->handle), name); break;
+    case ObjectKind::Texture: {
+        const Texture *texture = As<Texture>(driverId);
+        NameHandle(VK_OBJECT_TYPE_IMAGE, HandleId(texture->image), name);
+        NameHandle(VK_OBJECT_TYPE_IMAGE_VIEW, HandleId(texture->view), name);
+    } break;
+    case ObjectKind::Shader: {
+        const Shader *shader = As<Shader>(driverId);
+        for (VkShaderModule module : shader->modules) {
+            NameHandle(VK_OBJECT_TYPE_SHADER_MODULE, HandleId(module), name);
+        }
+        NameHandle(VK_OBJECT_TYPE_PIPELINE_LAYOUT, HandleId(shader->layout), name);
+    } break;
+    case ObjectKind::UniformSet:
+        NameHandle(VK_OBJECT_TYPE_DESCRIPTOR_SET, HandleId(As<UniformSet>(driverId)->set), name);
+        break;
+    case ObjectKind::Pipeline: NameHandle(VK_OBJECT_TYPE_PIPELINE, HandleId(As<Pipeline>(driverId)->handle), name); break;
+    case ObjectKind::RenderPass: NameHandle(VK_OBJECT_TYPE_RENDER_PASS, driverId, name); break;
+    case ObjectKind::Framebuffer:
+        NameHandle(VK_OBJECT_TYPE_FRAMEBUFFER, HandleId(As<Framebuffer>(driverId)->handle), name);
+        break;
+    }
+}
+
+} // namespace Runic::Renderer::Detail

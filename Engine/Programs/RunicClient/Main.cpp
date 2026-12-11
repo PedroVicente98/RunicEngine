@@ -2,8 +2,9 @@
 // processes › Processes). Engine slices show their client results here; it is never shipped.
 //
 // Slice 1 (Window and layers): the window layer (WIN-1, SDL3) at the bottom of the stack, and an
-// event log layer above it that writes every key, text, composition, resize, focus and gamepad
-// event it receives. The renderer slices draw into the window.
+// event log layer at the top that writes every key, text, composition, resize, focus and gamepad
+// event it receives. Slice 2 (Render device): the triangle layer between them draws through
+// Runic::Renderer (REN-1) into the window, which paces the loop with its swapchain (vsync).
 //
 //   RunicClient                      opens a window; close it to exit with code 0
 //   RunicClient --quit-after 60      runs 60 frames and exits (the CTest programs.runic_client,
@@ -16,6 +17,7 @@
 #include "EntryPoint.hpp"
 #include "Layer.hpp"
 #include "Log.hpp"
+#include "TriangleLayer.hpp"
 #include "WindowLayer.hpp"
 
 #include <cstdint>
@@ -33,7 +35,7 @@ using Runic::Window::WindowLayerSpec;
 constexpr const char *kProgramName = "RunicClient";
 constexpr const char *kWindowTitle = "RunicClient";
 constexpr std::string_view kTextInputFlag = "--text-input";
-// Until the Renderer paces the loop with its swapchain, frames run at a display's usual rate.
+// The swapchain presents with vsync; the loop's own rate is the ceiling when it does not (no GPU).
 constexpr std::uint32_t kFramesPerSecond = 60;
 
 // Logs the events that reach it and handles none, so a close request still stops the client.
@@ -85,6 +87,7 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
     auto window = std::make_unique<WindowLayer>(std::move(windowSpec));
     WindowLayer &windowLayer = *window;
     application->PushLayer(std::move(window));
+    application->PushLayer(std::make_unique<RunicClient::TriangleLayer>(windowLayer));
     application->PushLayer(std::make_unique<EventLogLayer>(windowLayer, command.Has(kTextInputFlag)));
     RUNIC_LOG_INFO("RUNIC: {} started", kProgramName);
     return application;

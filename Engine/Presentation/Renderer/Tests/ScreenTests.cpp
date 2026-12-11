@@ -106,17 +106,19 @@ TEST_F(OffscreenScreen, PresentsAndSurvivesAResize) {
 
     // The first PrepareScreen above already acquired this frame's image.
     const DrawListId list = device.DrawListBeginForScreen(screen, {0.1f, 0.1f, 0.1f, 1.0f});
+    ASSERT_TRUE(list);
     device.DrawListEnd();
-    (void)list;
     device.SwapBuffers();
     for (int i = 0; i < kFramesPerSize; ++i) {
         DrawFrame(device, screen, pipeline, set, vertices);
     }
 
-    SDL_Window *const *windows = SDL_GetWindows(nullptr);
+    // SDL_GetWindows hands back an array the caller frees.
+    const std::unique_ptr<SDL_Window *, decltype(&SDL_free)> windows(SDL_GetWindows(nullptr), &SDL_free);
     ASSERT_NE(windows, nullptr);
-    ASSERT_TRUE(SDL_SetWindowSize(windows[0], 400, 300));
-    SDL_SyncWindow(windows[0]);
+    SDL_Window *const sdlWindow = windows.get()[0];
+    ASSERT_TRUE(SDL_SetWindowSize(sdlWindow, 400, 300));
+    SDL_SyncWindow(sdlWindow);
     for (int i = 0; i < kFramesPerSize; ++i) {
         DrawFrame(device, screen, pipeline, set, vertices);
     }

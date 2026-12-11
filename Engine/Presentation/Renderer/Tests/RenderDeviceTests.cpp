@@ -58,8 +58,8 @@ struct ScaleParams {
 ShaderId CreateScaleShader(RenderDevice &device) {
     ShaderSpec spec;
     spec.stages = {{ShaderStage::Compute, kScaleCompute}};
-    spec.uniformSets = {{{0, UniformType::StorageBuffer, ShaderStages::Compute},
-                         {1, UniformType::StorageBuffer, ShaderStages::Compute}}};
+    spec.uniformSets = {{{0, UniformType::StorageBuffer, ShaderStages::Compute, false},
+                         {1, UniformType::StorageBuffer, ShaderStages::Compute, true}}};
     spec.pushConstantBytes = sizeof(ScaleParams);
     spec.name = "engine:test_scale";
     return device.CreateShader(spec);
