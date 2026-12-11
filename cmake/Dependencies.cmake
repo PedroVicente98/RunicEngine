@@ -113,3 +113,41 @@ function(_runic_recipe_sdl3)
         SHA256 57f2e10625fcc9190e3393d1c28dc9162e86c72414c50fff679d3e3c3519c349)
 endfunction()
 runic_third_party_recipe(sdl3 TARGETS SDL3::SDL3-static FETCH _runic_recipe_sdl3 PRESENTATION)
+
+# ---- Vulkan: headers, the volk loader and the Vulkan Memory Allocator (private to Runic::Renderer) ----
+# RunicDocs › Godot-derived code › What we take: the libraries Godot bundles come from their own releases, pinned here.
+# The headers and volk follow the same Vulkan SDK release; volk loads the Vulkan loader at run time, so nothing links
+# libvulkan and a machine without Vulkan still starts (the Renderer reports that no device was found). VMA is
+# header-only; its implementation is compiled once inside the Renderer.
+function(_runic_recipe_vulkan_headers)
+    set(VULKAN_HEADERS_ENABLE_MODULE OFF)
+    set(VULKAN_HEADERS_ENABLE_TESTS OFF)
+    set(VULKAN_HEADERS_ENABLE_INSTALL OFF)
+    runic_fetch_archive(vulkan_headers FOLDER Vulkan-Headers-vulkan-sdk-1.4.363.0
+        URL https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/refs/tags/vulkan-sdk-1.4.363.0
+        SHA256 4a078be12bef21cfebc09d878b77a63cff9d68f899254a0b00d0e37ef73e7f7e)
+endfunction()
+runic_third_party_recipe(vulkan_headers TARGETS Vulkan::Headers FETCH _runic_recipe_vulkan_headers PRESENTATION)
+
+function(_runic_recipe_volk)
+    runic_require_third_party(vulkan_headers)
+    get_filename_component(external "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../external" ABSOLUTE)
+    set(VOLK_PULL_IN_VULKAN ON)
+    set(VOLK_INSTALL OFF)
+    set(VOLK_HEADERS_ONLY OFF)
+    set(VULKAN_HEADERS_INSTALL_DIR "${external}/Vulkan-Headers-vulkan-sdk-1.4.363.0")
+    runic_fetch_archive(volk FOLDER volk-vulkan-sdk-1.4.363.0
+        URL https://codeload.github.com/zeux/volk/tar.gz/refs/tags/vulkan-sdk-1.4.363.0
+        SHA256 1547d8d74395d4048fb3f4a6313da56db626e89b55db238d0d7e8944c8a645f3)
+endfunction()
+runic_third_party_recipe(volk TARGETS volk::volk FETCH _runic_recipe_volk PRESENTATION)
+
+function(_runic_recipe_vma)
+    set(VMA_ENABLE_INSTALL OFF)
+    set(VMA_BUILD_DOCUMENTATION OFF)
+    set(VMA_BUILD_SAMPLES OFF)
+    runic_fetch_archive(vma FOLDER VulkanMemoryAllocator-3.5.0
+        URL https://codeload.github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/tar.gz/refs/tags/v3.5.0
+        SHA256 c5f3db848fca9cb9726b41f256cc3007773321fa92a86d1e0902e66474e8a9e3)
+endfunction()
+runic_third_party_recipe(vma TARGETS GPUOpen::VulkanMemoryAllocator FETCH _runic_recipe_vma PRESENTATION)

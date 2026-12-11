@@ -117,6 +117,14 @@ runic_fixture_test(public_header_unique FIXTURE "${P}" EXPECT pass
     ARGS "-DFIXTURE_BETA=BetaUnique"
     REGEX "RUNIC: public header paths are unique \\(3 headers\\)")
 
+# ---- REN-1: derived code includes other modules only from Public/ and Source/Boundary/ ----
+set(B "${F}/boundary_includes")
+runic_fixture_test(boundary_include_leak FIXTURE "${B}" EXPECT configure-fail
+    REGEX "RUNIC: derived code Fixture::Beta Source/Device/BetaDevice\\.cpp includes AlphaApi\\.hpp of Fixture::Alpha")
+runic_fixture_test(boundary_include_clean FIXTURE "${B}" EXPECT pass
+    ARGS "-DFIXTURE_BETA=BetaClean"
+    REGEX "RUNIC: derived code includes no other module \\(1 files\\)")
+
 # ---- BUILD-2: modules from the catalog ----
 set(C "${F}/catalog_modules")
 runic_fixture_test(catalog_modules FIXTURE "${C}" EXPECT pass

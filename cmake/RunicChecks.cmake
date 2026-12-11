@@ -179,6 +179,67 @@ function(_runic_check_public_header_paths out_errors out_count)
     set(${out_count} "${count}" PARENT_SCOPE)
 endfunction()
 
+# Derived code includes no other module (RunicDocs › Godot-derived code › The boundary of every derived module): in a
+# module with a Source/Boundary/ folder, only Public/ and Source/Boundary/ include headers that other modules export;
+# any file may include Core, Math, its own module and third-party headers.
+function(_runic_check_boundary_includes out_errors out_count)
+    get_property(boundary_modules GLOBAL PROPERTY RUNIC_BOUNDARY_MODULES)
+    set(errors "")
+    set(count 0)
+    if(NOT boundary_modules)
+        set(${out_errors} "" PARENT_SCOPE)
+        set(${out_count} 0 PARENT_SCOPE)
+        return()
+    endif()
+    get_property(roots GLOBAL PROPERTY RUNIC_PUBLIC_ROOTS)
+    foreach(entry IN LISTS roots)
+        string(FIND "${entry}" "|" bar)
+        string(SUBSTRING "${entry}" 0 ${bar} owner)
+        math(EXPR start "${bar} + 1")
+        string(SUBSTRING "${entry}" ${start} -1 root)
+        file(GLOB_RECURSE headers LIST_DIRECTORIES false RELATIVE "${root}"
+            "${root}/*.h" "${root}/*.hh" "${root}/*.hpp" "${root}/*.hxx" "${root}/*.inl" "${root}/*.ipp")
+        foreach(path IN LISTS headers)
+            string(TOLOWER "${path}" lower)
+            string(MD5 slot "${lower}")
+            set(exported_by_${slot} "${owner}")
+        endforeach()
+    endforeach()
+    set(always_allowed "Runic::Core" "Runic::Math")
+    foreach(entry IN LISTS boundary_modules)
+        string(FIND "${entry}" "|" bar)
+        string(SUBSTRING "${entry}" 0 ${bar} module)
+        math(EXPR start "${bar} + 1")
+        string(SUBSTRING "${entry}" ${start} -1 dir)
+        file(GLOB_RECURSE files LIST_DIRECTORIES false RELATIVE "${dir}/Source"
+            "${dir}/Source/*.cpp" "${dir}/Source/*.hpp" "${dir}/Source/*.h" "${dir}/Source/*.inl")
+        list(SORT files)
+        foreach(file IN LISTS files)
+            if(file MATCHES "^Boundary/")
+                continue()
+            endif()
+            math(EXPR count "${count} + 1")
+            file(STRINGS "${dir}/Source/${file}" lines REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"][^>\"]+[>\"]")
+            foreach(line IN LISTS lines)
+                string(REGEX REPLACE "^[ \t]*#[ \t]*include[ \t]*[<\"]([^>\"]+)[>\"].*$" "\\1" included "${line}")
+                string(TOLOWER "${included}" lower)
+                string(MD5 slot "${lower}")
+                if(NOT DEFINED exported_by_${slot})
+                    continue()
+                endif()
+                set(owner "${exported_by_${slot}}")
+                if(owner STREQUAL module OR owner IN_LIST always_allowed)
+                    continue()
+                endif()
+                list(APPEND errors
+                    "RUNIC: derived code ${module} Source/${file} includes ${included} of ${owner}: only Public/ and Source/Boundary/ include other modules (RunicDocs › Godot-derived code)")
+            endforeach()
+        endforeach()
+    endforeach()
+    set(${out_errors} "${errors}" PARENT_SCOPE)
+    set(${out_count} "${count}" PARENT_SCOPE)
+endfunction()
+
 # ---- the deferred pass -------------------------------------------------------------------------------------
 
 function(_runic_run_link_checks)
@@ -189,6 +250,10 @@ function(_runic_run_link_checks)
     #    repositories, when RunicGame configures them together).
     _runic_check_public_header_paths(header_errors header_count)
     list(APPEND errors ${header_errors})
+
+    # 0b. Derived code keeps other modules' includes in Public/ and Source/Boundary/.
+    _runic_check_boundary_includes(boundary_errors boundary_count)
+    list(APPEND errors ${boundary_errors})
 
     # 1. Third parties linked by modules: listed in the row, PUBLIC only with an approved exception, never an
     #    infrastructure library in an Engine module.
@@ -295,6 +360,9 @@ function(_runic_run_link_checks)
     list(REMOVE_DUPLICATES checked)
     list(LENGTH checked count)
     message(STATUS "RUNIC: public header paths are unique (${header_count} headers)")
+    if(boundary_count GREATER 0)
+        message(STATUS "RUNIC: derived code includes no other module (${boundary_count} files)")
+    endif()
     message(STATUS "RUNIC: link checks passed (${count} targets)")
     # Every module that opted into a native library, so the use stays visible (RunicDocs › Flecs).
     get_property(native_targets GLOBAL PROPERTY RUNIC_NATIVE_TARGETS)

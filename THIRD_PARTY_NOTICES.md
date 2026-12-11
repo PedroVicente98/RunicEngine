@@ -8,7 +8,9 @@ licenses file next to every executable, the editor's Help › About), added with
 ## Godot Engine 4.7.2-stable (ed1daf0b)
 
 Source: https://github.com/godotengine/godot. Parts used so far: `core/math` (aabb, plane, projection, rect2, basis,
-math_funcs) in Runic::Math (slice 0). The COPYRIGHT.txt entry for them:
+math_funcs) in Runic::Math (slice 0); `servers/rendering` (rendering_device, rendering_device_graph,
+rendering_device_driver, rendering_device_commons) and `drivers/vulkan` (rendering_context_driver_vulkan,
+rendering_device_driver_vulkan) in Runic::Renderer › Device (slice 2). The COPYRIGHT.txt entry for them:
 
 ```
 Files: *
@@ -57,4 +59,7 @@ Downloaded on configure at pinned versions (cmake/Dependencies.cmake, cmake/Runi
 | Flecs | 4.2.0 | MIT | Runic::ECS |
 | Jolt Physics | 5.6.0 | MIT | Runic::Physics |
 | SDL | 3.4.22 | zlib | Runic::Window |
+| Vulkan-Headers | 1.4.363 (Vulkan SDK 1.4.363.0) | Apache-2.0 OR MIT | Runic::Renderer |
+| volk | Vulkan SDK 1.4.363.0 | MIT | Runic::Renderer |
+| Vulkan Memory Allocator | 3.5.0 | MIT | Runic::Renderer |
 | GoogleTest | 1.17.0 | BSD-3-Clause | tests only, never shipped |

@@ -61,7 +61,7 @@ All helpers live in `cmake/` in this repository. A consumer gets them with `list
 | File | Provides |
 | --- | --- |
 | `cmake/RunicModule.cmake` | `runic_catalog_module`, `runic_catalog_interface`, `runic_third_party`, `runic_add_module`, `runic_add_interface_target`, `runic_add_native_target`, `runic_add_group`, `runic_add_catalog_modules`; includes the four files below |
-| `cmake/RunicChecks.cmake` | `runic_mark_presentation`, `runic_check_headless`, the deferred end-of-configure checks (unique public header paths, links) |
+| `cmake/RunicChecks.cmake` | `runic_mark_presentation`, `runic_check_headless`, the deferred end-of-configure checks (unique public header paths, derived code's includes, links) |
 | `cmake/RunicThirdParty.cmake` | `runic_third_party_recipe`, `runic_require_third_party`, `runic_fetch_archive` (third parties by need) |
 | `cmake/RunicTesting.cmake` | `runic_enable_tests` (GoogleTest pin, CTest discovery) |
 | `cmake/RunicToolchain.cmake` | `runic_apply_toolchain`, `runic_apply_cpu_baseline`, `runic_enable_warnings`, `runic_fatal` |
@@ -207,7 +207,8 @@ runic_check_headless(<target>...)      # executables and libraries that must sta
 - Marked presentation: every module whose row is not `yes` (Window, Renderer, Text, UI, Client, Camera, Animation, Audio, DevOverlay, the tools and the editor modules). Each later package that brings a presentation library (SDL3, Vulkan, ImGui, RmlUi, an audio backend) marks it in the same change.
 - At the end of configure (a deferred call in the top-level directory) every target registered with `runic_check_headless` and every `HEADLESS` module has its full link closure walked (`LINK_LIBRARIES` and `INTERFACE_LINK_LIBRARIES`, through `$<LINK_ONLY:…>`). Reaching a marked target fails configure with the chain, for example `RUNIC: headless target RunicGameServer reaches presentation target Runic::Renderer through Runic::Client`.
 - Unique public header paths (BUILD-2): at the end of configure, every header (`.h`, `.hh`, `.hpp`, `.hxx`, `.inl`, `.ipp`) under each module's `Public/` and each interface target's folder is compared by its path under that root, without case (Windows and macOS file systems ignore it). Two roots exporting one path fail configure, for example `RUNIC: header path RenderData/RenderFrame.hpp is exported by both Runic::Core and RunicGame::Client: …`. RunicGame configures the three repositories together, so its builds compare all three.
-- When every deferred check passes, configure prints `RUNIC: public header paths are unique (<n> headers)` and `RUNIC: link checks passed (<n> targets)`.
+- Derived code's includes (REN-1; RunicDocs › Godot-derived code › The boundary of every derived module): a module with a `Source/Boundary/` folder holds code derived from Godot. Every `#include` in its `Source/` files outside `Boundary/` is matched against the header paths the build's `Public/` roots export; one that belongs to another module (Core and Math excepted) fails configure, for example `RUNIC: derived code Runic::Renderer Source/Device/RenderDevice.cpp includes Window.hpp of Runic::Window: only Public/ and Source/Boundary/ include other modules`. Third-party headers are not modules and stay allowed.
+- When every deferred check passes, configure prints `RUNIC: public header paths are unique (<n> headers)` , `RUNIC: derived code includes no other module (<n> files)` when the build has derived modules, and `RUNIC: link checks passed (<n> targets)`.
 - RunicGame registers `RunicGameServer`; with the `server-only` preset, which configures no presentation, this is the headless build of the game's server that RunicDocs › Automated checks require: a server that reaches a presentation module fails.
 
 ### runic_enable_tests

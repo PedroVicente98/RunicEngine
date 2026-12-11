@@ -233,6 +233,11 @@ function(runic_add_module name)
     if(IS_DIRECTORY "${dir}/Public")
         set_property(GLOBAL APPEND PROPERTY RUNIC_PUBLIC_ROOTS "${full}|${dir}/Public")
     endif()
+    # A module that has a Source/Boundary/ holds derived code (RunicDocs › Godot-derived code): the end-of-configure
+    # check keeps the includes of other modules in Public/ and Source/Boundary/.
+    if(IS_DIRECTORY "${dir}/Source/Boundary")
+        set_property(GLOBAL APPEND PROPERTY RUNIC_BOUNDARY_MODULES "${full}|${dir}")
+    endif()
 
     # Third parties by need (BUILD-2): a dependency naming a recipe ID or one of its targets brings that recipe in
     # once, when the row lists it; an ID stands for the recipe's targets. A third party the row does not list is

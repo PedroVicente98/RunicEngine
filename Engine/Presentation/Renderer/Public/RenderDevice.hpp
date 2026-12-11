@@ -1,0 +1,177 @@
+#pragma once
+
+// Runic::Renderer's render device (REN-1): Godot's RenderingDevice in Runic types. It creates GPU
+// buffers, textures, shaders, uniform sets, pipelines and framebuffers; records draw lists and
+// compute lists into a render graph that orders them and places every barrier; and presents to one
+// swapchain per window (a screen). The Vulkan driver, the graph and the frames in flight are private
+// (Source/). Contract: ARCHITECTURE.md.
+//
+// Threads: one thread owns a device and calls every function (the main thread until REN-5 moves
+// rendering to its own thread). Nothing here blocks except where a function says it waits for the
+// GPU.
+
+#include "RenderDeviceTypes.hpp"
+#include "Result.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Runic::Window {
+class Window;
+}
+
+namespace Runic::Renderer {
+
+inline constexpr std::uint32_t kDefaultFramesInFlight = 2;
+inline constexpr std::uint32_t kMaxFramesInFlight = 3;
+
+// The Khronos validation layer (VK_LAYER_KHRONOS_validation) with synchronization validation.
+enum class Validation : std::uint8_t {
+    Off,
+    IfAvailable, // on when the layer is installed; a note in the log when it is not
+    Required,    // Create fails without the layer
+};
+
+#ifdef NDEBUG
+inline constexpr Validation kDefaultValidation = Validation::Off;
+#else
+inline constexpr Validation kDefaultValidation = Validation::IfAvailable;
+#endif
+
+enum class DeviceKind : std::uint8_t { Discrete, Integrated, Virtual, Cpu, Other };
+
+// Which GPU to use when several can draw. An environment variable overrides it for a run:
+// RUNIC_GPU=<index in the order the log lists them>.
+enum class DevicePreference : std::uint8_t { Discrete, Integrated };
+
+inline constexpr std::string_view kGpuIndexVariable = "RUNIC_GPU";
+
+struct RenderDeviceSpec {
+    std::string applicationName = "RunicEngine";
+    std::uint32_t framesInFlight = kDefaultFramesInFlight;
+    Validation validation = kDefaultValidation;
+    DevicePreference preference = DevicePreference::Discrete;
+    // The window the device will present to, when it has one: its surface extensions are enabled
+    // and the chosen GPU must present to it. A device without a window renders offscreen only.
+    Window::Window *window = nullptr;
+};
+
+struct DeviceInfo {
+    std::string name;       // "NVIDIA GeForce RTX 3050", "llvmpipe"...
+    std::string apiVersion; // "1.4.357"
+    DeviceKind kind = DeviceKind::Other;
+    bool validation = false; // the validation layer is on
+    bool debugLabels = false; // VK_EXT_debug_utils: object names and command labels reach tools
+};
+
+// What the validation layer reported since the device was created (every message is also logged).
+struct ValidationReport {
+    std::uint32_t errors = 0;
+    std::uint32_t warnings = 0;
+    std::string firstMessage; // the first error or warning, for a test's failure message
+};
+
+struct ScreenInfo {
+    Extent size;                         // the swapchain's size in pixels
+    FramebufferFormat format;            // what a pipeline drawing to the screen uses
+    std::uint32_t imageCount = 0;
+    std::uint32_t resizes = 0;           // swapchain rebuilds since CreateScreen
+    std::uint64_t presents = 0;
+};
+
+class RenderDevice {
+  public:
+    // Opens Vulkan (through the loader found at run time), picks a GPU and creates the device. Fails
+    // when no Vulkan loader or no GPU (that presents to spec.window, when given) is found.
+    static Core::Result<std::unique_ptr<RenderDevice>> Create(const RenderDeviceSpec &spec);
+    ~RenderDevice(); // waits for the GPU, then frees every object still alive
+    RenderDevice(const RenderDevice &) = delete;
+    RenderDevice &operator=(const RenderDevice &) = delete;
+
+    const DeviceInfo &Info() const;
+    ValidationReport ValidationMessages() const;
+    std::uint64_t FramesDrawn() const;
+
+    // ---- resources: created at once, freed after the GPU has finished the frames that use them ----
+    BufferId CreateBuffer(const BufferSpec &spec);
+    // Copies data into the buffer through a staging buffer, ordered before the frame's later
+    // commands that use it.
+    Core::Result<void> UpdateBuffer(BufferId buffer, std::uint64_t offset,
+                                    std::span<const std::byte> data);
+    // Waits for the GPU (every recorded command runs first) and returns the buffer's contents.
+    std::vector<std::byte> GetBufferData(BufferId buffer);
+
+    TextureId CreateTexture(const TextureSpec &spec);
+    // Waits for the GPU and returns the texture's pixels, rows packed (width × FormatBytes).
+    std::vector<std::byte> GetTextureData(TextureId texture);
+
+    ShaderId CreateShader(const ShaderSpec &spec);
+    UniformSetId CreateUniformSet(std::span<const Uniform> uniforms, ShaderId shader,
+                                  std::uint32_t setIndex);
+    RenderPipelineId CreateRenderPipeline(const RenderPipelineSpec &spec);
+    ComputePipelineId CreateComputePipeline(const ComputePipelineSpec &spec);
+    FramebufferId CreateFramebuffer(const FramebufferSpec &spec);
+    FramebufferFormat GetFramebufferFormat(FramebufferId framebuffer) const;
+
+    void Free(BufferId id);
+    void Free(TextureId id);
+    void Free(ShaderId id);
+    void Free(UniformSetId id);
+    void Free(RenderPipelineId id);
+    void Free(ComputePipelineId id);
+    void Free(FramebufferId id);
+
+    // ---- screens: one swapchain per window (the window must outlive its screen) -----------------
+    Core::Result<ScreenId> CreateScreen(Window::Window &window);
+    // Acquires the screen's next image for this frame. When the window's size changed or the
+    // swapchain went out of date, waits for the GPU and rebuilds the swapchain first. Fails while
+    // the window has no area (minimized): skip drawing to it this frame.
+    Core::Result<void> PrepareScreen(ScreenId screen);
+    ScreenInfo GetScreenInfo(ScreenId screen) const;
+    void FreeScreen(ScreenId screen); // waits for the GPU
+
+    // ---- draw lists: one list open at a time, draw or compute ----------------------------------
+    // Draws into the screen prepared this frame; its one color attachment is cleared.
+    DrawListId DrawListBeginForScreen(ScreenId screen, const ClearColor &clear);
+    DrawListId DrawListBegin(FramebufferId framebuffer, AttachmentLoad load,
+                             std::span<const ClearColor> clearColors, float clearDepth = 1.0f);
+    void DrawListBindRenderPipeline(DrawListId list, RenderPipelineId pipeline);
+    void DrawListBindUniformSet(DrawListId list, UniformSetId set, std::uint32_t setIndex);
+    void DrawListBindVertexBuffer(DrawListId list, BufferId buffer, std::uint64_t offset = 0);
+    void DrawListSetPushConstant(DrawListId list, std::span<const std::byte> data);
+    void DrawListDraw(DrawListId list, std::uint32_t vertexCount, std::uint32_t instanceCount = 1);
+    void DrawListEnd();
+
+    ComputeListId ComputeListBegin();
+    void ComputeListBindComputePipeline(ComputeListId list, ComputePipelineId pipeline);
+    void ComputeListBindUniformSet(ComputeListId list, UniformSetId set, std::uint32_t setIndex);
+    void ComputeListSetPushConstant(ComputeListId list, std::span<const std::byte> data);
+    void ComputeListDispatch(ComputeListId list, std::uint32_t groupsX, std::uint32_t groupsY,
+                             std::uint32_t groupsZ);
+    void ComputeListEnd();
+
+    // A named region of commands (RenderDoc, Nsight and the validation layers show it). Labels do
+    // not nest across the graph's reordering: the graph closes and reopens them as Godot's does.
+    void BeginLabel(std::string_view name, const LabelColor &color);
+    void EndLabel();
+
+    // ---- frames ---------------------------------------------------------------------------------
+    // Ends the frame: the graph orders the recorded commands and places their barriers, the frame
+    // is submitted and every screen prepared this frame is presented; then waits for the frame that
+    // used this frame's slot framesInFlight frames ago and starts the next one.
+    void SwapBuffers();
+    // Submits what is recorded and waits until the GPU is idle (a test's or a tool's checkpoint).
+    void Flush();
+
+    struct Impl;
+
+  private:
+    explicit RenderDevice(std::unique_ptr<Impl> impl);
+    std::unique_ptr<Impl> m_Impl;
+};
+
+} // namespace Runic::Renderer
