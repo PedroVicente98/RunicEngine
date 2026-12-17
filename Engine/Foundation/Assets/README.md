@@ -1,7 +1,7 @@
 # Runic::Assets
 
 Foundation · Headless: yes · Packages: ASSET-1, ASSET-2 · Status:
-ASSET-1 implemented (slice 9); contract in [ARCHITECTURE.md](ARCHITECTURE.md)
+ASSET-1 implemented (slice 9; reviewed in slice 12); contract in [ARCHITECTURE.md](ARCHITECTURE.md)
 
 **Holds** (RunicDocs › Repositories, build targets and processes › Engine modules): AssetId, handles, cache, native cooked formats, random-access packages with Zstandard decompression, manifests, client and server package selection, streaming
 
@@ -25,8 +25,8 @@ Not created yet: each folder appears with the package that fills it, which takes
 
 | Folder | Holds | Packages |
 | --- | --- | --- |
-| `Source/Packages/` | Random-access packages and manifests with Zstandard decompression; client and server package selection. | ASSET-2 (slice 21) |
-| `Source/Streaming/` | Asynchronous streaming: cells load from a package without stalling a tick or a frame. | ASSET-2 (slice 21) |
+| `Source/Packages/` | Random-access packages and manifests with Zstandard decompression; client and server package selection. | ASSET-2 (slice 45) |
+| `Source/Streaming/` | Asynchronous streaming: cells load from a package without stalling a tick or a frame. | ASSET-2 (slice 45) |
 
 ## How the folders fill
 

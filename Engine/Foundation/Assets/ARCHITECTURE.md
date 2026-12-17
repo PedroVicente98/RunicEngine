@@ -4,20 +4,19 @@ Group: Foundation · Headless: **yes** · Target: `Runic::Assets` (`runic_assets
 
 Source: RunicDocs › Architecture › Repositories, build targets and processes (Engine modules: "AssetId, handles, cache,
 native cooked formats, random-access packages with Zstandard decompression, manifests, client and server package
-selection, streaming"); World authoring and cooking (Godot and Blender: identity; Cooked world files and packages);
+selection, streaming"); World authoring and cooking (Identity: the AssetId in the asset's .runicmeta; Cooked world files and packages);
 Render data (stable references); Modules, work packages and the implementation contract (ASSET-1, ASSET-2). Status:
-**ASSET-1 implemented** (slice 9, on the preview branch `preview/slices-3-11`): handles, the catalog, the cache and the
-native cooked mesh, collision and cell formats, with their acceptance tests. The folder map is
-[README.md](README.md); slice 9's brief and walkthrough are
-[preview/slice-09-first-cooker-proof.md](../../../preview/slice-09-first-cooker-proof.md).
+**ASSET-1 implemented** (first built in slice 9 on the preview branch `preview/slices-3-11`; reviewed in Phase A's
+slice 12, where RunicDocs places it): handles, the catalog, the cache and the native cooked mesh, collision and cell
+formats, with their acceptance tests. The folder map is [README.md](README.md).
 
 ## Purpose
 
 What the Cooker writes, client and server read, with the same code. No scene and no glTF survives cooking: a runtime
-loads Runic's own files by their `Core::AssetId` (the Cooker maps Godot's stable UID to it) or by their content name,
+loads Runic's own files by their `Core::AssetId` (the stable ID in the asset's `.runicmeta`, which the Importer writes once and keeps across re-imports and renames) or by their content name,
 checks every byte before it trusts it, and shares one copy among everything that holds it. ASSET-1 is the first proof:
 an asset's mesh, an asset's collision and a cell that places them, in loose files with a text catalog; packages,
-compression and streaming are ASSET-2's (slice 21).
+compression and streaming are ASSET-2's (slice 45).
 
 ## Public API
 
@@ -61,15 +60,16 @@ handle holds. One lock guards the cache and a load reads under it.
 - The native cooked formats, their readers and their writers (the Cooker links the writers: "the Cooker links each
   runtime module's writer").
 - The catalog of a cooked folder; handles; the cache.
-- Later (ASSET-2, slice 21): random-access packages and manifests with Zstandard, client and server package
+- Later (ASSET-2, slice 45): random-access packages and manifests with Zstandard, client and server package
   selection, asynchronous streaming.
 
 ## Does not own
 
 - What is cooked and how (Runic::Cooker); turning a cooked collision into bodies (Runic::Physics builds shapes from
-  triangles and primitives; who loads a cell into a world is WORLD-3's and COOK-3's, slice 21; slice 9's programs do
-  it themselves); drawing a mesh (GDB-5, slice 22).
-- Godot's resources: the client's textures, materials and final meshes come from Godot's .pck (COOK-4).
+  triangles and primitives; who loads a cell into a world is WORLD-3's and COOK-3's, slice 45; the programs do
+  it themselves); drawing a mesh (Runic::Renderer).
+- The client's textures, LODs and materials as the Importer prepares them: packed by the Cooker into client packages
+  (COOK-4, slice 47); the Importer's own cache (`Build/Cache`) is Runic::Importer's.
 
 ## Allowed dependencies
 
@@ -78,7 +78,7 @@ math) and Runic::Content (public: content names and sources in the catalog). Zst
 
 ## Forbidden dependencies
 
-Any module above Foundation (a format never knows Physics, World or Godot); Jolt (collision is stored as shapes and
+Any module above Foundation (a format never knows Physics, Spatial or the Importer); Jolt (collision is stored as shapes and
 triangles, which Physics builds).
 
 ## Threading and tick model
@@ -110,8 +110,8 @@ its entries and problems.
 
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
-| ASSET-1 | AssetId, handles, cache, loading of native cooked mesh and collision formats | A cooked test mesh loads on client and server | **Implemented** (slice 9, preview branch): `RunicAssetsTests` passes with the 11 tests below in the headless build (the server's) and the debug build (the client's); awaiting the owner's review |
-| ASSET-2 | Random-access packages and manifests with Zstandard decompression, client and server package selection, asynchronous streaming | Cells load from a package without stalling a tick or a frame | Not started (slice 21) |
+| ASSET-1 | AssetId, handles, cache, loading of native cooked mesh and collision formats | A cooked test mesh loads on client and server | **Implemented** (slice 9, preview branch; reviewed in slice 12): `RunicAssetsTests` passes with the 11 tests below in the headless build (the server's) and the debug build (the client's) |
+| ASSET-2 | Random-access packages and manifests with Zstandard decompression, client and server package selection, asynchronous streaming | Cells load from a package without stalling a tick or a frame | Not started (slice 45) |
 
 ASSET-1's acceptance tests (`RunicAssetsTests`): `CookedFormats.*` (a mesh, a collision with every shape kind and a
 cell round-trip, the cell's 64-bit origin to the last bit; **the golden mesh file reads and the writer still writes it
@@ -122,8 +122,8 @@ problem with its line: a name twice, an ID twice, an unknown kind, a malformed n
 `AssetCache.*` (**a cooked test mesh loads once and is shared**; collect frees what no handle holds and a later load
 reads again; a load that cannot happen says why: not in the catalog, an unknown name, another kind, a missing file, a
 damaged one; four threads loading and collecting together). Client and server: the same executable passes in the
-headless build and in the debug build with presentation; slice 9's programs (RunicServer, RunicClient) load the cooked
-test region the Cooker writes.
+headless build and in the debug build with presentation; the programs (RunicServer, RunicClient `--cooked`) load the cooked
+test region `runic-cook` writes.
 
 Decisions taken in ASSET-1 that await the owner (also in the slice brief): loose files and a text catalog until
 ASSET-2's packages; one format header with a version, a kind and an FNV-1a checksum; collision stored as shapes and

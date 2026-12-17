@@ -14,8 +14,8 @@
 #include "PlainIds.hpp"
 #include "Result.hpp"
 
-// The asset catalog (ASSET-1): what a cooked folder holds. Each asset has its AssetId (from
-// Godot's stable UID, mapped by the Cooker), its kind, its content name (game:rocks/test_region)
+// The asset catalog (ASSET-1): what a cooked folder holds. Each asset has its AssetId (the stable
+// ID in the source's .runicmeta, which the Importer writes), its kind, its content name (game:rocks/test_region)
 // and its file, relative to the folder. The Cooker writes the catalog as text, one asset a line,
 // so a person can read it and a diff shows what a cook changed:
 //
