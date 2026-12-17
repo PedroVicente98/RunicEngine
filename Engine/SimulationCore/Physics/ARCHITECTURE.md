@@ -10,7 +10,8 @@ Threading model. Status: **PHYS-1 and PHYS-2 implemented**
 v5.6 in double precision (PHYS-1), and characters on Jolt's CharacterVirtual with ground movement (PHYS-2). **PHYS-3
 implemented** (slice 8, same branch): the debug view through Jolt's debug interface, cached meshes for large shapes,
 and the descriptions tools read. **PHYS-4 implemented** (slice 10, same branch): Jolt's job system on the Core worker
-pool, and contact facts that come out the same on any number of workers. Each with its acceptance tests. The folder map is [README.md](README.md); slice 7's brief and walkthrough are
+pool, and contact facts that come out the same on any number of workers. Each with its acceptance tests. **PHYS-1 and PHYS-2
+reviewed** (Phase A, slice 10): kept as they were; RunicClient's `--walk` shows them on the Runic renderer. The folder map is [README.md](README.md); slice 7's brief and walkthrough are
 [preview/slice-07-physics.md](../../../preview/slice-07-physics.md); slice 8's,
 [preview/slice-08-physics-view.md](../../../preview/slice-08-physics-view.md); slice 10's,
 [preview/slice-10-worker-pool.md](../../../preview/slice-10-worker-pool.md).
@@ -137,8 +138,8 @@ Core's `WorkerPool` through the same link. World is not linked: nothing needs it
 
 ## Forbidden dependencies
 
-Everything outside the row: ECS, Simulation and every module above (the bridge is Simulation's), GodotBridge and
-Godot, RunicPlatform and RunicGame. Jolt's types in a public header.
+Everything outside the row: ECS, Simulation and every module above (the bridge is Simulation's), Renderer and every
+presentation module, RunicPlatform and RunicGame. Jolt's types in a public header.
 
 ## Threading and tick model
 
@@ -177,8 +178,8 @@ it destroys every character and removes and destroys every body first. Handles a
 
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
-| PHYS-1 | PhysicsWorld, bodies, shapes and collision layers on Jolt v5.6 in double precision, kept private | Bodies collide without jitter far from the origin | **Implemented** (slice 7, preview branch): `RunicPhysicsTests` passes with the 12 tests below (10 where asserts are compiled out); awaiting the owner's review |
-| PHYS-2 | CharacterVirtual integration and ground movement | A capsule walks, climbs steps and stops at walls | **Implemented** (slice 7, preview branch): `RunicPhysicsTests` passes with the 14 tests below added (13 where asserts are compiled out); awaiting the owner's review |
+| PHYS-1 | PhysicsWorld, bodies, shapes and collision layers on Jolt v5.6 in double precision, kept private | Bodies collide without jitter far from the origin | **Implemented** (slice 7, preview branch): `RunicPhysicsTests` passes with the 12 tests below (10 where asserts are compiled out); **reviewed in Phase A's slice 10**: kept |
+| PHYS-2 | CharacterVirtual integration and ground movement | A capsule walks, climbs steps and stops at walls | **Implemented** (slice 7, preview branch): `RunicPhysicsTests` passes with the 14 tests below added (13 where asserts are compiled out); **reviewed in Phase A's slice 10**: kept |
 | PHYS-3 | Debug-geometry extraction: Jolt's debug interface implemented inside Physics, written into Core DebugGeometry buffers | Bodies and shapes come out as plain lines and triangles; Physics links no GodotBridge | **Implemented** (slice 8, preview branch): `RunicPhysicsTests` passes with the 7 tests below added (skipped where the debug view is built out); awaiting the owner's review |
 | PHYS-4 | Jolt job system on the Core worker pool: a JobSystem adapter inside Physics, so Jolt never owns threads | A physics step on the pool matches a single-thread step; no thread is created outside the pool | **Implemented** (slice 10, preview branch): `RunicPhysicsTests` passes with the 5 tests below added; awaiting the owner's review |
 | PHYS-5 | Gameplay queries | See RunicDocs › Modules, work packages | Not started (slice 15) |

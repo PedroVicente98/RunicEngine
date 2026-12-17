@@ -9,7 +9,7 @@ Deferred mutation and Events; Simulation core clock and threads › Threading mo
 the clock domains, `TickContext`, `DomainTickCount`, the `SimulationRuntime`, the Simulation layer and the
 Simulation's settings; RunicServer runs it. **SIM-2 implemented** (slice 5, same branch): the realtime phases and
 their barriers, command queues, and the simulation's entities, states and event hub. **SIM-8 implemented** (slice 7,
-same branch): the physics bridge. **SIM-3 implemented** (slice 10, same branch): work inside a phase on the worker
+same branch): the physics bridge (**reviewed in Phase A's slice 10: kept**). **SIM-3 implemented** (slice 10, same branch): work inside a phase on the worker
 pool, per-worker buffers merged in a fixed order, and the physics step on the same pool. Each with its acceptance
 tests. The folder map is [README.md](README.md); the slice briefs and walkthroughs are
 [preview/slice-03-fixed-step-clock.md](../../../preview/slice-03-fixed-step-clock.md) and
@@ -166,7 +166,7 @@ linked; Content is not linked yet.
 
 ## Forbidden dependencies
 
-Everything outside the row: GameplayAPI, WorldSystems, Networking, Presentation and Tools modules, Godot, any audio or
+Everything outside the row: GameplayAPI, WorldSystems, Networking, Presentation and Tools modules, any audio or
 editor code (the module is headless), and RunicPlatform and RunicGame. No third-party library.
 
 ## Threading and tick model
@@ -269,7 +269,7 @@ application's layer stack owns the layer.
 | SIM-2 | Phases, commands and the command queue, deferred mutation, event flush at barriers | Commands apply in phase order; facts are visible to the next phase | **Implemented** (slice 5, preview branch): `RunicSimulationTests` passes with SIM-1's 28 tests and the 22 below (18 where asserts are compiled out). Reviewed in Phase A's slice 8 against RunicDocs v5 and kept as built: commands apply in phase order and facts are visible to the next phase |
 | SIM-3 | Phases on the worker pool, per-worker buffers, deterministic merge; the physics step runs through PHYS-4 | The same scene with one worker and with many gives identical results | **Implemented** (slice 10, preview branch): `RunicSimulationTests` passes with the 7 tests below added (5 where asserts are compiled out); awaiting the owner's review |
 | SIM-4 to SIM-7 | Prediction subset, service port, replication registry, behavior counters | See RunicDocs › Modules, work packages | Not started (slices 14, 27, 13, 39) |
-| SIM-8 | The physics bridge | The capsule's Flecs transform matches its CharacterVirtual after every step; destroying an entity removes its body at the next barrier; a contact reaches the next phase as a fact and no callback touches Flecs | **Implemented** (slice 7, preview branch): `RunicSimulationTests` passes with the 8 tests below added (7 where asserts are compiled out); awaiting the owner's review |
+| SIM-8 | The physics bridge | The capsule's Flecs transform matches its CharacterVirtual after every step; destroying an entity removes its body at the next barrier; a contact reaches the next phase as a fact and no callback touches Flecs | **Implemented** (slice 7, preview branch): `RunicSimulationTests` passes with the 8 tests below added (7 where asserts are compiled out); **reviewed in Phase A's slice 10**: kept; RunicClient's `--walk` (CTest `programs.runic_client_walk`) shows it |
 
 SIM-1's acceptance tests (`RunicSimulationTests`): `TickDomain.*` (the rates; when a domain is due; a domain tick has
 its master tick's time), `DomainTickCount.*` (exact durations; `Covering` never shorter; conversion between domains;
