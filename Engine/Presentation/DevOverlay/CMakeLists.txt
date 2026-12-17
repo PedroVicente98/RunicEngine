@@ -14,4 +14,6 @@ runic_renderer_bake_shader(runic_devoverlay NAME dev_overlay SOURCE Source/Shade
 # The GPU tests draw on SDL's offscreen window.
 if(TARGET RunicDevOverlayTests)
     target_link_libraries(RunicDevOverlayTests PRIVATE Runic::Window)
+    # The trace window's geometry (DEV-4) is tested directly, without ImGui: the tests see Source/.
+    target_include_directories(RunicDevOverlayTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
 endif()

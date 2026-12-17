@@ -60,6 +60,7 @@ Downloaded on configure at pinned versions (cmake/Dependencies.cmake, cmake/Runi
 | --- | --- | --- | --- |
 | GLM | 1.0.3 | MIT (the Happy Bunny License is the alternative) | Runic::Math |
 | Flecs | 4.2.0 | MIT | Runic::ECS |
+| yyjson | 0.12.0 | MIT | Runic::Core (the settings files' JSON, CORE-8) |
 | Jolt Physics | 5.6.0 | MIT | Runic::Physics |
 | SDL | 3.4.22 | zlib | Runic::Window |
 | Vulkan-Headers | 1.4.363 (Vulkan SDK 1.4.363.0) | Apache-2.0 OR MIT | Runic::Renderer |
@@ -69,4 +70,5 @@ Downloaded on configure at pinned versions (cmake/Dependencies.cmake, cmake/Runi
 | SPIRV-Reflect | Vulkan SDK 1.4.363.0 | Apache-2.0 | Runic::Renderer |
 | font8x8 | 8e279d2 (2017) | Public domain | Runic::Renderer (the debug text's glyphs, REN-4) |
 | Dear ImGui | 1.93.1-docking | MIT | Runic::DevOverlay (DEV-1), development builds only: never shipped |
+| Tracy | 0.15.0 | BSD-3-Clause | Runic::Core's CPU timeline (DEV-4), development builds only: never shipped |
 | GoogleTest | 1.17.0 | BSD-3-Clause | tests only, never shipped |

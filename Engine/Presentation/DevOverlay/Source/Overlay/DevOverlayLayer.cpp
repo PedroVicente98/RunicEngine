@@ -5,12 +5,14 @@
 
 #include "Overlay/ImGuiInput.hpp"
 #include "Overlay/ImGuiRenderer.hpp"
+#include "Overlay/TraceLayout.hpp"
 
 #include <imgui.h>
 
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <variant>
 
@@ -29,6 +31,19 @@ constexpr const char *kPageTitle = "Runic";
 constexpr ImVec2 kPagePosition{10.0f, 10.0f};
 constexpr ImVec2 kPageSize{340.0f, 0.0f}; // the height follows the content
 
+// The trace window (DEV-4): a row per thread, a line per zone depth.
+constexpr const char *kTraceTitle = "Trace";
+constexpr ImVec2 kTracePosition{360.0f, 10.0f};
+constexpr ImVec2 kTraceSize{620.0f, 0.0f}; // the height follows the threads
+constexpr float kTraceLineHeight = 18.0f;
+constexpr float kTraceLabelPadding = 3.0f;       // between a bar's edge and its name
+constexpr float kTraceLabelMinimumWidth = 24.0f; // a narrower bar shows its name only on hover
+constexpr float kBarAlpha = 0.85f;
+constexpr float kBarSaturation = 0.55f;
+constexpr float kBarValue = 0.8f;
+constexpr float kHueSteps = 360.0f; // a zone's colour comes from its name's hash, in whole degrees
+constexpr ImU32 kBarText = IM_COL32(16, 16, 16, 255);
+
 constexpr std::array<ViewMode, 4> kViewModes = {ViewMode::Normal, ViewMode::Unshaded, ViewMode::Wireframe,
                                                 ViewMode::Overdraw};
 constexpr std::array<const char *, 4> kViewModeNames = {"Normal", "Unshaded", "Wireframe", "Overdraw"};
@@ -41,6 +56,16 @@ std::size_t ViewModeIndex(ViewMode mode) {
         }
     }
     return 0;
+}
+
+// The same zone name keeps its colour from frame to frame.
+ImU32 BarColor(std::string_view name) {
+    const float hue = float(std::hash<std::string_view>{}(name) % std::size_t(kHueSteps)) / kHueSteps;
+    float red = 0.0f;
+    float green = 0.0f;
+    float blue = 0.0f;
+    ImGui::ColorConvertHSVtoRGB(hue, kBarSaturation, kBarValue, red, green, blue);
+    return ImGui::GetColorU32(ImVec4(red, green, blue, kBarAlpha));
 }
 
 void RenderInfoRow(const char *name, const Renderer::RenderInfo &info) {
@@ -112,6 +137,47 @@ struct DevOverlayLayer::Impl {
                 RenderInfoRow("Shadow", stats.shadow);
                 RenderInfoRow("Debug", stats.debug);
                 ImGui::Text("Debug vertices %u", stats.debugVertices);
+            }
+        }
+        ImGui::End();
+    }
+
+    void DrawTrace() {
+        if (spec.timeline == nullptr) {
+            return;
+        }
+        spec.timeline->EndFrame();
+        const Core::CpuFrame trace = spec.timeline->LatestFrame();
+        ImGui::SetNextWindowPos(kTracePosition, ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(kTraceSize, ImGuiCond_FirstUseEver);
+        if (ImGui::Begin(kTraceTitle)) {
+            ImGui::Text("CPU frame %llu: %.2f ms", static_cast<unsigned long long>(trace.index),
+                        std::chrono::duration<double, std::milli>(trace.length).count());
+            const float width = ImGui::GetContentRegionAvail().x;
+            for (const Detail::TraceRow &row : Detail::LayOutTrace(trace, width)) {
+                frame.traceThreads++;
+                if (row.dropped > 0) {
+                    ImGui::Text("%.*s (%u zones not kept)", int(row.thread.size()), row.thread.data(), row.dropped);
+                } else {
+                    ImGui::Text("%.*s", int(row.thread.size()), row.thread.data());
+                }
+                const ImVec2 origin = ImGui::GetCursorScreenPos();
+                ImDrawList &draw = *ImGui::GetWindowDrawList();
+                for (const Detail::TraceBar &bar : row.bars) {
+                    frame.traceZones++;
+                    const ImVec2 min{origin.x + bar.x0, origin.y + float(bar.depth) * kTraceLineHeight};
+                    const ImVec2 max{origin.x + bar.x1, min.y + kTraceLineHeight - 1.0f};
+                    draw.AddRectFilled(min, max, BarColor(bar.name));
+                    if (max.x - min.x >= kTraceLabelMinimumWidth) {
+                        const ImVec4 clip{min.x, min.y, max.x - kTraceLabelPadding, max.y};
+                        draw.AddText(nullptr, 0.0f, {min.x + kTraceLabelPadding, min.y + 1.0f}, kBarText,
+                                     bar.name.data(), bar.name.data() + bar.name.size(), 0.0f, &clip);
+                    }
+                    if (ImGui::IsMouseHoveringRect(min, max)) {
+                        ImGui::SetTooltip("%.*s  %.3f ms", int(bar.name.size()), bar.name.data(), bar.milliseconds);
+                    }
+                }
+                ImGui::Dummy({width, float(row.lines) * kTraceLineHeight});
             }
         }
         ImGui::End();
@@ -215,6 +281,7 @@ void DevOverlayLayer::OnUpdate(const Application::FrameTime &time) {
     io.DisplaySize = impl.DisplaySize();
     ImGui::NewFrame();
     impl.DrawPage();
+    impl.DrawTrace();
     if (impl.layers != nullptr) {
         impl.layers->ForEachLayer([&impl](Application::Layer &layer) {
             layer.OnDevUI();

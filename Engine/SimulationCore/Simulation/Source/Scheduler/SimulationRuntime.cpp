@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "Assert.hpp"
+#include "CpuTimeline.hpp"
 #include "Scheduler/RuntimeState.hpp"
 #include "WorldComponents.hpp"
 
@@ -35,9 +36,10 @@ constexpr std::array<RealtimePhase, kRealtimePhaseCount> kPhaseOrder{
 } // namespace
 
 SimulationRuntime::State::State(const SimulationSpec &spec)
-    : id(spec.id), metrics(spec.metrics), workers(Core::WorkerPoolSpec{spec.workers}),
-      states(entities), hub(spec.id), stateEntered(hub, kStateEnteredBufferName),
-      stateExited(hub, kStateExitedBufferName), stateFacts(stateEntered, stateExited) {
+    : id(spec.id), metrics(spec.metrics),
+      workers(Core::WorkerPoolSpec{spec.workers, Core::kDefaultJobQueueCapacity, spec.timeline}), states(entities),
+      hub(spec.id), stateEntered(hub, kStateEnteredBufferName), stateExited(hub, kStateExitedBufferName),
+      stateFacts(stateEntered, stateExited) {
     Spatial::RegisterWorldComponents(entities);
     states.SetFactSink(&stateFacts);
 }
@@ -85,6 +87,7 @@ void SimulationRuntime::AddSystem(const SystemSpec &spec) {
 }
 
 void SimulationRuntime::RunMasterTick() {
+    RUNIC_ZONE("Simulation.MasterTick");
     State &state = *m_State;
     RUNIC_ASSERT_MSG(!state.stepping, "RunMasterTick was called from inside a master step");
     state.stepping = true;

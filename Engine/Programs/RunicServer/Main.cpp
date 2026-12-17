@@ -24,12 +24,16 @@
 //       settings come from their defaults, then each module's JSON file in the folder
 //       (simulation.json: {"workers": 4}), then --key=value; nothing comes from environment
 //       variables; a problem in any of them stops the server with exit code 1
+//   RunicServer --tracy
+//       development builds: starts Tracy, so the Tracy profiler can connect on localhost and
+//       capture the CPU timeline's zones: the frame, each master tick and each job (DEV-4)
 //
 // The Engine's server layers so far: Simulation (slice 3). Network and Diagnostics arrive in
 // later slices.
 
 #include "Application.hpp"
 #include "CookedWalk.hpp"
+#include "CpuTimeline.hpp"
 #include "EntryPoint.hpp"
 #include "Log.hpp"
 #include "MetricsRegistry.hpp"
@@ -73,6 +77,7 @@ using Runic::Simulation::TickContext;
 constexpr const char *kProgramName = "RunicServer";
 // RunicServer's own flag: the layer demo of slice check 2.
 constexpr std::string_view kLayerDemoFlag = "--layer-demo";
+constexpr std::string_view kTracyFlag = "--tracy";
 
 // RunicServer's own flag: the clock demo of slice 3.
 constexpr std::string_view kClockDemoFlag = "--clock-demo";
@@ -275,6 +280,13 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
                          command.QuitAfterFrames().value_or(ApplicationSpec::kRunUntilStopped)};
     auto application = std::make_unique<RunicServerApplication>(std::move(spec));
     RUNIC_LOG_INFO("RUNIC: {} started (fixed {} Hz)", kProgramName, Core::kMasterTicksPerSecond);
+    if (command.Has(kTracyFlag)) {
+        if (Core::CpuTimeline::StartTracy()) {
+            RUNIC_LOG_INFO("RUNIC: Tracy started: connect the Tracy profiler on localhost");
+        } else {
+            RUNIC_LOG_WARNING("RUNIC: {} needs a development build", kTracyFlag);
+        }
+    }
 
     // Settings: every module the server composes declares its own, then the process's sources
     // are read once. A problem stops the server before its first frame.

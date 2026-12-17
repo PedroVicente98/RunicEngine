@@ -13,9 +13,11 @@ scenes. Never shipped.
 - **Controls:** right mouse button drag turns the camera, the wheel zooms; F1 shows and hides the overlay, F2 the
   debug shapes, F3 cycles the view mode (Normal, Unshaded, Wireframe, Overdraw). A shipping build
   (`RUNIC_ENGINE_DEVELOPMENT` off, the `shipping` preset) has no overlay and no ImGui.
+- **CPU timeline** (slice 6, DEV-4): in development builds the main thread joins a timeline and the overlay's Trace
+  window shows the previous frame's zones (`Application.Frame` and its parts, the debug scene's update and render).
 - **Flags:** `--quit-after <frames>` stops it; `--headless` opens no window and draws nothing; `--screenshot
   <file.ppm>` writes the scene's last frame (without the overlay) when it stops; `--text-input` logs an input
-  method's text. With no Vulkan GPU it logs why and runs on. `RUNIC_GPU=<index>` picks the GPU.
+  method's text; `--tracy` (development builds) starts Tracy so the Tracy profiler can connect on localhost. With no Vulkan GPU it logs why and runs on. `RUNIC_GPU=<index>` picks the GPU.
 - **CTest:** `programs.runic_client`, `programs.runic_client_headless`, `programs.runic_client_draws` (60 frames on
   SDL's offscreen driver with the overlay on, no validation message).
 - The preview's other scenes (the moving entities, the walk on terrain, the spatial scene) return on the Runic

@@ -6,7 +6,10 @@
 // development overlay (DEV-1) above every layer. An orbit camera: drag with the right mouse button to turn, the wheel
 // to come closer. With no window (--headless) the layer draws nothing; with no Vulkan GPU it logs why and the client
 // runs on. --screenshot <file.ppm> writes the scene's last frame (without the overlay) when the client stops.
+// Slice 6 (DEV-4): in development builds the main thread joins a CPU timeline whose frames the overlay's trace window
+// shows.
 
+#include "CpuTimeline.hpp"
 #include "Layer.hpp"
 #include "RenderData/DebugGeometry.hpp"
 #include "RenderDevice.hpp"
@@ -14,6 +17,7 @@
 #include "WindowLayer.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace Runic::DevOverlay {
@@ -49,6 +53,8 @@ class DebugSceneLayer final : public Runic::Application::Layer {
     Runic::Renderer::Extent m_TargetSize;
     Runic::RenderData::DebugGeometry m_Debug;
     Runic::DevOverlay::DevOverlayLayer *m_Overlay = nullptr; // owned by the stack; development builds only
+    Runic::Core::CpuTimeline m_Timeline;                     // the trace window's zones (DEV-4)
+    std::optional<Runic::Core::CpuTimeline::ThreadScope> m_MainThread;
     // The orbit camera.
     float m_Yaw = 0.0f;
     float m_Pitch = 0.0f;

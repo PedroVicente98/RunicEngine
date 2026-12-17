@@ -8,7 +8,7 @@ set_property(GLOBAL PROPERTY RUNIC_ENGINE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR
 option(RUNIC_ENGINE_BUILD_TESTS "Module tests (GoogleTest), the BUILD-1 acceptance tests and the scans" ${PROJECT_IS_TOP_LEVEL})
 option(RUNIC_ENGINE_ENABLE_PRESENTATION "Presentation modules (Window, Renderer, Text, UI, Audio...) and RunicClient" ${PROJECT_IS_TOP_LEVEL})
 option(RUNIC_ENGINE_BUILD_TOOLS "Tools and editor modules: the Cooker, the Importer, the RunicEditor (never shipped)" ${PROJECT_IS_TOP_LEVEL})
-option(RUNIC_ENGINE_DEVELOPMENT "A development build: the development overlay (DevOverlay) and Dear ImGui; OFF ships neither" ON)
+option(RUNIC_ENGINE_DEVELOPMENT "A development build: the development overlay (DevOverlay), Dear ImGui, the CPU timeline's zones and Tracy; OFF ships none of them" ON)
 option(RUNIC_ENGINE_BUILD_PROGRAMS "The Engine's own RunicServer, RunicClient and RunicBot (never shipped)" ${PROJECT_IS_TOP_LEVEL})
 set(RUNIC_ENGINE_MODULES "ALL" CACHE STRING
     "Engine modules to configure: ALL, or module and interface-target names (plus what their catalog rows allow)")

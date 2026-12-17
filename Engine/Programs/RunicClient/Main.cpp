@@ -14,8 +14,11 @@
 //   RunicClient --screenshot f.ppm   writes the scene's last frame (no overlay) to f.ppm when it stops
 //   RunicClient --text-input         turns text input on over the whole window, so an input
 //                                    method's composition and committed text are logged
+//   RunicClient --tracy              development builds: starts Tracy, so the Tracy profiler can
+//                                    connect on localhost and capture the CPU timeline's zones (DEV-4)
 
 #include "Application.hpp"
+#include "CpuTimeline.hpp"
 #include "DebugSceneLayer.hpp"
 #include "EntryPoint.hpp"
 #include "Layer.hpp"
@@ -37,6 +40,7 @@ using Runic::Window::WindowLayerSpec;
 constexpr const char *kProgramName = "RunicClient";
 constexpr const char *kWindowTitle = "RunicClient";
 constexpr std::string_view kTextInputFlag = "--text-input";
+constexpr std::string_view kTracyFlag = "--tracy";
 // The swapchain presents with vsync; the loop's own rate is the ceiling when it does not (no GPU).
 constexpr std::uint32_t kFramesPerSecond = 60;
 
@@ -91,6 +95,13 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
     application->PushLayer(std::move(window));
     application->PushLayer(std::make_unique<RunicClient::DebugSceneLayer>(windowLayer));
     application->PushLayer(std::make_unique<EventLogLayer>(windowLayer, command.Has(kTextInputFlag)));
+    if (command.Has(kTracyFlag)) {
+        if (Runic::Core::CpuTimeline::StartTracy()) {
+            RUNIC_LOG_INFO("RUNIC: Tracy started: connect the Tracy profiler on localhost");
+        } else {
+            RUNIC_LOG_WARNING("RUNIC: {} needs a development build", kTracyFlag);
+        }
+    }
     RUNIC_LOG_INFO("RUNIC: {} started", kProgramName);
     return application;
 }

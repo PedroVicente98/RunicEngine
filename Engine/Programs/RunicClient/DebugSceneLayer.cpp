@@ -41,6 +41,7 @@ constexpr LabelColor kSceneLabelColor{0.3f, 0.7f, 0.9f, 1.0f};
 constexpr const char *kSceneLabel = "RunicClient debug scene";
 constexpr std::uint64_t kReportEveryFrames = 600; // how often the layer reports frames
 constexpr std::string_view kScreenshotFlag = "--screenshot";
+constexpr std::string_view kMainThreadName = "main"; // in the CPU timeline
 constexpr std::size_t kRgbaBytes = 4;
 constexpr std::size_t kRgbBytes = 3;
 constexpr const char *kPpmMagic = "P6";
@@ -238,10 +239,12 @@ Runic::Core::Result<void> DebugSceneLayer::OnAttach(Runic::Application::LayerCon
         return {};
     }
 #if RUNIC_CLIENT_DEV_OVERLAY
+    m_MainThread.emplace(m_Timeline, kMainThreadName);
     Runic::DevOverlay::DevOverlaySpec overlay;
     overlay.device = m_Device.get();
     overlay.screen = m_Screen;
     overlay.scene = m_Scene.get();
+    overlay.timeline = &m_Timeline;
     auto layer = std::make_unique<Runic::DevOverlay::DevOverlayLayer>(overlay);
     m_Overlay = layer.get();
     context.PushOverlay(std::move(layer));
@@ -379,6 +382,7 @@ void DebugSceneLayer::OnDetach() {
     // The overlay above detached first (overlays detach before layers); then the scene, before the window layer
     // below closes the window the swapchain presents to.
     m_Overlay = nullptr;
+    m_MainThread.reset();
     m_Scene.reset();
     m_Device.reset();
 }
@@ -400,6 +404,7 @@ void DebugSceneLayer::OnUpdate(const Runic::Application::FrameTime &time) {
     if (!m_Scene) {
         return;
     }
+    RUNIC_ZONE("Client.DebugScene.Update");
     BuildDebugGeometry(std::chrono::duration<float>(time.sinceStart).count());
     m_Scene->SetDebugGeometry(m_Debug);
 }
@@ -408,6 +413,7 @@ void DebugSceneLayer::OnRender() {
     if (!m_Device) {
         return;
     }
+    RUNIC_ZONE("Client.DebugScene.Render");
     // A minimized window has no area: skip drawing until it has one again.
     if (auto prepared = m_Device->PrepareScreen(m_Screen); prepared) {
         EnsureTargetSize();

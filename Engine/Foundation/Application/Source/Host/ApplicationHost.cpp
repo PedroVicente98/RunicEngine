@@ -3,6 +3,7 @@
 #include "ApplicationHost.hpp"
 
 #include "Assert.hpp"
+#include "CpuTimeline.hpp"
 #include "Log.hpp"
 
 #include <utility>
@@ -114,6 +115,9 @@ Core::Result<void> ApplicationHost::Start() {
 }
 
 void ApplicationHost::RunFrame(const FrameTime &time) {
+    // The frame's parts as CPU timeline zones (DEV-4): nothing in a shipping build, nothing recorded while the main
+    // thread joined no timeline.
+    RUNIC_ZONE("Application.Frame");
     LayerStack &layers = m_Application->Layers();
     layers.BeginFrameBottomUp();
     // The events queued before this frame, top-down; one posted meanwhile waits for the next frame.
@@ -125,10 +129,17 @@ void ApplicationHost::RunFrame(const FrameTime &time) {
             RequestStop(kCleanExit);
         }
     }
-    layers.UpdateBottomUp(time);
-    layers.RenderBottomUp();
+    {
+        RUNIC_ZONE("Application.Update");
+        layers.UpdateBottomUp(time);
+    }
+    {
+        RUNIC_ZONE("Application.Render");
+        layers.RenderBottomUp();
+    }
     ++m_Frames;
     // The frame's EndOfFrame.
+    RUNIC_ZONE("Application.EndOfFrame");
     if (layers.HasPendingChanges()) {
         if (Core::Result<void> applied = layers.ApplyPendingChanges(*m_Context); !applied) {
             RUNIC_LOG_ERROR("{}: {}", m_Application->Spec().name, applied.GetError().message);

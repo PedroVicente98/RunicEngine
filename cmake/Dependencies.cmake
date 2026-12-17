@@ -52,6 +52,31 @@ function(_runic_recipe_yyjson)
 endfunction()
 runic_third_party_recipe(yyjson TARGETS yyjson::yyjson FETCH _runic_recipe_yyjson)
 
+# ---- Tracy 0.15.0 (BSD-3-Clause): the CPU timeline's detailed captures (private to Runic::Core, DEV-4) ----
+# Development builds only (RunicDocs › Tools › CPU timeline per thread): Core links it when RUNIC_ENGINE_DEVELOPMENT is
+# ON, and the shipping check proves no shipping executable reaches it. The client is built from its one translation
+# unit, so the library's CMake project stays out. Its configuration: nothing runs until a program calls
+# CpuTimeline::StartTracy (manual lifetime, delayed init: no thread, no socket in tests); then it listens on localhost
+# only, announces nothing on the network, and sends zones only while the Tracy profiler is connected (on demand).
+# Sampling, context switches, system tracing and the crash handler need privileges or take over signals: off.
+function(_runic_recipe_tracy)
+    runic_fetch_archive(tracy FOLDER tracy-0.15.0
+        URL https://codeload.github.com/wolfpld/tracy/tar.gz/refs/tags/v0.15.0
+        SHA256 3d57da54aa67d7875da1e8fecd0bd5957675cef73c27dd52bffb6ab8d290a5e6
+        SOURCE_SUBDIR public) # a folder without a CMakeLists.txt: only the sources are fetched
+    FetchContent_GetProperties(tracy SOURCE_DIR source)
+    add_library(runic_tracy STATIC "${source}/public/TracyClient.cpp")
+    target_include_directories(runic_tracy SYSTEM PUBLIC "${source}/public")
+    target_compile_definitions(runic_tracy PUBLIC
+        TRACY_ENABLE TRACY_ON_DEMAND TRACY_MANUAL_LIFETIME TRACY_DELAYED_INIT TRACY_ONLY_LOCALHOST TRACY_NO_BROADCAST
+        TRACY_NO_SAMPLING TRACY_NO_CONTEXT_SWITCH TRACY_NO_SYSTEM_TRACING TRACY_NO_CRASH_HANDLER TRACY_NO_FRAME_IMAGE)
+    find_package(Threads REQUIRED)
+    target_link_libraries(runic_tracy PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+    set_target_properties(runic_tracy PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(Tracy::TracyClient ALIAS runic_tracy)
+endfunction()
+runic_third_party_recipe(tracy TARGETS Tracy::TracyClient FETCH _runic_recipe_tracy DEVELOPMENT)
+
 # ---- Jolt 5.6.0: headless static library in double precision (private to Runic::Physics) ----
 # The architecture's pin (RunicDocs › Simulation core › Jolt rules), from PHYS-1 (slice 7): v5.6.0 with
 # JPH_DOUBLE_PRECISION, so bodies sit at 64-bit world positions, and with RTTI. Jolt's asserts, floating-point

@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <format>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -18,6 +20,7 @@ namespace {
 
 constexpr std::uint32_t kNoChunks = 0;
 constexpr std::uint64_t kNoJobsRun = 0;
+constexpr std::string_view kWorkerThreadName = "worker"; // then its index, in the CPU timeline
 
 struct QueuedJob {
     Job job;
@@ -65,9 +68,10 @@ JobGroup::~JobGroup() {
 
 struct WorkerPool::State {
     explicit State(const WorkerPoolSpec &spec)
-        : workers(spec.workers), queue(spec.queueCapacity), jobsRun(spec.workers) {}
+        : workers(spec.workers), timeline(spec.timeline), queue(spec.queueCapacity), jobsRun(spec.workers) {}
 
     const std::uint32_t workers;
+    CpuTimeline *const timeline;
 
     // The queue: a ring of queue.size() jobs, guarded by mutex. wake is signalled when a job is
     // queued, when a group finishes and when the pool stops.
@@ -93,7 +97,10 @@ struct WorkerPool::State {
     }
 
     void Run(const QueuedJob &queuedJob, WorkerIndex worker) noexcept {
-        queuedJob.job.function(queuedJob.job.user, worker);
+        {
+            RUNIC_ZONE("WorkerPool.Job");
+            queuedJob.job.function(queuedJob.job.user, worker);
+        }
         jobsRun[worker].fetch_add(1, std::memory_order_relaxed);
         if (queuedJob.group->m_Pending.fetch_sub(1, std::memory_order_acq_rel) == 1) {
             // The group is done. Taking the mutex before the signal means a thread that has just
@@ -106,6 +113,10 @@ struct WorkerPool::State {
 
     void ThreadMain(WorkerIndex worker) noexcept {
         t_Slot = ThreadSlot{this, worker};
+        std::optional<CpuTimeline::ThreadScope> timelineScope;
+        if (timeline != nullptr) {
+            timelineScope.emplace(*timeline, std::format("{} {}", kWorkerThreadName, worker));
+        }
         std::unique_lock lock(mutex);
         for (;;) {
             QueuedJob queuedJob;
