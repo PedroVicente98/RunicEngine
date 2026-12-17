@@ -11,7 +11,7 @@ SDL3 backend, SDL3, yyjson and the Lucide font (private).
 
 | Folder | Holds | Packages |
 | --- | --- | --- |
-| `Public/` | `EditorTheme.hpp`, `EditorIcons.hpp`, `EditorPanel.hpp`, `DockLayouts.hpp`, `EditorUILayer.hpp`. No library types. | EDT-1 |
+| `Public/` | `EditorTheme.hpp`, `EditorIcons.hpp`, `EditorPanel.hpp`, `DockLayouts.hpp`, `EditorUILayer.hpp`, `EditorExtensions.hpp`. No library types. | EDT-1 |
 | [`Source/Theme/`](Source/Theme/README.md) | The theme's tokens, ImGui's two styles, the theme file, the theme into ImGui's style. | EDT-1 |
 | [`Source/Shell/`](Source/Shell/README.md) | The shell layer (the frame, the title bar, the dock space, the viewports' screens), the panel registry, the layout store. | EDT-1 |
 | [`Source/Backend/`](Source/Backend/README.md) | ImGui's renderer on the RenderDevice, for every viewport of a frame. | EDT-1 |

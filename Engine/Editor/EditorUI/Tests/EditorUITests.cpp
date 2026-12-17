@@ -5,6 +5,7 @@
 
 #include "CommandLine.hpp"
 #include "DockLayouts.hpp"
+#include "EditorExtensions.hpp"
 #include "EditorIcons.hpp"
 #include "EditorPanel.hpp"
 #include "EditorTheme.hpp"
@@ -365,4 +366,32 @@ TEST(EditorShell, PanelsReleaseTheirDeviceResourcesWhenTheShellDetaches) {
     EXPECT_EQ(a.releases, 0);
     layer.OnDetach();
     EXPECT_EQ(a.releases, 1);
+}
+
+// An extension registered at static initialization, as a game's linked Editor module registers itself.
+namespace {
+Seen gExtensionPanel;
+void AddTestExtension(EditorUILayer &shell) {
+    shell.Panels().Emplace<RecordingPanel>("engine:test_extension", "Extension", gExtensionPanel);
+}
+RUNIC_EDITOR_EXTENSION(kTestExtension, "engine:test_extension", AddTestExtension)
+} // namespace
+
+TEST(EditorShell, ALinkedExtensionAddsItsPanelsToTheShell) {
+    bool listed = false;
+    for (const EditorExtension &extension : EditorExtensions()) {
+        listed = listed || extension.name == "engine:test_extension";
+    }
+    EXPECT_TRUE(listed);
+
+    EditorUILayerSpec spec;
+    spec.layoutFolder = TempFolder("extension_shell");
+    EditorUILayer layer(spec);
+    EXPECT_EQ(AddEditorExtensions(layer), EditorExtensions().size());
+    ASSERT_NE(layer.Panels().Find("engine:test_extension"), nullptr);
+    TestContext context;
+    ASSERT_TRUE(layer.OnAttach(context));
+    RunFrames(layer, 2);
+    EXPECT_GT(gExtensionPanel.draws, 0);
+    layer.OnDetach();
 }

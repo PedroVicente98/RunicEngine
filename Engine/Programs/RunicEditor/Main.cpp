@@ -21,6 +21,7 @@
 
 #include "Application.hpp"
 #include "DebugShapes.hpp"
+#include "EditorExtensions.hpp"
 #include "EditorPanels.hpp"
 #include "EditorUILayer.hpp"
 #include "EntryPoint.hpp"
@@ -195,6 +196,8 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
         RUNIC_LOG_ERROR("RUNIC: editor: the panels could not be added");
         return nullptr;
     }
+    // Panels from code linked into this RunicEditor: a game's Editor module, in the game's build tree (GAME-1).
+    EditorUI::AddEditorExtensions(*shell);
     if (const auto file = command.ValueOf(kProjectFlag); file && !file->empty()) {
         if (Runic::Core::Result<void> opened = projectPanel.Open(std::string(*file)); !opened) {
             RUNIC_LOG_ERROR("RUNIC: editor: {}", opened.GetError().message);
