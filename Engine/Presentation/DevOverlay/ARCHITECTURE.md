@@ -40,7 +40,8 @@ it, `SceneRenderer::BlitRenderTargetToScreen`) and calls `Record`, which draws t
   so the event after the one that moved the mouse over its window is the first it takes. Hidden, it takes nothing.
 - **Size**: the UI takes the spec's screen's size in pixels; mouse positions are window pixels (AppEvents). Without a
   screen (a texture, or no device): the spec's size, 1280 by 720 unless set.
-- **The page** ("Runic"): the frame time, the debug layer toggles, the view mode, and the SceneRenderer's last render
+- **The page** ("Runic"): the frame time, the debug layer toggles (one per `Renderer::DebugLayer`, each named in
+  the overlay; a layer without a name fails to compile: Shapes, and since slice 11 Physics geometry), the view mode, and the SceneRenderer's last render
   info (visible, culled, shadow casters; objects, primitives and draw calls of the visible, shadow and debug passes;
   debug vertices). Without a SceneRenderer, the frame time only.
 - **The trace window** ("Trace", DEV-4): with a `Core::CpuTimeline` in the spec, each update first ends the timeline's

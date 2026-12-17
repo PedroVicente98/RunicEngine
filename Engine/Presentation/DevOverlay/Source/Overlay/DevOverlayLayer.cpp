@@ -9,6 +9,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -47,7 +48,10 @@ constexpr ImU32 kBarText = IM_COL32(16, 16, 16, 255);
 constexpr std::array<ViewMode, 4> kViewModes = {ViewMode::Normal, ViewMode::Unshaded, ViewMode::Wireframe,
                                                 ViewMode::Overdraw};
 constexpr std::array<const char *, 4> kViewModeNames = {"Normal", "Unshaded", "Wireframe", "Overdraw"};
-constexpr std::array<const char *, Renderer::kDebugLayerCount> kDebugLayerNames = {"Shapes"};
+constexpr std::array<const char *, Renderer::kDebugLayerCount> kDebugLayerNames = {"Shapes", "Physics geometry"};
+// A layer added to the Renderer without a name here would reach ImGui as a null label.
+static_assert(std::ranges::none_of(kDebugLayerNames, [](const char *name) { return name == nullptr; }),
+              "every debug layer needs its name in the overlay");
 
 std::size_t ViewModeIndex(ViewMode mode) {
     for (std::size_t i = 0; i < kViewModes.size(); i++) {
