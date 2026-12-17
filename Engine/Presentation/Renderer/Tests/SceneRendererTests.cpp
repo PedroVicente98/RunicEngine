@@ -296,6 +296,14 @@ TEST(SceneRenderer, MatchesGodotsImageOfTheFirstLitScene) {
     const RenderStats &stats = renderer.Value()->LastRenderStats();
     EXPECT_EQ(stats.visibleInstances, 2u);
     EXPECT_EQ(stats.shadowCasters, 2u);
+    // Godot's render info (REN-4): the plane's 2 triangles and the cube's 12, one draw each, in the
+    // camera's passes and in the shadow's.
+    EXPECT_EQ(stats.visible.objects, 2u);
+    EXPECT_EQ(stats.visible.primitives, 14u);
+    EXPECT_EQ(stats.visible.drawCalls, 2u);
+    EXPECT_EQ(stats.shadow.objects, 2u);
+    EXPECT_EQ(stats.shadow.primitives, 14u);
+    EXPECT_EQ(stats.shadow.drawCalls, 2u);
     ExpectValidationClean(*test.device);
 }
 

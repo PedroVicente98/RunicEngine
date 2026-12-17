@@ -177,6 +177,10 @@ class RenderDevice {
                                  std::uint64_t offset = 0);
     // The depth bias of a pipeline made with depthBias (Godot's shadow pass sets it per light).
     void DrawListSetDepthBias(DrawListId list, float constantFactor, float slopeFactor);
+    // Draws only inside rect (clipped to the list's region) until disabled (Godot's
+    // draw_list_enable_scissor): an overlay's clipped widgets.
+    void DrawListEnableScissor(DrawListId list, const Region &rect);
+    void DrawListDisableScissor(DrawListId list);
     void DrawListSetPushConstant(DrawListId list, std::span<const std::byte> data);
     void DrawListDraw(DrawListId list, std::uint32_t vertexCount, std::uint32_t instanceCount = 1);
     void DrawListDrawIndexed(DrawListId list, std::uint32_t indexCount,

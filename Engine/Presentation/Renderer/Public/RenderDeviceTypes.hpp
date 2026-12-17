@@ -331,6 +331,7 @@ struct RenderPipelineSpec {
     CompareOp depthCompare = CompareOp::LessOrEqual;
     bool depthClamp = false;
     bool depthBias = false; // the slope and constant come from DrawListSetDepthBias
+    bool wireframe = false; // triangles drawn as their edges (Godot's wireframe raster state)
     std::vector<ColorBlend> blend{}; // one per color attachment; empty: no blending, every channel written
     std::vector<SpecializationConstant> specializationConstants{};
     std::string name;

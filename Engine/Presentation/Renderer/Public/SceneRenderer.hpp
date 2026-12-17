@@ -1,15 +1,18 @@
 #pragma once
 
-// Runic::Renderer's scene renderer (REN-3): Godot's storage (textures, materials, meshes, lights,
+// Runic::Renderer's scene renderer (REN-3, REN-4): Godot's storage (textures, materials, meshes, lights,
 // render targets) and its Forward+ scene renderer (culling, the depth prepass, the opaque pass, the
 // directional shadow, the tonemapper) in Runic types, on a RenderDevice. Godot reaches them through
 // the RenderingServer and its RSG globals; here one SceneRenderer object holds them (the renderer
-// context). Contract: ARCHITECTURE.md.
+// context). REN-4 adds the debug layers, the view modes and the render info. Contract:
+// ARCHITECTURE.md.
 //
 // Threads: the device's thread owns it and calls every function. Godot's shaders are Godot's: a
 // material's code is in Godot's shading language and the scene shader is Godot's
 // scene_forward_clustered.glsl.
 
+#include "RenderData/DebugGeometry.hpp"
+#include "RenderData/DebugMeshes.hpp"
 #include "RenderDevice.hpp"
 #include "Result.hpp"
 #include "SceneTypes.hpp"
@@ -63,6 +66,25 @@ class SceneRenderer {
     // background, tonemap. The device submits it with its frame (Flush or SwapBuffers).
     void Render(RenderTargetId target, const CameraSpec &camera);
     const RenderStats &LastRenderStats() const;
+
+    // ---- debug layers and view modes (REN-4) -------------------------------------------------
+    // The debug shapes every following Render draws, until replaced: Core's DebugGeometry (lines,
+    // triangles and text in their two batches, cached mesh instances), its positions in the scene's
+    // space. Copied; the meshes are read from library when an instance names one (its revision
+    // decides when they upload again). WorldDepth geometry is depth-tested against the scene,
+    // Overlay geometry is drawn over it; both are unshaded, take the vertex color with its alpha
+    // and draw batched: one draw per batch and primitive, one per cached mesh instance.
+    void SetDebugGeometry(const RenderData::DebugGeometry &geometry,
+                          const RenderData::DebugMeshLibrary *library = nullptr);
+    void SetDebugLayerVisible(DebugLayer layer, bool visible); // every layer starts visible
+    bool IsDebugLayerVisible(DebugLayer layer) const;
+    void SetViewMode(ViewMode mode);
+    ViewMode GetViewMode() const;
+
+    // Draws the target's color over the whole of a draw list opened on screen this frame
+    // (DrawListBeginForScreen), as Godot's blit_render_targets_to_screen does; the caller may draw
+    // more into the list (an overlay) before ending it.
+    void BlitRenderTargetToScreen(DrawListId list, ScreenId screen, RenderTargetId target);
 
     void Free(MaterialShaderId id);
     void Free(MaterialId id);

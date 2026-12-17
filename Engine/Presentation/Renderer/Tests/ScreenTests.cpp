@@ -5,6 +5,7 @@
 #include "GpuTestSupport.hpp"
 #include "RenderDevice.hpp"
 #include "RendererTestShaders.hpp"
+#include "SceneRenderer.hpp"
 #include "Window.hpp"
 
 #include <SDL3/SDL.h>
@@ -127,6 +128,42 @@ TEST_F(OffscreenScreen, PresentsAndSurvivesAResize) {
     EXPECT_EQ(info.resizes, 1u);
     EXPECT_EQ(info.presents, static_cast<std::uint64_t>(2 * kFramesPerSize + 1));
 
+    device.FreeScreen(screen);
+    ExpectValidationClean(device);
+}
+
+// REN-4: the scene renderer's target blitted to the screen (Godot's blit_render_targets_to_screen),
+// in a list the caller keeps open, then presented; the validation layer stays silent.
+TEST_F(OffscreenScreen, ShowsASceneRendererTarget) {
+    if (!window) {
+        GTEST_SKIP() << "no offscreen Vulkan window: " << skipReason;
+    }
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    RenderDevice &device = *test.device;
+    auto created = device.CreateScreen(*window);
+    if (!created) {
+        if (GpuRequired()) {
+            FAIL() << created.GetError().message;
+        }
+        GTEST_SKIP() << "no headless surface: " << created.GetError().message;
+    }
+    const ScreenId screen = created.Value();
+    auto scene = SceneRenderer::Create(device);
+    ASSERT_TRUE(scene) << scene.GetError().message;
+    const RenderTargetId target = scene.Value()->CreateRenderTarget({320, 200});
+    ASSERT_TRUE(target);
+    for (int i = 0; i < kFramesPerSize; ++i) {
+        scene.Value()->Render(target, CameraSpec{});
+        ASSERT_TRUE(device.PrepareScreen(screen));
+        const DrawListId list = device.DrawListBeginForScreen(screen, {0.0f, 0.0f, 0.0f, 1.0f});
+        ASSERT_TRUE(list);
+        scene.Value()->BlitRenderTargetToScreen(list, screen, target);
+        device.DrawListEnd();
+        device.SwapBuffers();
+    }
+    EXPECT_EQ(device.GetScreenInfo(screen).presents, static_cast<std::uint64_t>(kFramesPerSize));
+    scene.Value()->Free(target);
+    scene.Value().reset();
     device.FreeScreen(screen);
     ExpectValidationClean(device);
 }

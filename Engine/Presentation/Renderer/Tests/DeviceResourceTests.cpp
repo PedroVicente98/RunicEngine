@@ -7,11 +7,14 @@
 #include "RenderDevice.hpp"
 #include "RendererTestFillShaders.hpp"
 #include "RendererTestQuadShaders.hpp"
+#include "RendererTestShaders.hpp"
 
 #include <gtest/gtest.h>
 
 #include <array>
 #include <cstring>
+#include <optional>
+#include <vector>
 
 using namespace Runic;
 using namespace Runic::Renderer;
@@ -213,5 +216,71 @@ TEST(DeviceResources, ASamplerCanCompare) {
     const SamplerId sampler = test.device->CreateSampler(spec);
     EXPECT_TRUE(sampler);
     test.device->Free(sampler);
+    ExpectValidationClean(*test.device);
+}
+
+namespace {
+
+constexpr Extent kSmall{16, 16};
+
+// The test triangle shader (positions at location 0, a tint at set 0) drawn as one triangle that
+// covers the whole target, into a fresh RGBA8 target; returns its pixels.
+std::vector<std::byte> DrawCoveringTriangle(RenderDevice &device, bool wireframe, std::optional<Region> scissor) {
+    const ShaderId shader = device.CreateShader(*kTriangle.Spec());
+    const TextureId color = device.CreateTexture(
+        {DataFormat::R8G8B8A8Unorm, kSmall, TextureUsage::ColorAttachment | TextureUsage::CanCopyFrom,
+         "engine:test_color"});
+    const FramebufferId framebuffer = device.CreateFramebuffer({{color}, "engine:test_fb"});
+    RenderPipelineSpec spec;
+    spec.shader = shader;
+    spec.framebufferFormat = device.GetFramebufferFormat(framebuffer);
+    spec.vertexLayout = {{{0, DataFormat::R32G32Sfloat, 0, 0, 2 * sizeof(float)}}};
+    spec.wireframe = wireframe;
+    spec.name = "engine:test_triangle";
+    const RenderPipelineId pipeline = device.CreateRenderPipeline(spec);
+    EXPECT_TRUE(pipeline);
+    const std::array<float, 6> positions{-1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f};
+    const BufferId vertices = device.CreateBuffer(
+        {sizeof(positions), BufferUsage::Vertex, "engine:test_vertices", std::as_bytes(std::span(positions))});
+    const Runic::Math::Vec4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+    const BufferId tintBuffer = device.CreateBuffer({sizeof(tint), BufferUsage::Uniform, "engine:test_tint", Bytes(tint)});
+    const Uniform uniform{0, UniformType::UniformBuffer, tintBuffer, {}};
+    const UniformSetId set = device.CreateUniformSet({&uniform, 1}, shader, 0);
+    const ClearColor clear{0.0f, 0.0f, 0.0f, 1.0f};
+    const DrawListId list = device.DrawListBegin(framebuffer, AttachmentLoad::Clear, {&clear, 1});
+    if (scissor) {
+        device.DrawListEnableScissor(list, *scissor);
+    }
+    device.DrawListBindRenderPipeline(list, pipeline);
+    device.DrawListBindUniformSet(list, set, 0);
+    device.DrawListBindVertexBuffer(list, vertices);
+    device.DrawListDraw(list, 3);
+    device.DrawListEnd();
+    device.Flush();
+    return device.GetTextureData(color);
+}
+
+} // namespace
+
+// REN-4 (the overlay's clipped widgets): a scissor keeps drawing inside its rectangle.
+TEST(DeviceResources, DrawsOnlyInsideTheScissor) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    const std::vector<std::byte> pixels =
+        DrawCoveringTriangle(*test.device, false, Region{0, 0, {kSmall.width / 2, kSmall.height / 2}});
+    EXPECT_EQ(PixelAt(pixels, 2, 2, kSmall.width)[0], 255);
+    EXPECT_EQ(PixelAt(pixels, 12, 12, kSmall.width)[0], 0);
+    EXPECT_EQ(PixelAt(pixels, 12, 2, kSmall.width)[0], 0);
+    ExpectValidationClean(*test.device);
+}
+
+// REN-4 (the wireframe view mode): a wireframe pipeline draws a triangle's edges, not its inside.
+TEST(DeviceResources, AWireframePipelineDrawsEdges) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    const std::vector<std::byte> filled = DrawCoveringTriangle(*test.device, false, std::nullopt);
+    EXPECT_EQ(PixelAt(filled, 4, 4, kSmall.width)[0], 255);
+    const std::vector<std::byte> wire = DrawCoveringTriangle(*test.device, true, std::nullopt);
+    EXPECT_EQ(PixelAt(wire, 4, 4, kSmall.width)[0], 0) << "inside the triangle, away from its edges";
     ExpectValidationClean(*test.device);
 }

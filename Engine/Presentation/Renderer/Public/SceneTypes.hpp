@@ -101,12 +101,34 @@ struct CameraSpec {
     float zFar = 4000.0f;
 };
 
+// How the scene is drawn (REN-4): Godot's viewport debug draw modes, the basic ones. Unshaded draws
+// every material's albedo with no light (an ambient light of 1); Wireframe draws every triangle's
+// edges; Overdraw draws every surface additively with Godot's overdraw material over black, so the
+// brighter a pixel the more surfaces cover it.
+enum class ViewMode : std::uint8_t { Normal, Unshaded, Wireframe, Overdraw };
+
+// The debug layers (REN-4; RunicDocs › Render data › Debug layers): one per kind of render data,
+// each drawn simply and toggled on or off. Stage A has the debug shapes; later rungs add theirs.
+enum class DebugLayer : std::uint8_t { Shapes };
+inline constexpr std::size_t kDebugLayerCount = 1;
+
+// What one kind of pass drew (Godot's viewport render info): the objects in it, their primitives
+// (triangles, lines) and the draw calls.
+struct RenderInfo {
+    std::uint32_t objects = 0;
+    std::uint32_t primitives = 0;
+    std::uint32_t drawCalls = 0;
+};
+
 // What the last Render drew.
 struct RenderStats {
     std::uint32_t visibleInstances = 0; // instances inside the camera's frustum
     std::uint32_t culledInstances = 0;
     std::uint32_t shadowCasters = 0; // instances drawn into the directional shadow
-    std::uint32_t drawCalls = 0;
+    RenderInfo visible;              // the camera's passes: the scene and the debug layers
+    RenderInfo shadow;               // the directional shadow's passes
+    RenderInfo debug;                // the part of visible the debug layers drew
+    std::uint32_t debugVertices = 0; // debug vertices drawn (lines, triangles, text quads, cached meshes)
 };
 
 } // namespace Runic::Renderer
