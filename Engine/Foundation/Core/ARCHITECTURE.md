@@ -7,14 +7,18 @@ and the implementation contract (CORE-1); World space coordinates, cells and act
 Application and LayerStack (Implementation rules); Simulation core clock and threads; Render data, extraction and world
 UI (RenderData in Core); Debug drawing (Engine); Concurrency and names (Engine). Status: **CORE-1 implemented** (v4's
 slice 1, and Phase A's slice 1: the thread-crossing primitives `Task`, `SpscQueue` and `MpscQueue` and the
-concurrency note below); **CORE-3 implemented** (slice 2):
-the RenderData headers, `Source/RenderData/` and their acceptance tests, which pass with GCC (and under
-ThreadSanitizer for the frame exchange); awaiting the verify step. **CORE-2 implemented** (slice 3, on the preview
+concurrency note below); **CORE-3 implemented** (v4's slice 2; reviewed in Phase A's slice 5 against RunicDocs and
+kept: the three-slot frame exchange, DebugGeometry's two streams per batch and primitive, every DebugDraw shape as lines
+and triangles, the cached debug meshes; its first reader is REN-4's debug layer): the RenderData headers,
+`Source/RenderData/` and their acceptance tests, which pass with GCC and Clang (and under ThreadSanitizer for the frame
+exchange). **CORE-2 implemented** (slice 3, on the preview
 branch `preview/slices-3-11`): the worker pool, the metrics and debug-stream registries, the per-tick arena and the
 per-worker buffers, with their acceptance tests. **CORE-8 implemented** (slice 3, same branch): process
 configuration, with its acceptance tests. **Shape instances added** (slice 5, same branch; an interface addition the
 plan does not list, awaiting the owner): `RenderInstanceId` and the RenderFrame's shape instances, which GDB-3's
-presenter keeps between frames. **Cached debug meshes added** (slice 8, same branch; CORE-3's "cached debug meshes",
+presenter keeps between frames. Godot's presenter is gone (the standalone engine) and RunicDocs lists no shape
+instances: their only user, the preview's Client, is rewritten by CLI-1 in Phase A's slice 8, which removes them
+(CLI-1's extractor writes entities as debug shapes; mesh instances with their RenderInstanceId are CORE-4's). **Cached debug meshes added** (slice 8, same branch; CORE-3's "cached debug meshes",
 which slice 2 left for their first user, the physics geometry layer): `DebugMeshId`, the `DebugMeshLibrary` a frame
 stream shares, mesh instances in `DebugGeometry`, and the RenderFrame's own `physics` geometry. The folder map
 is [README.md](README.md); the slice briefs are [RunicEngine#144](https://github.com/PedroVicente98/RunicEngine/issues/144)
@@ -276,9 +280,9 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
 | --- | --- | --- | --- |
 | CORE-1 | Plain ID types, Result, asserts, logging hooks, time types, the world-space types (on Runic::Math), fixed-capacity containers | Unit tests cover IDs, Result, time conversions and world-space arithmetic; adding two WorldPositions or converting one to a float vector does not compile; fixed-capacity containers never allocate after construction | **Implemented** (v4's slice 1; Phase A's slice 1 adds `Task`, `SpscQueue`, `MpscQueue` and the concurrency note, with 10 tests, clean under ThreadSanitizer) |
 | CORE-2 | Worker pool, metrics registry, debug-stream registry, per-tick arenas and per-worker buffers | Jobs run on the pool; metrics are recorded per tick domain; a per-tick arena resets without returning memory to the system | **Implemented** (slice 3, preview branch): `RunicCoreTests` passes with the 40 CORE-2 tests below, with GCC, with clang and warnings as errors, and under ThreadSanitizer, AddressSanitizer and UBSan; awaiting the owner's review |
-| CORE-3 | RenderData foundation: the double-buffered RenderFrame, DebugGeometry and the debug-draw API | A frame is written on one thread and read on another with no lock; debug vertices need no conversion before upload; every debug shape becomes lines and triangles | **Implemented** (slice 2): `RunicCoreTests` passes with the 23 CORE-3 tests below; decisions D1–D3, D5 and D6 in RunicEngine#145; awaiting the verify step |
+| CORE-3 | RenderData foundation: the double-buffered RenderFrame, DebugGeometry and the debug-draw API | A frame is written on one thread and read on another with no lock; debug vertices need no conversion before upload; every debug shape becomes lines and triangles | **Implemented** (slice 2): `RunicCoreTests` passes with the 23 CORE-3 tests below; decisions D1–D3, D5 and D6 in RunicEngine#145; reviewed and kept in Phase A (slice 5), where REN-4 draws it |
 | CORE-4 to CORE-7 | RenderData kinds: scene, world state, water and fields, effects | See RunicDocs › Modules, work packages | Not started (slices 22, 25a, 42a, 44+) |
-| (slice 5 addition) | `RenderInstanceId` and shape instances: debug shapes the presenter keeps between frames | Unchanged shapes keep their revision whatever the origin does; a reader that skipped a frame can tell | **Implemented** (slice 5, preview branch): `RunicCoreTests` passes with the 12 tests below (10 where asserts are compiled out). Not in the plan: GDB-3 (slice 5) presents instances by `RenderInstanceId`, which the plan defines with CORE-4 in slice 22; awaiting the owner's decision (move `RenderInstanceId` into slice 5, or name a package for this) |
+| (slice 5 addition) | `RenderInstanceId` and shape instances: debug shapes the presenter keeps between frames | Unchanged shapes keep their revision whatever the origin does; a reader that skipped a frame can tell | **Implemented** (slice 5, preview branch): `RunicCoreTests` passes with the 12 tests below (10 where asserts are compiled out). Not in the plan: GDB-3 (slice 5) presents instances by `RenderInstanceId`, which the plan defines with CORE-4 in slice 22; to be removed with their last user by CLI-1 (Phase A, slice 8) |
 | (slice 8 addition) | Cached debug meshes and the physics layer's geometry | A large shape's geometry crosses to the reader once and each frame carries only its instances; the physics geometry travels apart from the debug shapes | **Implemented** (slice 8, preview branch): `RunicCoreTests` passes with the 4 tests below. CORE-3 lists cached debug meshes; slice 2 left them for their first user, GDB-4 (slice 8). `RenderFrame::physics` is not in the plan's RenderFrame (which has one `debug`): the physics layer toggles apart from the debug shapes; awaiting the owner |
 | CORE-8 | Process configuration | A setting resolves from each source in precedence order; an unknown key or a bad value is reported with its source | **Implemented** (slice 3, preview branch): `RunicCoreTests` passes with the 17 CORE-8 tests below (13 where asserts are compiled out); three decisions await the owner (file format, the `RUNIC_CFG_` prefix, `--set`), listed in the slice brief; awaiting the owner's review |
 
