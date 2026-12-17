@@ -20,6 +20,10 @@
 //       slice 10: thousands of movers and a physics pile whose every step splits its work across
 //       the workers; at realtime tick 60 it logs a hash of the whole scene, the same for any
 //       worker count (the CTest programs.runic_server_parallel)
+//   RunicServer --quit-after 1 --ecs-demo
+//       slice 7 (Phase A): entities at 64-bit positions queried with their cell keys, an unknown
+//       world rejected, one fact read by two consumers, a state of each category set, read and
+//       cleared, and hot and content flags timed on 2,000 entities (programs.runic_server_ecs)
 //   RunicServer --settings <folder>
 //       settings come from their defaults, then each module's JSON file in the folder
 //       (simulation.json: {"workers": 4}), then --key=value; nothing comes from environment
@@ -34,6 +38,7 @@
 #include "Application.hpp"
 #include "CookedWalk.hpp"
 #include "CpuTimeline.hpp"
+#include "EcsDemo.hpp"
 #include "EntryPoint.hpp"
 #include "Log.hpp"
 #include "MetricsRegistry.hpp"
@@ -95,6 +100,7 @@ constexpr char kVectorSeparator = ',';
 constexpr const char *kCookedLayerName = "CookedWalk";
 // And the parallel demo of slice 10.
 constexpr std::string_view kParallelDemoFlag = "--parallel-demo";
+constexpr std::string_view kEcsDemoFlag = "--ecs-demo";
 constexpr std::size_t kVectorParts = 3;
 
 // The layer that stops a server whose configuration has a problem.
@@ -316,6 +322,9 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
     }
     if (command.Has(kParallelDemoFlag)) {
         Programs::AddParallelDemo(*runtime);
+    }
+    if (command.Has(kEcsDemoFlag)) {
+        Programs::RunEcsDemo(*runtime);
     }
     std::unique_ptr<Layer> cookedWalk;
     if (const auto folder = command.ValueOf(kCookedFlag)) {

@@ -21,7 +21,7 @@ was built, how the code is organized, how to read and run it, the decisions take
 | 3 · Shaders | REN-2 | Done (11 December 2026) | [slice-03](slice-03-shaders.md) |
 | 4 · First lit scene | REN-3 | Done (17 December 2026) | [slice-04](slice-04-first-lit-scene.md) |
 | 5 · Debug drawing and the overlay | CORE-3, REN-4, DEV-1 | Done (17 December 2026) | [slice-05](slice-05-debug-drawing-and-the-overlay.md) |
-| 6 · Fixed-step clock | SIM-1, CORE-2, CORE-8, DEV-4 | Not started | — |
+| 6 · Fixed-step clock | SIM-1, CORE-2, CORE-8, DEV-4 | Done (17 December 2026) | [slice-06](slice-06-fixed-step-clock.md) |
 | 7 · ECS and world coordinates | ECS-1, ECS-2, WORLD-1, EVT-1 | Not started | — |
 | 8 · Moving entities | SIM-2, CLI-1, REN-5 | Not started | — |
 | 9 · Editor shell | EDT-1, EDT-2, SCENE-1 | Not started | — |
@@ -59,5 +59,8 @@ Collected here as they come up, and repeated in the slice notes.
   first lit scene by eye at the end of the phase, with the test guide.
 - Slice 5: debug text uses font8x8's bitmap glyphs until UI-2's MSDF labels (slice 20), or another way?; whether CI
   runs the new `shipping` preset; the debug scene and the overlay by eye with the test guide.
+- Slice 6: yyjson 0.12.0 as the settings files' JSON library (RunicDocs names none) and Tracy 0.15.0's pin, both to be
+  added to RunicDocs' libraries with your yes; the CPU timeline's recording placed in Core rather than DevOverlay
+  (DEV-4's row), so headless servers record zones too; the Trace window and `--tracy` by eye with the test guide.
 - Pushes: `main` in the four repositories (the preview merges of 2026-12-10) and every `phase/a` branch are local
   only; nothing is pushed without your OK.
