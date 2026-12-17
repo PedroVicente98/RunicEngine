@@ -87,7 +87,7 @@ A registry owns its definitions, their IDs and their sources, and its problems. 
 
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
-| CNT-1 | ContentId with engine: and game: namespaces, registries, lookup | Duplicate and unknown IDs are reported with their source | **Implemented** (slice 9, preview branch): `RunicContentTests` passes with the 9 tests below; awaiting the owner's review |
+| CNT-1 | ContentId with engine: and game: namespaces, registries, lookup | Duplicate and unknown IDs are reported with their source | **Implemented** (v4's slice 9, preview branch): `RunicContentTests` passes with the tests below. Reviewed in Phase A's slice 9 against RunicDocs v5 and kept as built: v5 moved CNT-1 from slice 12 to slice 9 for SCENE-1 (owner, 17 December 2026), and the v5 Content row and Done when are the ones it was built to |
 | CNT-2 | Versioned schemas, validation, loading, live-reload hooks | A changed definition reloads without a restart | Not started (slice 20) |
 
 CNT-1's acceptance tests (`RunicContentTests`): `ContentId.*` (both namespaces parsed; why text is not an ID, with the
