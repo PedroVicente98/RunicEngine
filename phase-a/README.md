@@ -29,8 +29,8 @@ was built, how the code is organized, how to read and run it, the decisions take
 | 10 · Physics | PHYS-1, PHYS-2, SIM-8, CLI-2 | Done (17 December 2026) | [slice-10](slice-10-physics.md) |
 | 11 · Physics view | PHYS-3, EDT-3 | Done (17 December 2026) | [slice-11](slice-11-physics-view.md) |
 | 12 · Import and first cook | ASSET-1, COOK-1, IMP-1 (CNT-1 moved to 9) | Not started | — |
-| 13 · Worker pool | PHYS-4, SIM-3 | Not started | — |
-| 14 · Spatial index | WORLD-2 | Not started | — |
+| 13 · Worker pool | PHYS-4, SIM-3 | Done (17 December 2026) | [slice-13](slice-13-worker-pool.md) |
+| 14 · Spatial index | WORLD-2 | Done (17 December 2026) | [slice-14](slice-14-spatial-index.md) |
 
 ## Owner's instructions for this phase (2026-12-10)
 
