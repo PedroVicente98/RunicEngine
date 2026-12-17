@@ -68,7 +68,8 @@ Mat4 LookFrom(Vec3 eye, Vec3 target) {
 
 // ---- the Viewport ------------------------------------------------------------------------------------------------
 
-ViewportPanel::ViewportPanel(EditorUI::EditorUILayer &shell) : m_Shell(shell), m_Shapes(kSceneShapes) {
+ViewportPanel::ViewportPanel(EditorUI::EditorUILayer &shell, RenderData::RenderFrameExchange *frames)
+    : m_Shell(shell), m_Shapes(kSceneShapes), m_FrameSource(frames) {
     m_Spec.id = kViewportId;
     m_Spec.title = kViewportTitle;
     m_Spec.icon = EditorUI::kIconMonitor;
@@ -108,7 +109,10 @@ bool ViewportPanel::EnsureScene() {
     Renderer::DirectionalLightSpec sun;
     sun.shadow = true;
     m_Scene->CreateDirectionalLight(sun, LookFrom(kSunFrom, Runic::Math::kZero3));
-    // The scene's shapes, written once: the presenter makes them and keeps them.
+    if (m_FrameSource != nullptr) {
+        return true; // the world's frames bring the shapes
+    }
+    // The fixed scene's shapes, written once: the presenter makes them and keeps them.
     RenderData::ShapeInstanceWriter writer(kSceneShapes);
     writer.Begin(m_Shapes);
     const Runic::Math::Quat still = Runic::Math::IdentityQuat();
@@ -158,6 +162,12 @@ void ViewportPanel::Draw() {
     EnsureTarget(width, height);
     if (!m_Target || m_Shown == 0) {
         return;
+    }
+    // The newest frame's shapes; a frame already presented is not read again.
+    if (m_FrameSource != nullptr) {
+        if (const RenderData::RenderFrame *frame = m_FrameSource->ReadNewest()) {
+            m_Scene->PresentShapes(frame->shapes);
+        }
     }
     m_Orbit += kOrbitRadiansPerFrame;
     Renderer::CameraSpec camera;

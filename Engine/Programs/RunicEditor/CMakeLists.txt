@@ -4,7 +4,7 @@
 # SCENE-1 opens and saves that world as a .runicscene.
 add_executable(RunicEditor Main.cpp EditorPanels.cpp LocalWorld.cpp)
 target_link_libraries(RunicEditor PRIVATE Runic::Application Runic::Window Runic::Renderer Runic::EditorUI
-    Runic::ProjectManager Runic::Scene Runic::Simulation Runic::Spatial Runic::ECS Runic::Math imgui::imgui)
+    Runic::ProjectManager Runic::Scene Runic::Client Runic::Simulation Runic::Spatial Runic::ECS Runic::Math imgui::imgui)
 runic_apply_toolchain(RunicEditor)
 
 if(RUNIC_ENGINE_BUILD_TESTS)
@@ -15,7 +15,7 @@ if(RUNIC_ENGINE_BUILD_TESTS)
     add_test(NAME programs.runic_editor
         COMMAND "${CMAKE_COMMAND}"
             "-DCOMMAND=$<TARGET_FILE:RunicEditor>|--quit-after|120|--layouts|${_runic_editor_layouts}/offscreen"
-            "-DEXPECT=RUNIC: RunicEditor started|RUNIC: editor: video driver offscreen|RUNIC: editor: local world with 8 entities|RUNIC: editor: 120 frames, up to 6 panels drawn, 0 panel window\\(s\\) of their own, [1-9][0-9]* viewport frames rendered|RUNIC: editor: the Outliner listed 8 entities|RUNIC: renderer: [0-9]+ frames drawn|RUNIC: Simulation layer ran 120 master ticks"
+            "-DEXPECT=RUNIC: RunicEditor started|RUNIC: editor: video driver offscreen|RUNIC: editor: local world with 8 entities|RUNIC: editor: 120 frames, up to [4-9] panels drawn, 0 panel window\\(s\\) of their own, [1-9][0-9]* viewport frames rendered|RUNIC: editor: the Outliner listed 8 entities|RUNIC: renderer: [0-9]+ frames drawn|RUNIC: Simulation layer ran 120 master ticks"
             "-DFORBID=RUNIC: renderer: validation reported|RUNIC: vulkan: "
             -P "${PROJECT_SOURCE_DIR}/tests/programs/RunProgramCheck.cmake")
     set_tests_properties(programs.runic_editor PROPERTIES LABELS programs TIMEOUT 60

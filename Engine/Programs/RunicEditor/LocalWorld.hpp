@@ -9,6 +9,7 @@
 #include "Entity.hpp"
 #include "EntityWorld.hpp"
 #include "Layer.hpp"
+#include "RenderData/RenderFrameExchange.hpp"
 #include "Scene.hpp"
 #include "SimulationLayer.hpp"
 
@@ -26,8 +27,9 @@ struct LocalWorldSpec {
     bool saveAtExit = false;
 };
 
-// Keeps the scene the world came from and saves the world back into it. It sits above the world's simulation layer,
-// so it detaches (and saves) while the world still exists.
+// Keeps the scene the world came from and saves the world back into it, and owns the frames the world's extraction
+// publishes for the Viewport. It sits above the world's simulation layer and below the presentation and the shell, so
+// it saves while the world still exists and its frames outlive their writer and reader.
 class LocalWorldScene final : public Runic::Application::Layer {
   public:
     LocalWorldScene(Runic::ECS::EntityWorld &world, Runic::Scene::SceneDocument scene,
@@ -37,8 +39,10 @@ class LocalWorldScene final : public Runic::Application::Layer {
     // Where File › Save scene writes when no file was given: a project's world folder (EDT-2's project).
     void SetDefaultPath(std::filesystem::path path);
     void OnDetach() override;
+    Runic::RenderData::RenderFrameExchange &Frames() noexcept { return m_Frames; }
 
   private:
+    Runic::RenderData::RenderFrameExchange m_Frames;
     Runic::ECS::EntityWorld &m_World;
     Runic::Scene::SceneComponentCodecs m_Codecs;
     Runic::Scene::SceneSectionRegistry m_Sections;

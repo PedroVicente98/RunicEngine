@@ -1,11 +1,13 @@
 #pragma once
 
 // The RunicEditor's first panels (EDT-1): the Viewport (a scene drawn into a render target the panel shows), the Log
-// (the program's log lines) and About (the Engine, the GPU and what the window system allowed).
+// (the program's log lines) and About (the Engine, the GPU and what the window system allowed). Since SCENE-1 the
+// Viewport draws the local world: the shapes of the newest RenderFrame its extraction published.
 
 #include "EditorPanel.hpp"
 #include "EditorUILayer.hpp"
 #include "Log.hpp"
+#include "RenderData/RenderFrameExchange.hpp"
 #include "RenderData/ShapeInstances.hpp"
 #include "SceneRenderer.hpp"
 
@@ -19,7 +21,9 @@ namespace RunicEditor {
 
 class ViewportPanel final : public Runic::EditorUI::Panel {
   public:
-    explicit ViewportPanel(Runic::EditorUI::EditorUILayer &shell);
+    // frames: the world's published frames, whose shapes the viewport presents; nullptr draws a fixed test scene.
+    explicit ViewportPanel(Runic::EditorUI::EditorUILayer &shell,
+                           Runic::RenderData::RenderFrameExchange *frames = nullptr);
     const Runic::EditorUI::PanelSpec &Spec() const override { return m_Spec; }
     void Draw() override;
     void ReleaseDeviceResources() override;
@@ -33,6 +37,7 @@ class ViewportPanel final : public Runic::EditorUI::Panel {
     Runic::EditorUI::PanelSpec m_Spec;
     std::unique_ptr<Runic::Renderer::SceneRenderer> m_Scene;
     Runic::RenderData::ShapeInstanceList m_Shapes;
+    Runic::RenderData::RenderFrameExchange *m_FrameSource = nullptr;
     Runic::Renderer::RenderTargetId m_Target;
     Runic::Renderer::Extent m_TargetSize;
     std::uint64_t m_Shown = 0;

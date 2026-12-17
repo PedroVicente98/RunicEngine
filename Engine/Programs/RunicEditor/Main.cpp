@@ -20,12 +20,14 @@
 //                                        window (the CTest programs.runic_editor_viewports, on X11)
 
 #include "Application.hpp"
+#include "DebugShapes.hpp"
 #include "EditorPanels.hpp"
 #include "EditorUILayer.hpp"
 #include "EntryPoint.hpp"
 #include "Layer.hpp"
 #include "LocalWorld.hpp"
 #include "Log.hpp"
+#include "PresentationLayer.hpp"
 #include "ProjectPanel.hpp"
 #include "SceneFile.hpp"
 #include "WindowLayer.hpp"
@@ -178,7 +180,12 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
             }
         });
     Runic::ProjectManager::ProjectPanel &projectPanel = *project;
-    auto viewport = std::make_unique<RunicEditor::ViewportPanel>(*shell);
+    // The world's shapes reach the Viewport as RunicClient's do: extracted into a RenderFrame, then presented.
+    auto presentation = std::make_unique<Runic::Client::PresentationLayer>(
+        Runic::Client::PresentationLayerSpec{&scene.Frames(), &world->Runtime().Entities(), nullptr});
+    presentation->Extractors().Emplace<Runic::Client::DebugShapeExtractor>(
+        std::string(Runic::Client::kDebugShapeExtractorName), world->Runtime().Entities());
+    auto viewport = std::make_unique<RunicEditor::ViewportPanel>(*shell, &scene.Frames());
     RunicEditor::ViewportPanel &viewportPanel = *viewport;
     const bool added = shell->Panels().Add(std::move(viewport)) && shell->Panels().Emplace<RunicEditor::LogPanel>() &&
                        shell->Panels().Emplace<RunicEditor::AboutPanel>(*shell) &&
@@ -198,6 +205,7 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
     application->PushLayer(std::move(window));
     application->PushLayer(std::move(world)); // the world steps before the panels draw it
     application->PushLayer(std::move(localWorld.scene)); // above the world: it saves before the world goes
+    application->PushLayer(std::move(presentation));     // the frame of the world as it stands after its update
     application->PushLayer(std::move(shell));
     application->PushLayer(std::move(check));
     RUNIC_LOG_INFO("RUNIC: {} started", kProgramName);

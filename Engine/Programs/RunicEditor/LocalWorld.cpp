@@ -2,6 +2,7 @@
 
 #include "LocalWorld.hpp"
 
+#include "DebugShapes.hpp"
 #include "EditorIcons.hpp"
 #include "Log.hpp"
 #include "Math.hpp"
@@ -30,6 +31,8 @@ namespace EditorUI = Runic::EditorUI;
 namespace Scene = Runic::Scene;
 namespace Simulation = Runic::Simulation;
 namespace Spatial = Runic::Spatial;
+namespace Client = Runic::Client;
+namespace RenderData = Runic::RenderData;
 using Runic::Scene::SceneValue;
 
 // The local world's own component, with its text for the Inspector and its codec for the scene.
@@ -47,21 +50,32 @@ void FormatSpin(const void *component, std::string &out) {
     out = std::format("{:.2f} rad/s, at {:.2f} rad", spin.radiansPerSecond, spin.angle);
 }
 
-// The built-in entities of a new scene: a ground, three crates, a beacon and three spinners, around the origin.
+// The built-in entities of a new scene: a ground, three crates, a beacon and three spinners, around the origin, each
+// drawn as a debug shape.
 struct Placed {
     std::string_view name;
     Runic::Core::WorldPosition position;
     float spin; // radians per second; 0: none
+    RenderData::ShapeKind shape;
+    float sizeX, sizeY, sizeZ;
+    RenderData::PackedColor color;
 };
 constexpr std::array<Placed, 8> kEntities = {{
-    {"ground", {0.0, 0.0, 0.0}, 0.0f},
-    {"crate_a", {-3.0, 0.5, 2.0}, 0.0f},
-    {"crate_b", {-3.0, 0.5, -2.0}, 0.0f},
-    {"crate_c", {-4.5, 0.5, 0.0}, 0.0f},
-    {"beacon", {0.0, 3.0, 0.0}, 0.0f},
-    {"spinner_slow", {3.0, 1.0, 2.0}, 0.5f},
-    {"spinner_medium", {3.0, 1.0, 0.0}, 1.0f},
-    {"spinner_fast", {3.0, 1.0, -2.0}, 2.0f},
+    {"ground", {0.0, -0.05, 0.0}, 0.0f, RenderData::ShapeKind::Box, 12.0f, 0.1f, 12.0f, RenderData::kDebugInactive},
+    {"crate_a", {-3.0, 0.5, 2.0}, 0.0f, RenderData::ShapeKind::Box, 1.0f, 1.0f, 1.0f, RenderData::kDebugAuthoritative},
+    {"crate_b", {-3.0, 0.5, -2.0}, 0.0f, RenderData::ShapeKind::Box, 1.0f, 1.0f, 1.0f, RenderData::kDebugAuthoritative},
+    {"crate_c", {-4.5, 0.5, 0.0}, 0.0f, RenderData::ShapeKind::Box, 1.0f, 1.0f, 1.0f, RenderData::kDebugAuthoritative},
+    {"beacon", {0.0, 3.0, 0.0}, 0.0f, RenderData::ShapeKind::Sphere, 1.0f, 1.0f, 1.0f, RenderData::kDebugBeneficial},
+    {"spinner_slow", {3.0, 1.0, 2.0}, 0.5f, RenderData::ShapeKind::Box, 1.4f, 0.4f, 0.4f, RenderData::kDebugPredicted},
+    {"spinner_medium",
+     {3.0, 1.0, 0.0},
+     1.0f,
+     RenderData::ShapeKind::Box,
+     1.4f,
+     0.4f,
+     0.4f,
+     RenderData::kDebugPredicted},
+    {"spinner_fast", {3.0, 1.0, -2.0}, 2.0f, RenderData::ShapeKind::Box, 1.4f, 0.4f, 0.4f, RenderData::kDebugPredicted},
 }};
 constexpr float kNoSpin = 0.0f;
 constexpr std::string_view kSceneKindKey = "kind";
@@ -132,10 +146,76 @@ Runic::Core::Result<EditorSpin> LoadSpin(const SceneValue &value) {
     return EditorSpin{static_cast<float>(rate.Value()), static_cast<float>(angle.Value())};
 }
 
+constexpr std::string_view kShapeField = "shape";
+constexpr std::string_view kSizeField = "size";
+constexpr std::string_view kOffsetField = "offset";
+constexpr std::string_view kColorField = "color";
+constexpr std::string_view kIdField = "id";
+constexpr std::size_t kVectorParts = 3;
+constexpr std::array<std::string_view, RenderData::kShapeKindCount> kShapeNames = {"box", "sphere", "capsule",
+                                                                                   "cylinder"};
+
+SceneValue Vector(const Runic::Math::Vec3 &v) {
+    return SceneValue::List({SceneValue::Float(v.x), SceneValue::Float(v.y), SceneValue::Float(v.z)});
+}
+
+SceneValue SaveShape(const Client::DebugShape &shape) {
+    return SceneValue::Object()
+        .Add(kShapeField, SceneValue::Text(std::string(kShapeNames[static_cast<std::size_t>(shape.shape)])))
+        .Add(kSizeField, Vector(shape.size))
+        .Add(kOffsetField, Vector(shape.offset))
+        .Add(kColorField, SceneValue::Integer(shape.color));
+}
+
+Runic::Core::Result<Client::DebugShape> LoadShape(const SceneValue &value) {
+    const auto name = value.TextField(kShapeField);
+    const auto size = Numbers(value, kSizeField, kVectorParts);
+    const auto offset = Numbers(value, kOffsetField, kVectorParts);
+    const SceneValue *color = value.Field(kColorField);
+    if (!name || !size || !offset) {
+        return Runic::Core::Fail(!name   ? name.GetError().message
+                                 : !size ? size.GetError().message
+                                         : offset.GetError().message);
+    }
+    const auto kind = std::find(kShapeNames.begin(), kShapeNames.end(), name.Value());
+    if (kind == kShapeNames.end()) {
+        return Runic::Core::Fail(std::format("{}: \"{}\" is no shape", kShapeField, name.Value()));
+    }
+    const Runic::Core::Result<std::int64_t> packed =
+        color != nullptr ? color->AsInteger() : Runic::Core::Result<std::int64_t>(Runic::Core::Fail("missing"));
+    if (!packed) {
+        return Runic::Core::Fail(std::format("{}: {}", kColorField, packed.GetError().message));
+    }
+    Client::DebugShape shape;
+    shape.shape = static_cast<RenderData::ShapeKind>(kind - kShapeNames.begin());
+    const std::vector<double> &s = size.Value();
+    const std::vector<double> &o = offset.Value();
+    shape.size = Runic::Math::Vec3(static_cast<float>(s[0]), static_cast<float>(s[1]), static_cast<float>(s[2]));
+    shape.offset = Runic::Math::Vec3(static_cast<float>(o[0]), static_cast<float>(o[1]), static_cast<float>(o[2]));
+    shape.color = static_cast<RenderData::PackedColor>(packed.Value());
+    return shape;
+}
+
+SceneValue SaveIdentity(const Client::RenderIdentity &identity) {
+    return SceneValue::Object().Add(kIdField, SceneValue::Integer(static_cast<std::int64_t>(identity.id.Value())));
+}
+
+Runic::Core::Result<Client::RenderIdentity> LoadIdentity(const SceneValue &value) {
+    const SceneValue *id = value.Field(kIdField);
+    const Runic::Core::Result<std::int64_t> number =
+        id != nullptr ? id->AsInteger() : Runic::Core::Result<std::int64_t>(Runic::Core::Fail("missing"));
+    if (!number) {
+        return Runic::Core::Fail(std::format("{}: {}", kIdField, number.GetError().message));
+    }
+    return Client::RenderIdentity{Runic::Core::RenderInstanceId(static_cast<std::uint64_t>(number.Value()))};
+}
+
 Scene::SceneComponentCodecs EditorCodecs() {
     Scene::SceneComponentCodecs codecs;
     codecs.Add<Spatial::WorldTransform>(Spatial::kWorldTransformName, SaveTransform, LoadTransform);
     codecs.Add<EditorSpin>(kSpinName, SaveSpin, LoadSpin);
+    codecs.Add<Client::DebugShape>(Client::kDebugShapeName, SaveShape, LoadShape);
+    codecs.Add<Client::RenderIdentity>(Client::kRenderIdentityName, SaveIdentity, LoadIdentity);
     return codecs;
 }
 
@@ -206,7 +286,7 @@ void LocalWorldScene::OnDetach() {
 Runic::Core::Result<LocalWorld> MakeLocalWorld(const LocalWorldSpec &spec) {
     auto runtime = std::make_unique<Simulation::SimulationRuntime>(Simulation::SimulationSpec{});
     ECS::EntityWorld &world = runtime->Entities();
-    Spatial::RegisterWorldComponents(world);
+    Client::RegisterClientComponents(world); // Spatial's components and the debug shapes
     Scene::RegisterSceneComponents(world);
     ECS::ComponentOptions spin;
     spin.description = kSpinDescription;
@@ -235,7 +315,15 @@ Runic::Core::Result<LocalWorld> MakeLocalWorld(const LocalWorldSpec &spec) {
         scene.header.push_back({std::string(kSceneKindKey), std::string(kLocalSceneKind)});
         for (const Placed &placed : kEntities) {
             const ECS::Entity entity = world.Create();
-            world.Set(entity, Scene::SceneEntity{scene.nextStableId++, std::string(placed.name)});
+            const std::uint64_t stableId = scene.nextStableId++;
+            world.Set(entity, Scene::SceneEntity{stableId, std::string(placed.name)});
+            // The render identity is the stable ID: the presenter keeps each shape by it.
+            world.Set(entity, Client::RenderIdentity{Runic::Core::RenderInstanceId(stableId)});
+            Client::DebugShape shape;
+            shape.shape = placed.shape;
+            shape.size = Runic::Math::Vec3(placed.sizeX, placed.sizeY, placed.sizeZ);
+            shape.color = placed.color;
+            world.Set(entity, shape);
             world.Set(entity, Spatial::WorldTransform{placed.position, Spatial::kNoRotation});
             if (placed.spin != kNoSpin) {
                 world.Set(entity, EditorSpin{placed.spin, kNoSpin});
