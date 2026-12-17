@@ -78,8 +78,9 @@ Expect:
 - The clock demo reports ticks per domain at the end: hz60 120, hz30 60, hz20 40, hz10 20.
 - The typo is named in the log, and `echo $?` gives 1.
 - The ECS demo logs entities at 64-bit positions with their cell keys.
-- `--moving-entities` shows crates, a beacon and turning bars that move smoothly at any window size. The overlay's
-  "Debug scene" window shows the presenter.
+- `--moving-entities` shows sixteen walkers patrolling squares beside four crates on a ground, 20 km from the world's
+  origin, with the camera circling. The motion is smooth at any window size. The overlay's "Debug scene" window
+  shows the shapes held, what the last frame changed, the origin and the cell offsets.
 
 Compare with `phase-a/slice-08-moving-entities.png`.
 
