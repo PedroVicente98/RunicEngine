@@ -10,7 +10,7 @@ Godot-derived code (Engine) (The boundary of every derived module; What we take)
 presenter); Client runtime (the renderer; precision); Debug drawing (Engine) (Drawing
 DebugGeometry on the renderer); Development › Slice 2 · Render device, Slice 3 · Shaders, Slice 4 · First lit scene,
 Slice 5 · Debug drawing and the overlay, Slice 8 · Moving entities. Status: **REN-1 implemented** (Phase A, slice 2); **REN-2 implemented**
-(Phase A, slice 3); **REN-3 implemented** (Phase A, slice 4); **REN-4 implemented** (Phase A, slice 5); **REN-5 contract** (Phase A, slice 8). The folder
+(Phase A, slice 3); **REN-3 implemented** (Phase A, slice 4); **REN-4 implemented** (Phase A, slice 5); **REN-5 implemented** (Phase A, slice 8). The folder
 map
 and the Origin table are in [README.md](README.md); the packages are
 [RunicEngine#204](https://github.com/PedroVicente98/RunicEngine/issues/204),
@@ -275,7 +275,17 @@ Changes in the debug layer and the view modes (REN-4):
 | REN-2 | Shaders: Godot's shader language, preprocessor and compiler in Runic types; the built-in GLSL compiled to SPIR-V at build time; a pipeline cache; compiler errors with their line | Every built-in shader compiles at build time; a material shader compiles at run time and a broken one reports its line | **Implemented** (Phase A, slice 3): 37 tests in `RunicRendererTests` (`GlslCompiler.*`, `ShaderTemplate.*`, `ShaderExpression.*`, `ShaderPreprocessor.*`, `ShaderLanguage.*`, `ShaderCompiler.*`, `MaterialShader.*`, `BakedShader.*`, `ShaderReflection.*`, `PipelineCache.*`; the GPU ones with validation clean on Intel (Mesa), NVIDIA and lavapipe), `renderer.shader_bake_reports_errors` and `renderer.shader_bake_names_the_line`, the build itself (the built-in, test and RunicClient shaders are baked) |
 | REN-3 | Storage and the scene renderer: meshes, materials, textures, lights and render targets; culling and the Forward+ path; reference scenes rendered by Godot 4.7.2 as the check | A cube on a plane with a sun shadow matches Godot 4.7.2's image of the same scene within the tolerance | **Implemented** (Phase A, slice 4): `SceneRenderer.*` (6 tests: the reference match, culling, material errors and parameters, mesh bounds, render targets) and `DeviceResources.*` (5) in `RunicRendererTests`, with validation clean on Intel (Mesa), NVIDIA and lavapipe; the first lit scene matches Godot's image on 99.997% of the pixels on Intel and NVIDIA and on all of them on lavapipe (the tolerance asks 99%) |
 | REN-4 | Debug drawing on the Runic renderer: Core's DebugGeometry (CORE-3) drawn batched with depth-tested and overlay materials; toggled layers; the basic view modes (wireframe, overdraw, unshaded) and the draw counters | Every debug shape and text draws batched in one frame; layers and view modes toggle; the counters show objects, primitives and draw calls | **Implemented** (Phase A, slice 5): `DebugLayerTest.*` (10 tests) (shapes and text batched, depth and overlay, opacity, text, cached meshes, a hidden layer, the three view modes, the render info), the render info of the first lit scene in `SceneRenderer.*`, `DeviceResources.DrawsOnlyInsideTheScissor` and `AWireframePipelineDrawsEdges`, `OffscreenScreen.ShowsASceneRendererTarget`; 81 tests in `RunicRendererTests` pass with validation (synchronization included) clean on Intel (Mesa), NVIDIA and lavapipe |
-| REN-5 | Presenter into the renderer: the presenter's change lists go straight into storage by RenderInstanceId; instances keep 64-bit positions per cell, with one camera-relative offset per visible cell each frame; no rebase | 50,000 static instances cost nothing per frame unless they change; a 20 km walk shows no jitter and no hitch; the cost per changed instance is measured and recorded | **Contract** (Phase A, slice 8): `CellOffsets.*` and `Presenter.*` in `Tests/PresenterTests.cpp` |
+| REN-5 | Presenter into the renderer: the presenter's change lists go straight into storage by RenderInstanceId; instances keep 64-bit positions per cell, with one camera-relative offset per visible cell each frame; no rebase | 50,000 static instances cost nothing per frame unless they change; a 20 km walk shows no jitter and no hitch; the cost per changed instance is measured and recorded | **Implemented** (Phase A, slice 8): `CellOffsets.*` (3) and `Presenter.*` (9) in `Tests/PresenterTests.cpp` pass with validation clean; RunicClient's `programs.runic_client_moving` draws the moving entities 20 km out from the RenderFrame alone. Measurements below |
+
+## Measurements (REN-5)
+
+Release build (the `shipping` preset), Intel RPL-S integrated GPU, 17 December 2026; `Presenter.*` prints them:
+
+| What | Measured | RunicDocs' estimate |
+| --- | --- | --- |
+| Presenting a frame of 50,000 shapes that did not change | 0.24 to 0.36 µs (the list's revision is compared; nothing else is read) | "cost nothing" |
+| Presenting one changed shape (10,000 moved per frame, 20 frames) | 12.6 to 14.0 ns | 100 to 200 ns, against Godot's 800 to 1,100 ns |
+| A 20 km walk in 250 m steps past a post every 100 m (81 frames) | 376 to 396 µs per frame, the slowest 844 to 904 µs, no instance sent again | no rebase, no hitch (the v4 rebase cost 39 ms) |
 
 ## Future extensions
 
