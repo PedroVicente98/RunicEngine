@@ -1,0 +1,279 @@
+// DEV-1's acceptance tests: the overlay calls OnDevUI on every layer while it is shown, its keys show and hide it,
+// toggle the Shapes debug layer and cycle the view mode, it keeps the mouse over its own window, and it draws on a
+// screen (SDL's offscreen driver) with the validation layer silent. Without a Vulkan device the GPU tests skip,
+// unless RUNIC_TEST_REQUIRE_GPU is set.
+
+#include "CommandLine.hpp"
+#include "DevOverlayLayer.hpp"
+#include "Window.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace Runic;
+using namespace Runic::DevOverlay;
+using Application::AppEvent;
+using Application::FrameTime;
+using Application::Layer;
+using Application::LayerContext;
+
+namespace {
+
+// A layer that counts its OnDevUI calls.
+class DevUiLayer final : public Layer {
+  public:
+    DevUiLayer() : Layer("engine:test_devui") {}
+    void OnDevUI() override { calls++; }
+    int calls = 0;
+};
+
+// A context whose stack is a list of layers (no host).
+class ListContext final : public LayerContext {
+  public:
+    std::vector<Layer *> layers;
+
+    const Application::CommandLine &Command() const override { return m_Command; }
+    std::uint64_t FramesRun() const override { return 0; }
+    void PostEvent(const AppEvent &) override {}
+    void RequestStop(int) override {}
+    Core::Result<void> PostToMainThread(Core::Task) override { return {}; }
+    void PushLayer(std::unique_ptr<Layer>) override {}
+    void PushOverlay(std::unique_ptr<Layer>) override {}
+    void PopLayer(const Layer &) override {}
+    void ReplaceLayer(const Layer &, std::unique_ptr<Layer>) override {}
+    void ForEachLayer(const std::function<void(Layer &)> &visit) override {
+        for (Layer *layer : layers) {
+            visit(*layer);
+        }
+    }
+
+  private:
+    Application::CommandLine m_Command;
+};
+
+AppEvent Key(std::uint32_t scancode, bool pressed) {
+    Application::KeyEvent key;
+    key.scancode = scancode;
+    key.pressed = pressed;
+    return AppEvent{key};
+}
+
+AppEvent MouseAt(float x, float y) { return AppEvent{Application::MouseMoveEvent{x, y, 0.0f, 0.0f}}; }
+
+AppEvent Click(float x, float y) {
+    Application::MouseButtonEvent button;
+    button.pressed = true;
+    button.x = x;
+    button.y = y;
+    return AppEvent{button};
+}
+
+bool Handled(DevOverlayLayer &overlay, AppEvent event) {
+    overlay.OnEvent(event);
+    return event.handled;
+}
+
+bool EnvironmentFlag(const char *name) {
+    const char *value = std::getenv(name);
+    return value != nullptr && std::strcmp(value, "") != 0 && std::strcmp(value, "0") != 0;
+}
+
+} // namespace
+
+TEST(DevOverlay, CallsOnDevUIOnEveryLayerWhileShown) {
+    DevUiLayer bottom;
+    DevUiLayer top;
+    DevOverlayLayer overlay(DevOverlaySpec{});
+    ListContext context;
+    context.layers = {&bottom, &top, &overlay};
+    ASSERT_TRUE(overlay.OnAttach(context));
+
+    overlay.OnUpdate(FrameTime{});
+    EXPECT_EQ(bottom.calls, 1);
+    EXPECT_EQ(top.calls, 1);
+    EXPECT_EQ(overlay.LastFrame().devUiLayers, 3u); // the overlay's own OnDevUI does nothing
+
+    overlay.SetVisible(false);
+    overlay.OnUpdate(FrameTime{});
+    EXPECT_EQ(bottom.calls, 1);
+    EXPECT_EQ(overlay.LastFrame().devUiLayers, 0u);
+    overlay.OnDetach();
+}
+
+TEST(DevOverlay, TheToggleKeyShowsAndHidesIt) {
+    DevOverlayLayer overlay(DevOverlaySpec{});
+    ListContext context;
+    ASSERT_TRUE(overlay.OnAttach(context));
+    EXPECT_TRUE(overlay.IsVisible());
+    EXPECT_TRUE(Handled(overlay, Key(kScancodeF1, true)));
+    EXPECT_FALSE(overlay.IsVisible());
+    EXPECT_FALSE(Handled(overlay, Key(kScancodeF1, false))); // the release changes nothing
+    EXPECT_FALSE(overlay.IsVisible());
+    EXPECT_TRUE(Handled(overlay, Key(kScancodeF1, true)));
+    EXPECT_TRUE(overlay.IsVisible());
+    overlay.OnDetach();
+}
+
+TEST(DevOverlay, KeepsTheMouseOverItsWindowOnly) {
+    DevOverlayLayer overlay(DevOverlaySpec{});
+    ListContext context;
+    ASSERT_TRUE(overlay.OnAttach(context));
+    // The page appears at the top left; ImGui sizes a new window in its first frame and shows it in the next.
+    overlay.OnUpdate(FrameTime{});
+    overlay.OnUpdate(FrameTime{});
+
+    EXPECT_FALSE(Handled(overlay, MouseAt(40.0f, 40.0f))); // ImGui decides at the next frame
+    overlay.OnUpdate(FrameTime{});
+    EXPECT_TRUE(Handled(overlay, Click(40.0f, 40.0f)));
+    Application::MouseButtonEvent release;
+    release.x = 40.0f;
+    release.y = 40.0f;
+    EXPECT_TRUE(Handled(overlay, AppEvent{release}));
+    overlay.OnUpdate(FrameTime{});
+
+    // ImGui trickles its input queue: the release above and this move land in frames of their own.
+    Handled(overlay, MouseAt(1000.0f, 600.0f));
+    overlay.OnUpdate(FrameTime{});
+    overlay.OnUpdate(FrameTime{});
+    EXPECT_FALSE(Handled(overlay, Click(1000.0f, 600.0f)));
+
+    overlay.SetVisible(false); // hidden, it takes nothing
+    overlay.OnUpdate(FrameTime{});
+    EXPECT_FALSE(Handled(overlay, MouseAt(40.0f, 40.0f)));
+    overlay.OnUpdate(FrameTime{});
+    EXPECT_FALSE(Handled(overlay, Click(40.0f, 40.0f)));
+    overlay.OnDetach();
+}
+
+// ---- on a GPU -----------------------------------------------------------------------------------------------
+
+class DevOverlayOnScreen : public ::testing::Test {
+  protected:
+    std::unique_ptr<Window::Window> window;
+    std::unique_ptr<Renderer::RenderDevice> device;
+    Renderer::ScreenId screen;
+    std::string skipReason;
+
+    void SetUp() override {
+        setenv("SDL_VIDEO_DRIVER", "offscreen", 1);
+        Window::WindowSpec spec;
+        spec.title = "engine:test_dev_overlay";
+        spec.width = 640;
+        spec.height = 400;
+        spec.vulkan = true;
+        auto created = Window::Window::Create(spec);
+        if (!created) {
+            skipReason = created.GetError().message;
+            return;
+        }
+        window = std::move(created).Value();
+        Renderer::RenderDeviceSpec deviceSpec;
+        deviceSpec.applicationName = "engine:test_dev_overlay";
+        deviceSpec.validation = EnvironmentFlag("RUNIC_TEST_REQUIRE_VALIDATION") ? Renderer::Validation::Required
+                                                                                 : Renderer::Validation::IfAvailable;
+        deviceSpec.window = window.get();
+        auto made = Renderer::RenderDevice::Create(deviceSpec);
+        if (!made) {
+            skipReason = made.GetError().message;
+            return;
+        }
+        device = std::move(made).Value();
+        auto madeScreen = device->CreateScreen(*window);
+        if (!madeScreen) {
+            skipReason = madeScreen.GetError().message;
+            device.reset();
+            return;
+        }
+        screen = madeScreen.Value();
+    }
+
+    void TearDown() override {
+        if (device) {
+            device->FreeScreen(screen);
+        }
+        device.reset();
+        window.reset();
+    }
+
+    bool Skip() {
+        if (device) {
+            return false;
+        }
+        if (EnvironmentFlag("RUNIC_TEST_REQUIRE_GPU")) {
+            ADD_FAILURE() << "no Vulkan device or screen: " << skipReason;
+        }
+        return true;
+    }
+
+    void ExpectValidationClean() {
+        const Renderer::ValidationReport report = device->ValidationMessages();
+        EXPECT_EQ(report.errors, 0u) << report.firstMessage;
+        EXPECT_EQ(report.warnings, 0u) << report.firstMessage;
+    }
+};
+
+TEST_F(DevOverlayOnScreen, DrawsItsPageWithTheValidationLayerSilent) {
+    if (Skip()) {
+        GTEST_SKIP() << skipReason;
+    }
+    auto scene = Renderer::SceneRenderer::Create(*device);
+    ASSERT_TRUE(scene);
+    DevOverlaySpec spec;
+    spec.device = device.get();
+    spec.screen = screen;
+    spec.scene = scene.Value().get();
+    {
+        DevOverlayLayer overlay(spec);
+        ListContext context;
+        ASSERT_TRUE(overlay.OnAttach(context));
+        for (int frame = 0; frame < 3; frame++) {
+            ASSERT_TRUE(device->PrepareScreen(screen));
+            overlay.OnUpdate(FrameTime{});
+            const Renderer::DrawListId list = device->DrawListBeginForScreen(screen, {0.1f, 0.1f, 0.1f, 1.0f});
+            ASSERT_TRUE(list);
+            overlay.Record(list);
+            device->DrawListEnd();
+            device->SwapBuffers();
+        }
+        EXPECT_GT(overlay.LastFrame().drawCommands, 0u);
+        EXPECT_GT(overlay.LastFrame().vertices, 0u);
+        overlay.OnDetach();
+    }
+    scene.Value().reset();
+    ExpectValidationClean();
+}
+
+TEST_F(DevOverlayOnScreen, ItsKeysToggleTheShapesLayerAndCycleTheViewMode) {
+    if (Skip()) {
+        GTEST_SKIP() << skipReason;
+    }
+    auto created = Renderer::SceneRenderer::Create(*device);
+    ASSERT_TRUE(created);
+    Renderer::SceneRenderer &scene = *created.Value();
+    DevOverlaySpec spec;
+    spec.device = device.get();
+    spec.screen = screen;
+    spec.scene = &scene;
+    DevOverlayLayer overlay(spec);
+    ListContext context;
+    ASSERT_TRUE(overlay.OnAttach(context));
+
+    EXPECT_TRUE(scene.IsDebugLayerVisible(Renderer::DebugLayer::Shapes));
+    EXPECT_TRUE(Handled(overlay, Key(kScancodeF2, true)));
+    EXPECT_FALSE(scene.IsDebugLayerVisible(Renderer::DebugLayer::Shapes));
+    EXPECT_TRUE(Handled(overlay, Key(kScancodeF2, true)));
+    EXPECT_TRUE(scene.IsDebugLayerVisible(Renderer::DebugLayer::Shapes));
+
+    const Renderer::ViewMode cycle[] = {Renderer::ViewMode::Unshaded, Renderer::ViewMode::Wireframe,
+                                        Renderer::ViewMode::Overdraw, Renderer::ViewMode::Normal};
+    for (const Renderer::ViewMode expected : cycle) {
+        EXPECT_TRUE(Handled(overlay, Key(kScancodeF3, true)));
+        EXPECT_EQ(scene.GetViewMode(), expected);
+    }
+    overlay.OnDetach();
+}

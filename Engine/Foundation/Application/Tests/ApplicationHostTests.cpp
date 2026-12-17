@@ -69,6 +69,20 @@ TEST(ApplicationHost, RunFrameIsOneCompleteFrame) {
     EXPECT_EQ(rig.host->FramesRun(), 1u);
 }
 
+// DEV-1: a layer reaches every layer of the stack through its context (the overlay's OnDevUI walk).
+TEST(ApplicationHost, TheContextVisitsEveryLayerBottomUp) {
+    Rig rig(Spec());
+    RecordingLayer &a = rig.Push("A");
+    rig.Push("B");
+    a.onUpdate = [](LayerContext &context, const FrameTime &) {
+        context.ForEachLayer([](Layer &layer) { layer.OnDevUI(); });
+    };
+    ASSERT_TRUE(rig.host->Start());
+    rig.journal.Clear();
+    rig.host->RunFrame(FrameTime{});
+    EXPECT_EQ(rig.journal.lines, (Lines{"A update", "A devui", "B devui", "B update", "A render", "B render"}));
+}
+
 TEST(ApplicationHost, AnEventPostedDuringAFrameWaitsForTheNext) {
     Rig rig(Spec());
     RecordingLayer &a = rig.Push("A");

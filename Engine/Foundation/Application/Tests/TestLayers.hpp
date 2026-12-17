@@ -66,6 +66,7 @@ class RecordingLayer : public Layer {
         }
     }
     void OnRender() override { m_Journal.Add(Name() + " render"); }
+    void OnDevUI() override { m_Journal.Add(Name() + " devui"); }
 
   private:
     Journal &m_Journal;

@@ -61,7 +61,7 @@ All helpers live in `cmake/` in this repository. A consumer gets them with `list
 | File | Provides |
 | --- | --- |
 | `cmake/RunicModule.cmake` | `runic_catalog_module`, `runic_catalog_interface`, `runic_third_party`, `runic_add_module`, `runic_add_interface_target`, `runic_add_native_target`, `runic_add_group`, `runic_add_catalog_modules`; includes the four files below |
-| `cmake/RunicChecks.cmake` | `runic_mark_presentation`, `runic_check_headless`, the deferred end-of-configure checks (unique public header paths, derived code's includes, links) |
+| `cmake/RunicChecks.cmake` | `runic_mark_presentation`, `runic_check_headless`, `runic_mark_development`, the deferred end-of-configure checks (unique public header paths, derived code's includes, links) |
 | `cmake/RunicThirdParty.cmake` | `runic_third_party_recipe`, `runic_require_third_party`, `runic_fetch_archive` (third parties by need) |
 | `cmake/RunicTesting.cmake` | `runic_enable_tests` (GoogleTest pin, CTest discovery) |
 | `cmake/RunicToolchain.cmake` | `runic_apply_toolchain`, `runic_apply_cpu_baseline`, `runic_enable_warnings`, `runic_fatal` |
@@ -84,6 +84,7 @@ runic_catalog_module(<Name>
     [THIRD_PARTY <id-or-target>...]        # third parties it may link, PRIVATE unless listed in PUBLIC_EXCEPTIONS
     [PUBLIC_EXCEPTIONS <id>...]            # approved Public/ exceptions: glm, behaviortree-nodes
     [ALLOWS_ANY_MODULE]                    # the editor modules ("Most modules" in the table)
+    [DEVELOPMENT]                          # development builds only (DevOverlay): left out, and checked, when RUNIC_ENGINE_DEVELOPMENT is OFF
     HEADLESS <yes|no|tool|never-shipped>)  # the Headless column
 ```
 
@@ -202,10 +203,12 @@ runic_fetch_archive(<name> FOLDER <folder> URL <url> SHA256 <hash> [SOURCE_SUBDI
 ```cmake
 runic_mark_presentation(<target>...)   # targets a headless target must never reach
 runic_check_headless(<target>...)      # executables and libraries that must stay headless
+runic_mark_development(<target>...)    # targets a shipping build must never reach (DEV-1)
 ```
 
 - Marked presentation: every module whose row is not `yes` (Window, Renderer, Text, UI, Client, Camera, Animation, Audio, DevOverlay, the tools and the editor modules). Each later package that brings a presentation library (SDL3, Vulkan, ImGui, RmlUi, an audio backend) marks it in the same change.
 - At the end of configure (a deferred call in the top-level directory) every target registered with `runic_check_headless` and every `HEADLESS` module has its full link closure walked (`LINK_LIBRARIES` and `INTERFACE_LINK_LIBRARIES`, through `$<LINK_ONLY:…>`). Reaching a marked target fails configure with the chain, for example `RUNIC: headless target RunicGameServer reaches presentation target Runic::Renderer through Runic::Client`.
+- Shipping builds (DEV-1): with `RUNIC_ENGINE_DEVELOPMENT` off, the same pass walks every executable of the build (each directory's targets, recursively), except a target marked development itself, and reaching a `runic_mark_development` target fails configure, for example `RUNIC: shipping target RunicGameClient reaches development target imgui::imgui through Runic::DevOverlay`. DevOverlay and the ImGui recipe mark themselves.
 - Unique public header paths (BUILD-2): at the end of configure, every header (`.h`, `.hh`, `.hpp`, `.hxx`, `.inl`, `.ipp`) under each module's `Public/` and each interface target's folder is compared by its path under that root, without case (Windows and macOS file systems ignore it). Two roots exporting one path fail configure, for example `RUNIC: header path RenderData/RenderFrame.hpp is exported by both Runic::Core and RunicGame::Client: …`. RunicGame configures the three repositories together, so its builds compare all three.
 - Derived code's includes (REN-1; RunicDocs › Godot-derived code › The boundary of every derived module): a module with a `Source/Boundary/` folder holds code derived from Godot. Every `#include` in its `Source/` files outside `Boundary/` is matched against the header paths the build's `Public/` roots export; one that belongs to another module (Core and Math excepted) fails configure, for example `RUNIC: derived code Runic::Renderer Source/Device/RenderDevice.cpp includes Window.hpp of Runic::Window: only Public/ and Source/Boundary/ include other modules`. Third-party headers are not modules and stay allowed.
 - When every deferred check passes, configure prints `RUNIC: public header paths are unique (<n> headers)` , `RUNIC: derived code includes no other module (<n> files)` when the build has derived modules, and `RUNIC: link checks passed (<n> targets)`.
@@ -240,6 +243,7 @@ The scans skip `tests/build/fixtures/` (whose trees break the rules on purpose),
 | `RUNIC_ENGINE_BUILD_PROGRAMS` | top-level project | The Engine's RunicServer and RunicBot, and RunicClient with presentation, once their folders have a `CMakeLists.txt` |
 | `RUNIC_ENGINE_ENABLE_PRESENTATION` | top-level project | The modules whose row says Headless `no` (Window, Renderer, Client...) and RunicClient |
 | `RUNIC_ENGINE_BUILD_TOOLS` | top-level project | The modules whose row says `tool` or `never shipped` (Importer, Cooker, the editor modules), the RunicEditor and runic-cook |
+| `RUNIC_ENGINE_DEVELOPMENT` | `ON` | A development build: the development overlay (`Runic::DevOverlay`, DEV-1) and Dear ImGui are configured. `OFF` is a shipping build: neither is, and configure fails when an executable reaches a target marked with `runic_mark_development` (`RUNIC: shipping target … reaches development target …`) |
 | `RUNIC_CPU_BASELINE` | `x86-64-v3` | Decision 7 |
 | `RUNIC_PHYSICS_DEBUG_VIEW` | `ON` | Jolt is built with its debug renderer, which Physics' debug view draws through (PHYS-3, slice 11); off, `PhysicsWorld::ExtractDebugGeometry` reports the view unavailable |
 | `RUNIC_WARNINGS_AS_ERRORS` | `OFF` | CI sets `ON` |
@@ -298,6 +302,8 @@ Their parts are in their own `cmake/README.md`. In short:
 | `build.headless_module` | `headless_module` | A `HEADLESS` module that reaches a marked presentation target through another target fails configure with the chain |
 | `build.headless_executable` | `headless_executable` | `runic_check_headless` on an executable that reaches a marked target fails configure |
 | `build.headless_executable_clean` | `headless_executable` | The same executable without the edge passes and prints `RUNIC: link checks passed` |
+| `build.shipping_executable` | `shipping_executable` | With `RUNIC_ENGINE_DEVELOPMENT` off, an executable that reaches a `runic_mark_development` target fails configure (DEV-1) |
+| `build.shipping_executable_clean` | `shipping_executable` | The same executable without the edge passes |
 | `build.cpu_baseline_default` | `cpu_baseline` | With the default baseline, a source that requires `__AVX2__` and `__FMA__` compiles (x86-64 GCC and Clang) |
 | `build.cpu_baseline_none` | `cpu_baseline` | With `RUNIC_CPU_BASELINE=none`, AVX2 is off |
 | `build.public_header_duplicate` | `public_header_paths` | Two modules exporting `Shared/Name.hpp` fail configure naming both (BUILD-2) |

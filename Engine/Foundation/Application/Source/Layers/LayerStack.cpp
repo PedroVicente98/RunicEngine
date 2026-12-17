@@ -155,6 +155,15 @@ void LayerStack::RenderBottomUp() {
     }
 }
 
+void LayerStack::ForEachBottomUp(const std::function<void(Layer &)> &visit) {
+    for (const std::unique_ptr<Layer> &layer : m_Layers) {
+        visit(*layer);
+    }
+    for (const std::unique_ptr<Layer> &overlay : m_Overlays) {
+        visit(*overlay);
+    }
+}
+
 void LayerStack::DetachAll() {
     for (Range *range : {&m_Overlays, &m_Layers}) {
         while (!range->empty()) {

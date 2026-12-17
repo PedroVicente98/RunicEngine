@@ -41,6 +41,7 @@ class ApplicationHost::HostContext final : public LayerContext {
     void ReplaceLayer(const Layer &current, std::unique_ptr<Layer> replacement) override {
         Stack().ReplaceLayer(current, std::move(replacement));
     }
+    void ForEachLayer(const std::function<void(Layer &)> &visit) override { Stack().ForEachBottomUp(visit); }
 
   private:
     LayerStack &Stack() { return m_Host.m_Application->Layers(); }

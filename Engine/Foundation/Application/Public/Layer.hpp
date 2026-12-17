@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -47,6 +48,9 @@ class LayerContext {
     virtual void PopLayer(const Layer &layer) = 0; // detached, then destroyed
     virtual void ReplaceLayer(const Layer &current,
                               std::unique_ptr<Layer> replacement) = 0; // current detaches first
+    // Visits every layer bottom to top, then the overlays bottom to top (DEV-1: the development
+    // overlay calls each layer's OnDevUI this way). A context without a stack visits none.
+    virtual void ForEachLayer(const std::function<void(Layer &)> &visit);
 };
 
 // A coarse feature of an executable (RunicDocs › Application and LayerStack): it receives events
@@ -76,6 +80,9 @@ class Layer {
     virtual void OnUpdate(const FrameTime &time);
     // Bottom to top, after every layer's OnUpdate (the client and the tools draw here).
     virtual void OnRender();
+    // Development builds only (DEV-1): the development overlay calls it on every layer, bottom to top,
+    // inside its ImGui frame, and the layer draws its own windows. Nothing calls it in a shipping build.
+    virtual void OnDevUI();
 
   private:
     std::string m_Name;

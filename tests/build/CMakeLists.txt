@@ -102,6 +102,11 @@ runic_fixture_test(headless_executable FIXTURE "${F}/headless_executable" EXPECT
 runic_fixture_test(headless_executable_clean FIXTURE "${F}/headless_executable" EXPECT pass
     ARGS "-DFIXTURE_CLEAN=ON"
     REGEX "RUNIC: link checks passed")
+runic_fixture_test(shipping_executable FIXTURE "${F}/shipping_executable" EXPECT configure-fail
+    REGEX "RUNIC: shipping target FixtureClient reaches development target fake_imgui through fake_overlay")
+runic_fixture_test(shipping_executable_clean FIXTURE "${F}/shipping_executable" EXPECT pass
+    ARGS "-DFIXTURE_CLEAN=ON"
+    REGEX "RUNIC: link checks passed")
 
 # ---- BUILD-2: unique public header paths ----
 set(P "${F}/public_header_paths")

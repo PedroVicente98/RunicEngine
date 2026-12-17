@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -34,6 +35,7 @@ class LayerStack {
     void BeginFrameBottomUp();                  // layers bottom-up, then overlays bottom-up
     void UpdateBottomUp(const FrameTime &time); // the same order
     void RenderBottomUp();                      // the same order
+    void ForEachBottomUp(const std::function<void(Layer &)> &visit); // the same order
     void DetachAll(); // overlays then layers, top-down, each destroyed after its OnDetach
 
     std::size_t LayerCount() const noexcept;

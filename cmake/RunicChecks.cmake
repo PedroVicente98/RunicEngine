@@ -3,16 +3,23 @@
 #   runic_mark_presentation(<target>...)   targets a headless target must never reach (Window, Renderer,
 #                                          Text, UI, Audio, Animation, Camera, DevOverlay, ImGui, SDL, Vulkan, editor code)
 #   runic_check_headless(<target>...)      executables and libraries that must stay headless (GameServer)
+#   runic_mark_development(<target>...)    targets a shipping build must never reach (DevOverlay, ImGui: DEV-1)
 #
 # At the end of configure every target registered with runic_check_headless and every module created with
 # HEADLESS has its full link closure walked (LINK_LIBRARIES and INTERFACE_LINK_LIBRARIES, through
 # $<LINK_ONLY:...>). Reaching a marked target fails configure with the chain. The same pass checks the third
 # parties each module links against its catalog row and the links of interface targets. When everything
-# passes, configure prints "RUNIC: link checks passed (<n> targets)".
+# passes, configure prints "RUNIC: link checks passed (<n> targets)". When RUNIC_ENGINE_DEVELOPMENT is OFF (a
+# shipping build), every executable of the build that is not itself marked has its closure walked too, and reaching a
+# development target fails configure.
 include_guard(GLOBAL)
 
 function(runic_mark_presentation)
     set_property(GLOBAL APPEND PROPERTY RUNIC_PRESENTATION_TARGETS ${ARGN})
+endfunction()
+
+function(runic_mark_development)
+    set_property(GLOBAL APPEND PROPERTY RUNIC_DEVELOPMENT_TARGETS ${ARGN})
 endfunction()
 
 function(runic_check_headless)
@@ -84,7 +91,32 @@ endfunction()
 # Breadth-first walk of the link closure of <root>. Sets <out_found> to the first presentation target
 # reached ("" when none) and <out_chain> to the targets in between.
 function(_runic_find_presentation root_display out_found out_chain)
-    get_property(marked GLOBAL PROPERTY RUNIC_PRESENTATION_TARGETS)
+    _runic_find_marked(RUNIC_PRESENTATION_TARGETS "${root_display}" found chain)
+    set(${out_found} "${found}" PARENT_SCOPE)
+    set(${out_chain} "${chain}" PARENT_SCOPE)
+endfunction()
+
+# Every executable defined in <dir> and the directories below it.
+function(_runic_executables_below dir out_var)
+    set(found "")
+    get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+        get_target_property(type ${target} TYPE)
+        if(type STREQUAL "EXECUTABLE")
+            list(APPEND found "${target}")
+        endif()
+    endforeach()
+    get_property(children DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+    foreach(child IN LISTS children)
+        _runic_executables_below("${child}" below)
+        list(APPEND found ${below})
+    endforeach()
+    set(${out_var} "${found}" PARENT_SCOPE)
+endfunction()
+
+# The same walk for the targets marked in the global property <property>.
+function(_runic_find_marked property root_display out_found out_chain)
+    get_property(marked GLOBAL PROPERTY ${property})
     set(marked_real "")
     foreach(m IN LISTS marked)
         _runic_real_target("${m}" r)
@@ -352,6 +384,28 @@ function(_runic_run_link_checks)
         endif()
         list(APPEND checked "${root}")
     endforeach()
+
+    # 4. Shipping (DEV-1): with RUNIC_ENGINE_DEVELOPMENT OFF, no executable reaches a development target.
+    if(DEFINED RUNIC_ENGINE_DEVELOPMENT AND NOT RUNIC_ENGINE_DEVELOPMENT)
+        get_property(development GLOBAL PROPERTY RUNIC_DEVELOPMENT_TARGETS)
+        set(development_real "")
+        foreach(target IN LISTS development)
+            _runic_real_target("${target}" real)
+            list(APPEND development_real "${real}")
+        endforeach()
+        _runic_executables_below("${CMAKE_SOURCE_DIR}" executables)
+        foreach(executable IN LISTS executables)
+            if(executable IN_LIST development_real)
+                continue()
+            endif()
+            _runic_find_marked(RUNIC_DEVELOPMENT_TARGETS "${executable}" found chain)
+            if(found)
+                list(APPEND errors
+                    "RUNIC: shipping target ${executable} reaches development target ${found} through ${chain}")
+            endif()
+            list(APPEND checked "${executable}")
+        endforeach()
+    endif()
 
     if(errors)
         list(JOIN errors "\n" text)

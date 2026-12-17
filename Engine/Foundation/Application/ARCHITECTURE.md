@@ -6,7 +6,8 @@ Source: RunicDocs › Architecture › Application and LayerStack (Engine); Repo
 (Engine modules, Three event families); Concurrency and names (Engine); Modules, work packages and the implementation
 contract (APP-1); the threading design of Phase A (artifact "Runic Desenho de threads", version 2). Status: **APP-1
 implemented** (v4's slice 1; Phase A's slice 1 adds the MainThreadQueue, `PostToMainThread`, `OnBeginFrame` and the
-text and gamepad events the SDL3 window layer posts). The folder map is [README.md](README.md); the package is
+text and gamepad events the SDL3 window layer posts; DEV-1, Phase A's slice 5, adds the `OnDevUI` hook RunicDocs'
+Layer has and `LayerContext::ForEachLayer`, which the development overlay walks). The folder map is [README.md](README.md); the package is
 [RunicEngine#8](https://github.com/PedroVicente98/RunicEngine/issues/8).
 
 ## Purpose
@@ -27,7 +28,7 @@ Namespace `Runic::Application`, with no exception (slice 1 decision D2): the cla
 | `EntryPoint.hpp` | `CreateApplication(const CommandLine&)`, which each executable defines; `Detail::RunMain`; `RUNIC_ENTRY_POINT()`, which defines `main()` where an executable expands it, once, next to its `CreateApplication` |
 | `Application.hpp` | `ApplicationSpec` (name, loop policy at `Core::kMasterTicksPerSecond` by default, frame limit or `kRunUntilStopped`, the MainThreadQueue's capacity) and `Application` (its layers, `OnStopped`) |
 | `ApplicationHost.hpp` | `ApplicationHost`: `Run`, `Start`, `RunFrame(const FrameTime&)`, `Shutdown`, `RequestStop`, `PostToMainThread`, `MainThread` |
-| `Layer.hpp` | `Layer` (attach, detach, begin frame, event, update, render), `LayerContext` (what a layer may ask of the host, `PostToMainThread` included) and the exit codes `kCleanExit` and `kLayerFailedExit` |
+| `Layer.hpp` | `Layer` (attach, detach, begin frame, event, update, render, and `OnDevUI` for the development overlay), `LayerContext` (what a layer may ask of the host, `PostToMainThread` and `ForEachLayer` included) and the exit codes `kCleanExit` and `kLayerFailedExit` |
 | `LayerStack.hpp` | `LayerStack`: layers and overlays as separate ranges, changes queued for the EndOfFrame |
 | `AppEvent.hpp` | `AppEvent` over key (keycode and scancode), mouse button, mouse motion, wheel, resize (pixels), focus, text input, text editing (an input method's composition), gamepad device, button and axis, and quit-request events, each type with its `kName`; `EventText` (UTF-8 inline, `kTextEventBytes`) and `CopyTextPrefix`; `AppEventName`; `kNoKey`, `kNoScancode`, `kNoModifiers` and the modifier bits |
 | `MainThreadQueue.hpp` | `MainThreadQueue` (`Post` from any thread, `Drain` on the main thread, `Capacity`, `Refused`) and `kDefaultMainThreadQueueCapacity` (1024) |
@@ -93,7 +94,10 @@ LayerStack, which owns the layers. A layer may keep the context for as long as i
 
 - Executables: `CreateApplication`, `ApplicationSpec`, `Application::OnStopped`, `--quit-after`.
 - Layers: `Layer`, `LayerContext` (`PostEvent`, `RequestStop`, `PostToMainThread`, `PushLayer`, `PushOverlay`,
-  `PopLayer`, `ReplaceLayer`, `Command`, `FramesRun`).
+  `PopLayer`, `ReplaceLayer`, `Command`, `FramesRun`, `ForEachLayer`).
+- The development overlay (DEV-1, `Runic::DevOverlay`): in development builds it calls every layer's `OnDevUI`
+  through `ForEachLayer`, inside its ImGui frame. `ForEachLayer` has a default that visits nothing, so a context
+  without a stack (a test's) need not implement it; the host's visits the stack bottom-up, then the overlays.
 - Window (WIN-1): the window layer polls SDL3 in `OnBeginFrame` and posts `AppEvent`s; a window close becomes a
   `QuitRequestEvent`, which stops the host unless a layer handles it.
 - Any thread: `ApplicationHost::PostToMainThread`, or the `MainThreadQueue` the host lends (`MainThread()`).

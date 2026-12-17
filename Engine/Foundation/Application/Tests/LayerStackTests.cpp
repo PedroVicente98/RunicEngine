@@ -59,6 +59,25 @@ TEST(LayerStack, UpdatesAndRendersBottomUpWithOverlaysAboveEveryLayer) {
     stack.DetachAll();
 }
 
+// DEV-1: what the development overlay walks to call OnDevUI.
+TEST(LayerStack, VisitsLayersBottomUpThenTheOverlays) {
+    Journal journal;
+    NullContext context;
+    LayerStack stack;
+    stack.PushOverlay(Make("Overlay", journal));
+    stack.PushLayer(Make("A", journal));
+    stack.PushLayer(Make("B", journal));
+    ASSERT_TRUE(stack.ApplyPendingChanges(context));
+    journal.Clear();
+    stack.ForEachBottomUp([](Layer &layer) { layer.OnDevUI(); });
+    EXPECT_EQ(journal.lines, (Lines{"A devui", "B devui", "Overlay devui"}));
+    // A context without a stack visits none.
+    std::size_t visited = 0;
+    context.ForEachLayer([&visited](Layer &) { visited++; });
+    EXPECT_EQ(visited, 0u);
+    stack.DetachAll();
+}
+
 TEST(LayerStack, EventsGoTopDownUntilHandled) {
     Journal journal;
     NullContext context;

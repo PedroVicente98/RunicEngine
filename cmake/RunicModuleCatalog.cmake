@@ -170,6 +170,8 @@ runic_catalog_module(Audio
 runic_catalog_module(DevOverlay
     GROUP Presentation
     ALLOWS Runic::Application Runic::Window Runic::Renderer
+    THIRD_PARTY imgui
+    DEVELOPMENT
     HEADLESS no)
 
 # ---- Tools ----

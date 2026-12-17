@@ -196,3 +196,22 @@ function(_runic_recipe_font8x8)
     add_library(font8x8::font8x8 ALIAS runic_font8x8)
 endfunction()
 runic_third_party_recipe(font8x8 TARGETS font8x8::font8x8 FETCH _runic_recipe_font8x8 PRESENTATION)
+
+# Dear ImGui (DEV-1): the development overlay, and the RunicEditor's UI from EDT-1. The docking branch's release;
+# development builds only (RUNIC_ENGINE_DEVELOPMENT), so a shipping build never reaches it. The core and the demo
+# window are compiled; ImGui's own backends are not (the overlay draws through the RenderDevice).
+function(_runic_recipe_imgui)
+    runic_fetch_archive(imgui FOLDER imgui-1.93.1-docking
+        URL https://codeload.github.com/ocornut/imgui/tar.gz/refs/tags/v1.93.1-docking
+        SHA256 055a0b9023905e7ad9c0852706a7b19ca4cc8a34e56f4b25732edb9d8efda961)
+    FetchContent_GetProperties(imgui SOURCE_DIR source)
+    add_library(runic_imgui STATIC
+        "${source}/imgui.cpp" "${source}/imgui_draw.cpp" "${source}/imgui_tables.cpp"
+        "${source}/imgui_widgets.cpp" "${source}/imgui_demo.cpp")
+    target_include_directories(runic_imgui SYSTEM PUBLIC "${source}")
+    # ImGui's own math operators on ImVec2 (imgui.h), and no obsolete names.
+    target_compile_definitions(runic_imgui PUBLIC IMGUI_DEFINE_MATH_OPERATORS IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
+    set_target_properties(runic_imgui PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(imgui::imgui ALIAS runic_imgui)
+endfunction()
+runic_third_party_recipe(imgui TARGETS imgui::imgui FETCH _runic_recipe_imgui PRESENTATION DEVELOPMENT)

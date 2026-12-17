@@ -1,0 +1,75 @@
+#pragma once
+
+// The development overlay (DEV-1): Dear ImGui as an overlay layer of a development build. Each frame it opens an
+// ImGui frame, draws its own page (the debug layer toggles, the view mode and the render info of a SceneRenderer)
+// and calls OnDevUI on every layer of the stack, bottom to top; the program then records the result into the
+// screen's draw list (Record). Input reaches ImGui from the AppEvents; an event ImGui wants stops here. A shipping
+// build has neither this module nor ImGui (RUNIC_ENGINE_DEVELOPMENT off). No ImGui type appears in this header.
+// Contract: ARCHITECTURE.md.
+
+#include "Layer.hpp"
+#include "RenderDevice.hpp"
+#include "SceneRenderer.hpp"
+
+#include <cstdint>
+#include <memory>
+
+namespace Runic::DevOverlay {
+
+// The overlay's keys, as scancodes (KeyEvent::scancode, the USB HID usage).
+inline constexpr std::uint32_t kScancodeF1 = 58;
+inline constexpr std::uint32_t kScancodeF2 = 59;
+inline constexpr std::uint32_t kScancodeF3 = 60;
+
+struct DevOverlaySpec {
+    // Where Record draws, and the screen whose size the UI takes. Without a device the overlay
+    // still builds its UI each frame (tests), and Record draws nothing.
+    Renderer::RenderDevice *device = nullptr;
+    Renderer::ScreenId screen;
+    // Whose debug layers, view mode and render info the page shows; none hides that part.
+    Renderer::SceneRenderer *scene = nullptr;
+    std::uint32_t toggleKey = kScancodeF1;      // shows and hides the overlay
+    std::uint32_t debugShapesKey = kScancodeF2; // shows and hides the Shapes debug layer
+    std::uint32_t viewModeKey = kScancodeF3;    // the next view mode: Normal, Unshaded, Wireframe, Overdraw
+    bool visible = true;
+};
+
+// What the last frame did: the layers whose OnDevUI ran, and what Record drew.
+struct DevOverlayFrame {
+    std::uint32_t devUiLayers = 0;
+    std::uint32_t drawCommands = 0;
+    std::uint32_t vertices = 0;
+};
+
+class DevOverlayLayer final : public Application::Layer {
+  public:
+    explicit DevOverlayLayer(const DevOverlaySpec &spec);
+    ~DevOverlayLayer() override;
+
+    Core::Result<void> OnAttach(Application::LayerContext &context) override;
+    void OnDetach() override;
+    void OnEvent(Application::AppEvent &event) override;
+    // Builds this frame's UI: the page, then every layer's OnDevUI. Push the overlay with
+    // PushOverlay, so it updates after the layers it shows.
+    void OnUpdate(const Application::FrameTime &time) override;
+
+    // Draws the UI the last OnUpdate built into a draw list open on the spec's screen this frame
+    // (DrawListBeginForScreen), over what is already there; nothing while hidden.
+    void Record(Renderer::DrawListId list);
+    // The screen to draw on, when it is created after the overlay (or rebuilt).
+    void SetScreen(Renderer::ScreenId screen);
+
+    void SetVisible(bool visible);
+    bool IsVisible() const;
+    // The page's actions, also bound to the spec's keys.
+    void ToggleDebugLayer(Renderer::DebugLayer layer);
+    void NextViewMode();
+
+    const DevOverlayFrame &LastFrame() const;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> m_Impl;
+};
+
+} // namespace Runic::DevOverlay

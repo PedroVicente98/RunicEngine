@@ -17,5 +17,8 @@ void Layer::OnEvent(AppEvent &) {}
 void Layer::OnBeginFrame() {}
 void Layer::OnUpdate(const FrameTime &) {}
 void Layer::OnRender() {}
+void Layer::OnDevUI() {}
+
+void LayerContext::ForEachLayer(const std::function<void(Layer &)> &) {}
 
 } // namespace Runic::Application
