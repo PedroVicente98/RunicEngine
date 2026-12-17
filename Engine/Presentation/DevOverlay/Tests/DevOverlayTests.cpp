@@ -1,10 +1,13 @@
 // DEV-1's acceptance tests: the overlay calls OnDevUI on every layer while it is shown, its keys show and hide it,
 // toggle the Shapes debug layer and cycle the view mode, it keeps the mouse over its own window, and it draws on a
-// screen (SDL's offscreen driver) with the validation layer silent. Without a Vulkan device the GPU tests skip,
+// screen (SDL's offscreen driver) with the validation layer silent. DEV-4's: the trace window shows a frame's zones
+// per thread. Without a Vulkan device the GPU tests skip,
 // unless RUNIC_TEST_REQUIRE_GPU is set.
 
 #include "CommandLine.hpp"
+#include "CpuTimeline.hpp"
 #include "DevOverlayLayer.hpp"
+#include "Overlay/TraceLayout.hpp"
 #include "Window.hpp"
 
 #include <gtest/gtest.h>
@@ -14,6 +17,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace Runic;
@@ -104,6 +108,93 @@ TEST(DevOverlay, CallsOnDevUIOnEveryLayerWhileShown) {
     EXPECT_EQ(bottom.calls, 1);
     EXPECT_EQ(overlay.LastFrame().devUiLayers, 0u);
     overlay.OnDetach();
+}
+
+// DEV-4's Done when: a frame's zones per thread show in the trace window.
+TEST(DevOverlayTrace, TheWindowShowsAFramesZonesPerThread) {
+    Core::CpuTimeline timeline;
+    const Core::CpuTimeline::ThreadScope main(timeline, "main");
+    DevOverlaySpec spec;
+    spec.timeline = &timeline;
+    DevOverlayLayer overlay(spec);
+    ListContext context;
+    context.layers = {&overlay};
+    ASSERT_TRUE(overlay.OnAttach(context));
+    {
+        RUNIC_ZONE("Test.Frame");
+        {
+            RUNIC_ZONE("Test.Update");
+        }
+        std::thread worker([&timeline] {
+            const Core::CpuTimeline::ThreadScope scope(timeline, "worker 1");
+            RUNIC_ZONE("Test.Job");
+        });
+        worker.join();
+    }
+
+    overlay.OnUpdate(FrameTime{}); // ends the timeline's frame and draws it
+    EXPECT_EQ(overlay.LastFrame().traceThreads, 2u);
+    EXPECT_EQ(overlay.LastFrame().traceZones, 3u);
+    EXPECT_EQ(timeline.LatestFrame().index, 1u);
+
+    overlay.OnUpdate(FrameTime{}); // the worker left; the main thread recorded nothing this frame
+    EXPECT_EQ(overlay.LastFrame().traceThreads, 1u);
+    EXPECT_EQ(overlay.LastFrame().traceZones, 0u);
+    overlay.OnDetach();
+}
+
+TEST(DevOverlayTrace, NoTimelineNoWindow) {
+    DevOverlayLayer overlay(DevOverlaySpec{});
+    ListContext context;
+    context.layers = {&overlay};
+    ASSERT_TRUE(overlay.OnAttach(context));
+    overlay.OnUpdate(FrameTime{});
+    EXPECT_EQ(overlay.LastFrame().traceThreads, 0u);
+    overlay.OnDetach();
+}
+
+TEST(DevOverlayTrace, LaysOutZonesAcrossTheFramesWidth) {
+    using std::chrono::milliseconds;
+    Core::CpuFrame frame;
+    frame.index = 7;
+    frame.length = milliseconds(10);
+    Core::CpuThreadZones main;
+    main.thread = "main";
+    main.zones = {
+        {"Test.Inner", milliseconds(1), milliseconds(2), 1},
+        {"Test.Outer", milliseconds(0), milliseconds(5), 0},
+        {"Test.Instant", milliseconds(9), milliseconds(9), 0},
+        {"Test.Earlier", milliseconds(-3), milliseconds(1), 0}, // began in the frame before
+    };
+    main.dropped = 2;
+    Core::CpuThreadZones idle;
+    idle.thread = "worker 1";
+    frame.threads = {main, idle};
+
+    const std::vector<Detail::TraceRow> rows = Detail::LayOutTrace(frame, 200.0f);
+
+    ASSERT_EQ(rows.size(), 2u);
+    EXPECT_EQ(rows[0].thread, "main");
+    EXPECT_EQ(rows[0].lines, 2u);
+    EXPECT_EQ(rows[0].dropped, 2u);
+    ASSERT_EQ(rows[0].bars.size(), 4u);
+    EXPECT_FLOAT_EQ(rows[0].bars[0].x0, 20.0f);
+    EXPECT_FLOAT_EQ(rows[0].bars[0].x1, 40.0f);
+    EXPECT_EQ(rows[0].bars[0].depth, 1u);
+    EXPECT_DOUBLE_EQ(rows[0].bars[0].milliseconds, 1.0);
+    EXPECT_FLOAT_EQ(rows[0].bars[1].x0, 0.0f);
+    EXPECT_FLOAT_EQ(rows[0].bars[1].x1, 100.0f);
+    EXPECT_EQ(rows[0].bars[1].name, "Test.Outer");
+    EXPECT_FLOAT_EQ(rows[0].bars[2].x0, 180.0f); // a zone shorter than a pixel still shows
+    EXPECT_FLOAT_EQ(rows[0].bars[2].x1, 180.0f + Detail::kMinimumBarWidth);
+    EXPECT_FLOAT_EQ(rows[0].bars[3].x0, 0.0f); // clamped to the frame
+    EXPECT_FLOAT_EQ(rows[0].bars[3].x1, 20.0f);
+    EXPECT_EQ(rows[1].thread, "worker 1");
+    EXPECT_EQ(rows[1].lines, 0u);
+    EXPECT_TRUE(rows[1].bars.empty());
+
+    Core::CpuFrame empty; // before the first EndFrame
+    EXPECT_TRUE(Detail::LayOutTrace(empty, 200.0f).empty());
 }
 
 TEST(DevOverlay, TheToggleKeyShowsAndHidesIt) {

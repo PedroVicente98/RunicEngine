@@ -28,7 +28,10 @@ is [README.md](README.md); the slice briefs are [RunicEngine#144](https://github
 [RunicEngine#18](https://github.com/PedroVicente98/RunicEngine/issues/18) (CORE-3). Slice 3's brief and walkthrough
 are [preview/slice-03-fixed-step-clock.md](../../../preview/slice-03-fixed-step-clock.md); slice 5's, which explains the
 addition, are [preview/slice-05-moving-entities.md](../../../preview/slice-05-moving-entities.md); slice 8's, for the
-cached meshes, [preview/slice-08-physics-view.md](../../../preview/slice-08-physics-view.md).
+cached meshes, [preview/slice-08-physics-view.md](../../../preview/slice-08-physics-view.md). **CPU timeline added**
+(Phase A, slice 6; DEV-4's interface change, made here because every thread of every process records zones and
+Runic::DevOverlay, DEV-4's module, is a development-only presentation module no server links): `CpuTimeline.hpp`, the
+`RUNIC_ZONE` macro, Tracy in development builds, and `WorkerPoolSpec::timeline`.
 
 ## Purpose
 
@@ -62,6 +65,7 @@ included by their path under `Public/` (`#include "WorldSpace.hpp"`, `#include "
 | `Task.hpp` | `Task`: a move-only callable stored inline (`kTaskInlineBytes`, 64); a larger callable does not compile, so a task never allocates | CORE-1 (Phase A) |
 | `SpscQueue.hpp` | `SpscQueue<T, Capacity>`: one producer thread, one consumer thread, elements inline; `TryPush`, `TryPop`, `DrainInto`, `SizeApprox` | CORE-1 (Phase A) |
 | `MpscQueue.hpp` | `MpscQueue<T>`: any thread pushes, one thread drains; capacity rounded up to a power of two and allocated at construction; `TryPush`, `TryPop`, `DrainInto(sink, limit)`, `Capacity` | CORE-1 (Phase A) |
+| `CpuTimeline.hpp` | `kDefaultZonesPerThreadFrame`, `CpuTimelineSpec`, `CpuZone`, `CpuThreadZones`, `CpuFrame`, `CpuTimeline` (`ThreadScope`, `EndFrame`, `LatestFrame`, `StartTracy`, `TracyRunning`), `Detail::ZoneScope`, `Detail::TracyZoneStorage`, the macro `RUNIC_ZONE(name)` and `RUNIC_DEVELOPMENT_BUILD` (defined by the target: 1 in development builds, 0 in shipping ones, where `RUNIC_ZONE` compiles to nothing) | DEV-4 (slice 6) |
 | `WorkerPool.hpp` | `WorkerIndex`, `kDrivingWorker`, `kSingleWorker`, `kMaxWorkers`, `kDefaultJobQueueCapacity`, `kMaxParallelChunks`, `Job`, `JobGroup` (the barrier's counter), `WorkerPoolSpec`, `ChunkRange`, `WorkerPool` (`Submit`, `Wait`, `ParallelFor`, `CurrentWorker`, `WorkerCount`, `JobsRunBy`, `JobsRunInline`) | CORE-2 |
 | `PerWorker.hpp` | `PerWorker<T>` (one `T` per worker slot, each on its own cache lines), `kCacheLineBytes` | CORE-2 |
 | `TickArena.hpp` | `TickArena` (`Allocate`, `AllocateArray`, `Create`, `Reset`, `UsedBytes`, `ReservedBytes`, `BlockCount`), `kDefaultArenaBlockBytes` | CORE-2 |
@@ -96,6 +100,11 @@ under `kMaxLocalOffsetM` (10 km, where the float step is about 1 mm).
 
 ## Owns
 
+- The CPU timeline (DEV-4): a zone from `RUNIC_ZONE` to the end of its scope, recorded per thread into the timeline the
+  thread joined (`ThreadScope`) and sent to Tracy once a program started it; `EndFrame` closes a frame. A thread that
+  joined no timeline records nothing; a zone's name is a string literal. Tracy is built so that nothing of it runs
+  until `StartTracy` (no thread, no socket); then it listens on localhost only and sends zones only while the Tracy
+  profiler is connected.
 - The meaning of the plain ID types: their widths, the invalid value, comparison and hashing; not their values.
 - The world-space types and the type rule, with `ToLocal` as the only way to 32 bits.
 - The process's one monotonic clock and the exact arithmetic of a fixed tick rate.
@@ -151,6 +160,10 @@ Catalog row: Runic::Math (PUBLIC: the world-space and RenderData headers use its
 and the C++ standard library, with the platform's thread library where it is a separate one (`Threads::Threads`,
 PUBLIC, for the worker pool). GLM reaches Core only through Math.
 
+Tracy (PRIVATE, DEV-4, development builds only: linked when `RUNIC_ENGINE_DEVELOPMENT` is ON, marked development so
+the shipping check proves no shipping executable reaches it; no Tracy type in a public header) is the other third
+party of the row.
+
 ## Forbidden dependencies
 
 Every Runic module (Core is the bottom of the Engine); every other third-party library; Godot and platform SDKs; any
@@ -159,6 +172,10 @@ once, at start. Environment variables are never read.
 
 ## Threading and tick model
 
+- `CpuTimeline`: any thread records zones into its own buffer (a mutex only it and `EndFrame` take; recording never
+  allocates); a thread-local pointer says which buffer is the calling thread's, the one per-thread state the macro
+  needs, since a zone names no timeline. `EndFrame` and `LatestFrame` are thread-safe; one thread calls `EndFrame`.
+  Every `ThreadScope` ends before its timeline.
 - The value types (IDs, `Result`, time types, math and world-space types) have no thread rules of their own.
 - `FixedRingBuffer` and `FixedVector` are not thread-safe: one owner at a time.
 - `Task` is not thread-safe; it is moved from one thread to another through a queue.
@@ -254,6 +271,9 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
   header-only.
 - CORE-2's code: `Source/WorkerPool/` (the pool), `Source/Memory/` (`TickArena`), `Source/Metrics/` and
   `Source/DebugStreams/` (the registries). `PerWorker` and the template part of `ParallelFor` are header-only.
+- DEV-4's code: `Source/CpuTimeline/CpuTimeline.cpp` (the timeline and the zone) and `TracyBridge.hpp/.cpp` (the one
+  file that includes Tracy, compiled with `RUNIC_CPU_TIMELINE_TRACY` in development builds; elsewhere its functions do
+  nothing).
 - CORE-8's code: `Source/Config/ProcessConfig.cpp` (the sources and the checks) and `Source/Config/SettingsJson.cpp`
   (the one file that includes yyjson: a settings file into its members). `Load` is pure (it reads only its inputs),
   which is what the tests use; `LoadForProcess` reads `<folder>/<module>.json` for every module that declared a
@@ -291,6 +311,7 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
 | CORE-1 | Plain ID types, Result, asserts, logging hooks, time types, the world-space types (on Runic::Math), fixed-capacity containers | Unit tests cover IDs, Result, time conversions and world-space arithmetic; adding two WorldPositions or converting one to a float vector does not compile; fixed-capacity containers never allocate after construction | **Implemented** (v4's slice 1; Phase A's slice 1 adds `Task`, `SpscQueue`, `MpscQueue` and the concurrency note, with 10 tests, clean under ThreadSanitizer) |
 | CORE-2 | Worker pool, metrics registry, debug-stream registry, per-tick arenas and per-worker buffers | Jobs run on the pool; metrics are recorded per tick domain; a per-tick arena resets without returning memory to the system | **Implemented** (slice 3, preview branch): `RunicCoreTests` passes with the 40 CORE-2 tests below, with GCC, with clang and warnings as errors, and under ThreadSanitizer, AddressSanitizer and UBSan. Reviewed in Phase A's slice 6 against RunicDocs v5 and kept as built: `WorkerPool.*` (jobs run on the pool), `MetricsRegistry.KeepsOneMetricPerClockDomain`, `TickArena.ResetKeepsItsMemory…` meet the Done when |
 | CORE-3 | RenderData foundation: the double-buffered RenderFrame, DebugGeometry and the debug-draw API | A frame is written on one thread and read on another with no lock; debug vertices need no conversion before upload; every debug shape becomes lines and triangles | **Implemented** (slice 2): `RunicCoreTests` passes with the 23 CORE-3 tests below; decisions D1–D3, D5 and D6 in RunicEngine#145; reviewed and kept in Phase A (slice 5), where REN-4 draws it |
+| (DEV-4, slice 6) | The CPU timeline: zones through Runic macros on every thread, Tracy for detailed captures, development builds only | A frame's zones per thread show in the trace window; a shipping build compiles the macros to nothing | **Implemented** (Phase A, slice 6): `RunicCoreTests` passes with the 10 tests below; the trace window is DevOverlay's |
 | CORE-4 to CORE-7 | RenderData kinds: scene, world state, water and fields, effects | See RunicDocs › Modules, work packages | Not started (slices 22, 25a, 42a, 44+) |
 | (slice 5 addition) | `RenderInstanceId` and shape instances: debug shapes the presenter keeps between frames | Unchanged shapes keep their revision whatever the origin does; a reader that skipped a frame can tell | **Implemented** (slice 5, preview branch): `RunicCoreTests` passes with the 12 tests below (10 where asserts are compiled out). Not in the plan: GDB-3 (slice 5) presents instances by `RenderInstanceId`, which the plan defines with CORE-4 in slice 22; to be removed with their last user by CLI-1 (Phase A, slice 8) |
 | (slice 8 addition) | Cached debug meshes and the physics layer's geometry | A large shape's geometry crosses to the reader once and each frame carries only its instances; the physics geometry travels apart from the debug shapes | **Implemented** (slice 8, preview branch): `RunicCoreTests` passes with the 4 tests below. CORE-3 lists cached debug meshes; slice 2 left them for their first user, GDB-4 (slice 8). `RenderFrame::physics` is not in the plan's RenderFrame (which has one `debug`): the physics layer toggles apart from the debug shapes; awaiting the owner |
@@ -323,6 +344,12 @@ chunks that do not depend on the worker count; no allocation), `PerWorker.*`, `T
 storage; a reset tick allocates nothing and returns nothing; an oversized request), `MetricsRegistry.*` (one metric per
 clock domain; percentiles; several threads; no allocation; a full registry) and `DebugStreamRegistry.*` (a disabled
 stream keeps nothing; two readers; a full ring; several publishing threads; no allocation).
+
+DEV-4's tests here: `CpuTimeline.*` (a frame's zones per thread with their depth; a frame holds what ended since the
+last one; a thread outside a scope records nothing; a thread that left shows once; zones past the capacity are counted
+and recording never allocates; threads record while frames end; a pool's workers show with their jobs; Tracy does not
+run until started), `CpuTimelineShipping.*` (the macro as a shipping build compiles it: nothing, not even its
+argument) and `CpuTimelineDeathTest.*` (a thread joins one timeline at a time).
 
 CORE-8's acceptance tests: `ProcessConfig.*` (defaults; each source wins over the ones before it; every kind from
 every source; a nested object is a deeper key; an unknown key and a bad value or JSON type reported with their source,

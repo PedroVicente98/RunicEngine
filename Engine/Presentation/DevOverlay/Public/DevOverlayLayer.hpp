@@ -7,6 +7,7 @@
 // build has neither this module nor ImGui (RUNIC_ENGINE_DEVELOPMENT off). No ImGui type appears in this header.
 // Contract: ARCHITECTURE.md.
 
+#include "CpuTimeline.hpp"
 #include "Layer.hpp"
 #include "RenderDevice.hpp"
 #include "SceneRenderer.hpp"
@@ -33,15 +34,20 @@ struct DevOverlaySpec {
     Renderer::Extent size{kDefaultWidth, kDefaultHeight}; // the UI's size in pixels without a screen
     // Whose debug layers, view mode and render info the page shows; none hides that part.
     Renderer::SceneRenderer *scene = nullptr;
+    // Whose zones the trace window shows (DEV-4); none hides the window. The overlay ends the timeline's frame at the
+    // start of each update, so the window shows the previous application frame.
+    Core::CpuTimeline *timeline = nullptr;
     std::uint32_t toggleKey = kScancodeF1;      // shows and hides the overlay
     std::uint32_t debugShapesKey = kScancodeF2; // shows and hides the Shapes debug layer
     std::uint32_t viewModeKey = kScancodeF3;    // the next view mode: Normal, Unshaded, Wireframe, Overdraw
     bool visible = true;
 };
 
-// What the last frame did: the layers whose OnDevUI ran, and what Record drew.
+// What the last frame did: the layers whose OnDevUI ran, what the trace window showed and what Record drew.
 struct DevOverlayFrame {
     std::uint32_t devUiLayers = 0;
+    std::uint32_t traceThreads = 0; // the trace window's rows
+    std::uint32_t traceZones = 0;   // and their bars
     std::uint32_t drawCommands = 0;
     std::uint32_t vertices = 0;
 };

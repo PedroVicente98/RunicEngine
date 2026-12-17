@@ -7,6 +7,7 @@
 #include <memory>
 #include <string_view>
 
+#include "CpuTimeline.hpp"
 #include "EntityStates.hpp"
 #include "EntityWorld.hpp"
 #include "EventBuffer.hpp"
@@ -128,6 +129,8 @@ struct SimulationSpec {
     std::uint32_t workers = Core::kSingleWorker;
     // Where the runtime records its metrics; nullptr records nothing. It must outlive the runtime.
     Core::MetricsRegistry *metrics = nullptr;
+    // The CPU timeline the pool's worker threads join (DEV-4); nullptr joins none. It must outlive the runtime.
+    Core::CpuTimeline *timeline = nullptr;
 };
 
 // The metrics a runtime records (names in the registry; the domain label is TickDomainName).

@@ -98,6 +98,9 @@ LayerStack, which owns the layers. A layer may keep the context for as long as i
 - The development overlay (DEV-1, `Runic::DevOverlay`): in development builds it calls every layer's `OnDevUI`
   through `ForEachLayer`, inside its ImGui frame. `ForEachLayer` has a default that visits nothing, so a context
   without a stack (a test's) need not implement it; the host's visits the stack bottom-up, then the overlays.
+- The CPU timeline (DEV-4, Core's `RUNIC_ZONE`): `RunFrame` marks its parts as zones, `Application.Frame` holding
+  `Application.Update`, `Application.Render` and `Application.EndOfFrame`; they record when the main thread joined a
+  timeline (the program's) and compile to nothing in a shipping build.
 - Window (WIN-1): the window layer polls SDL3 in `OnBeginFrame` and posts `AppEvent`s; a window close becomes a
   `QuitRequestEvent`, which stops the host unless a layer handles it.
 - Any thread: `ApplicationHost::PostToMainThread`, or the `MainThreadQueue` the host lends (`MainThread()`).

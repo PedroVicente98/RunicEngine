@@ -42,7 +42,7 @@ No library types.
 | --- | --- | --- |
 | `TickDomain.hpp` | `TickDomain` (`Hz60`, `Hz30`, `Hz20`, `Hz10`), `kTickDomainCount`, `kTickDomains`, `IndexOf`, `MasterTicksPerTick` (1, 2, 3, 6), `TicksPerSecond`, `RateOf`, `StepSeconds`, `TickDomainName` (`hz60` … `hz10`, the metrics label), `IsDue`, `DomainTickAt`; `DomainTickCount` (a tick count tagged with its domain: `Covering`, `ToDuration`, `In`, `+`, `−`, comparisons inside one domain) | SIM-1 |
 | `TickContext.hpp` | `TickContext` (domain, master tick, domain tick, `dt`, simulation time) | SIM-1 |
-| `SimulationRuntime.hpp` | `ScheduleSlot` (`Hz20Producers`, `Hz10Producers`, `Hz30Realtime`, `Hz20Consumers`, `Hz10Consumers`, `Hz60Hook`), `kScheduleSlotCount`, `DomainOf`, `ScheduleSlotName`, `SystemFunction`, `SystemSpec`, `kStandaloneSimulation`, `SimulationSpec` (id, workers, metrics), `SimulationRuntime` (`AddSystem`, `RunMasterTick`, `Id`, `NextMasterTick`, `TicksRun`, `Time`, `Workers`, `Metrics`), and the metric names `kTickTimeMetric`, `kTicksMetric`, `kStepTimeMetric`, `kOverrunsMetric`, `kSystemTimeMetricPrefix` | SIM-1 |
+| `SimulationRuntime.hpp` | `ScheduleSlot` (`Hz20Producers`, `Hz10Producers`, `Hz30Realtime`, `Hz20Consumers`, `Hz10Consumers`, `Hz60Hook`), `kScheduleSlotCount`, `DomainOf`, `ScheduleSlotName`, `SystemFunction`, `SystemSpec`, `kStandaloneSimulation`, `SimulationSpec` (id, workers, metrics, the CPU timeline its workers join: DEV-4, slice 6), `SimulationRuntime` (`AddSystem`, `RunMasterTick`, `Id`, `NextMasterTick`, `TicksRun`, `Time`, `Workers`, `Metrics`), and the metric names `kTickTimeMetric`, `kTicksMetric`, `kStepTimeMetric`, `kOverrunsMetric`, `kSystemTimeMetricPrefix` | SIM-1 |
 | `SimulationRuntime.hpp` | `RealtimePhase` (`Commands`, `Movement`, `PhysicsStructure`, `PhysicsStep`, `PostPhysics`, `Queries`, `Commit`), `kRealtimePhaseCount`, `RealtimePhaseName`, `SystemSpec::phase`; `SimulationRuntime::Entities`, `States`, `EventHub`, `StateEnteredFacts`, `StateExitedFacts`, `IsRunning`, `CommandQueueCount`, `DescribeCommandQueue`; `CommandQueueInfo`; `kCommandsAppliedMetricPrefix`, `kStateEnteredBufferName` (`engine:state_entered`), `kStateExitedBufferName` (`engine:state_exited`) | SIM-2 |
 | `CommandQueue.hpp` | `CommandQueue<T>` (`Push` from any thread, `Drain(apply)` in the Commands phase, `Name`, `Describe`) | SIM-2 |
 | `SimulationRuntime.hpp` | `SimulationRuntime::EnablePhysics`, `FindPhysicsBridge` | SIM-8 |
@@ -206,6 +206,8 @@ application's layer stack owns the layer.
 - A program (RunicServer; later the RunicEditor's local world and RunicGame's GameServer) declares the settings with
   `DeclareSimulationSettings`, loads its configuration, builds a `SimulationRuntime` from `SimulationSpecFrom`, lets
   modules add their systems and pushes a `SimulationLayer` that owns the runtime.
+- The CPU timeline (DEV-4, Core): `SimulationSpec::timeline` passes to the pool, whose workers join it; each master
+  tick is the zone `Simulation.MasterTick` and each job `WorkerPool.Job`. They compile to nothing in a shipping build.
 - Modules add systems with `AddSystem` and take time from `TickContext`; a realtime system names its phase in
   `SystemSpec::phase`.
 - Modules register their components, declare their states and make their queries on `Entities()` and `States()`, and

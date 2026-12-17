@@ -5,6 +5,8 @@
 #include <memory>
 #include <type_traits>
 
+#include "CpuTimeline.hpp"
+
 // The worker pool: the threads every simulation runs its phases on, and the only threads the
 // Engine creates for simulation work (RunicDocs › Simulation core clock and threads › Threading
 // model). A phase submits jobs under a JobGroup and waits for the group: that wait is the barrier
@@ -66,6 +68,9 @@ struct WorkerPoolSpec {
     // Slots, the driving thread included: the pool creates workers - 1 threads.
     std::uint32_t workers = kSingleWorker;
     std::uint32_t queueCapacity = kDefaultJobQueueCapacity;
+    // The CPU timeline the pool's threads join, as "worker 1", "worker 2"... (DEV-4); each job is a zone. nullptr
+    // joins none. It must outlive the pool.
+    CpuTimeline *timeline = nullptr;
 };
 
 // A run of indices [begin, end) and its position among the chunks of one ParallelFor.
