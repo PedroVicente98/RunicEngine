@@ -7,9 +7,9 @@ entry point. A composition root, not a module; never shipped.
 | --- | --- | --- |
 | `Main.cpp` | The stack: the window layer (borderless, X11 first), the local world's simulation layer, the EditorUI shell with its panels (the project manager's among them), the check layer the CTests read; the flags | EDT-1, EDT-2 (slice 9) |
 | `EditorPanels.hpp/.cpp` | The Viewport (a scene drawn into a render target the panel shows), Log (the log's last lines) and About (the GPU, what the window system allowed, the layouts' folder) panels | EDT-1 (slice 9) |
-| `LocalWorld.hpp/.cpp` | The local world (a simulation in the editor: eight labelled entities, three of them turned by a system) and its first docks, the Outliner and the Inspector (each component's name, description and text, as the ECS describes it for tools) | EDT-2 (slice 9) |
+| `LocalWorld.hpp/.cpp` | The local world (a simulation in the editor: eight named entities, three of them turned by a system), opened from and saved to a .runicscene with codecs for `WorldTransform` and the spin component, and its first docks, the Outliner and the Inspector (each component's name, description and text, as the ECS describes it for tools) | EDT-2, SCENE-1 (slice 9) |
 | `TestProject/` | A project file the CTest opens; it asks for another Engine version on purpose | EDT-2 (slice 9) |
-| `CMakeLists.txt` | The executable and its CTests: `programs.runic_editor` (SDL's offscreen driver), `programs.runic_editor_project` (a project opened at start) and `programs.runic_editor_viewports` (X11: a panel in its own OS window) | EDT-1, EDT-2 (slice 9) |
+| `CMakeLists.txt` | The executable and its CTests: `programs.runic_editor` (SDL's offscreen driver), `programs.runic_editor_project` (a project opened at start), `programs.runic_editor_scene_save` and `_scene_open` (a scene written at exit, then opened) and `programs.runic_editor_viewports` (X11: a panel in its own OS window) | EDT-1, EDT-2 (slice 9) |
 
 ## Running it
 
@@ -19,11 +19,13 @@ entry point. A composition root, not a module; never shipped.
 ./build/debug/bin/RunicEditor --system-title-bar  # the window system's title bar instead of the editor's
 ./build/debug/bin/RunicEditor --float-panel       # moves About past the window's edge: its own OS window on X11
 ./build/debug/bin/RunicEditor --project <path>    # opens a project (its .runicproject, or the folder holding it)
+./build/debug/bin/RunicEditor --scene <file>      # the local world from a .runicscene (a new file: the built-in world)
 ```
 
 The Project panel makes a new project from the runic-mmo template (a name such as `MyGame`, a namespace such as
 `game`, a parent folder) and opens it; the recent projects are listed there. The Outliner lists the local world's
 entities; select one to see its components in the Inspector (the spinners' angle changes as the world runs).
+File › Save scene writes the world to the `--scene` file, or to `World/Local.runicscene` in the open project.
 
 Drag a panel's tab out of the window to give it its own OS window (X11, XWayland included). The layout is saved as
 "scene" in the user's folder (About shows where) when the editor closes, and Layout › Save as default saves it now.

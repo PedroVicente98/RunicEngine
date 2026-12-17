@@ -13,6 +13,9 @@
 //   RunicEditor --system-title-bar       keeps the window system's title bar
 //   RunicEditor --layouts <folder>       keeps the layouts in <folder> instead of the user's (the CTests)
 //   RunicEditor --project <file|folder>  opens a project at start (its .runicproject, or the folder holding it)
+//   RunicEditor --scene <file>           opens the local world from a .runicscene (a new file starts with the built-in
+//                                        entities); File › Save scene writes it back (SCENE-1)
+//   RunicEditor --save-scene-at-exit     saves the scene when the editor closes (the CTests)
 //   RunicEditor --float-panel            moves the About panel past the window's right edge, where it becomes its own
 //                                        window (the CTest programs.runic_editor_viewports, on X11)
 
@@ -24,6 +27,7 @@
 #include "LocalWorld.hpp"
 #include "Log.hpp"
 #include "ProjectPanel.hpp"
+#include "SceneFile.hpp"
 #include "WindowLayer.hpp"
 
 #include <algorithm>
@@ -51,6 +55,12 @@ constexpr std::string_view kLayoutsFlag = "--layouts";
 constexpr std::string_view kFloatPanelFlag = "--float-panel";
 constexpr std::string_view kProjectFlag = "--project";
 constexpr const char *kRecentProjectsFile = "recent_projects.json";
+constexpr std::string_view kSceneFlag = "--scene";
+constexpr std::string_view kSaveSceneAtExitFlag = "--save-scene-at-exit";
+constexpr const char *kSaveSceneItem = "File/Save scene";
+// Where File › Save scene writes in an open project when no --scene was given: <world folder>/Local.runicscene.
+constexpr std::string_view kWorldFolderRole = "world";
+constexpr const char *kLocalSceneName = "Local";
 constexpr std::string_view kFloatedPanel = "engine:about";
 // Where --float-panel puts the panel: past the main window's right edge, after the layout has settled.
 constexpr std::uint64_t kFloatAfterFrames = 10;
@@ -137,10 +147,36 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
         recentProjects = shellSpec.layoutFolder / kRecentProjectsFile;
     }
     auto shell = std::make_unique<EditorUI::EditorUILayer>(std::move(shellSpec));
-    auto world = RunicEditor::MakeLocalWorld();
+    RunicEditor::LocalWorldSpec worldSpec;
+    if (const auto scene = command.ValueOf(kSceneFlag); scene && !scene->empty()) {
+        worldSpec.scene = std::filesystem::path(std::string(*scene));
+    }
+    worldSpec.saveAtExit = command.Has(kSaveSceneAtExitFlag);
+    Runic::Core::Result<RunicEditor::LocalWorld> made = RunicEditor::MakeLocalWorld(worldSpec);
+    if (!made) {
+        RUNIC_LOG_ERROR("RUNIC: editor: {}", made.GetError().message);
+        return nullptr;
+    }
+    RunicEditor::LocalWorld localWorld = std::move(made).Value();
+    auto &world = localWorld.simulation;
+    RunicEditor::LocalWorldScene &scene = *localWorld.scene;
+    shell->AddMenuItem(kSaveSceneItem, [&scene] {
+        if (Runic::Core::Result<void> saved = scene.Save(); !saved) {
+            RUNIC_LOG_ERROR("RUNIC: editor: {}", saved.GetError().message);
+        }
+    });
     auto outliner = std::make_unique<RunicEditor::OutlinerPanel>(world->Runtime().Entities());
     const RunicEditor::OutlinerPanel &outlinerPanel = *outliner;
-    auto project = std::make_unique<Runic::ProjectManager::ProjectPanel>(recentProjects);
+    // An open project gives the scene a place in its world folder.
+    auto project = std::make_unique<Runic::ProjectManager::ProjectPanel>(
+        recentProjects, [&scene](const Runic::ProjectManager::Project &opened) {
+            for (const auto &[role, folder] : opened.data.folders) {
+                if (role == kWorldFolderRole) {
+                    scene.SetDefaultPath(opened.root / folder /
+                                         (std::string(kLocalSceneName) + std::string(Runic::Scene::kSceneExtension)));
+                }
+            }
+        });
     Runic::ProjectManager::ProjectPanel &projectPanel = *project;
     auto viewport = std::make_unique<RunicEditor::ViewportPanel>(*shell);
     RunicEditor::ViewportPanel &viewportPanel = *viewport;
@@ -161,6 +197,7 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
     auto check = std::make_unique<EditorCheckLayer>(*shell, viewportPanel, outlinerPanel, command.Has(kFloatPanelFlag));
     application->PushLayer(std::move(window));
     application->PushLayer(std::move(world)); // the world steps before the panels draw it
+    application->PushLayer(std::move(localWorld.scene)); // above the world: it saves before the world goes
     application->PushLayer(std::move(shell));
     application->PushLayer(std::move(check));
     RUNIC_LOG_INFO("RUNIC: {} started", kProgramName);
