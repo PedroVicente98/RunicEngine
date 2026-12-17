@@ -23,7 +23,7 @@ was built, how the code is organized, how to read and run it, the decisions take
 | 5 · Debug drawing and the overlay | CORE-3, REN-4, DEV-1 | Done (17 December 2026) | [slice-05](slice-05-debug-drawing-and-the-overlay.md) |
 | 6 · Fixed-step clock | SIM-1, CORE-2, CORE-8, DEV-4 | Done (17 December 2026) | [slice-06](slice-06-fixed-step-clock.md) |
 | 7 · ECS and world coordinates | ECS-1, ECS-2, WORLD-1, EVT-1 | Done (17 December 2026) | [slice-07](slice-07-ecs-and-world-coordinates.md) |
-| 8 · Moving entities | SIM-2, CLI-1, REN-5 | Not started | — |
+| 8 · Moving entities | SIM-2, CLI-1, REN-5 | Done (17 December 2026) | [slice-08](slice-08-moving-entities.md) |
 | 9 · Editor shell | EDT-1, EDT-2, SCENE-1 | Not started | — |
 | G2 · RunicGame as a project | GAME-1 (RunicGame) | Not started | — |
 | 10 · Physics | PHYS-1, PHYS-2, SIM-8, CLI-2 | Not started | — |
@@ -62,6 +62,8 @@ Collected here as they come up, and repeated in the slice notes.
 - Slice 6: yyjson 0.12.0 as the settings files' JSON library (RunicDocs names none) and Tracy 0.15.0's pin, both to be
   added to RunicDocs' libraries with your yes; the CPU timeline's recording placed in Core rather than DevOverlay
   (DEV-4's row), so headless servers record zones too; the Trace window and `--tracy` by eye with the test guide.
+- Slice 8: a render thread of its own (no package moves rendering there yet); debug geometry stays relative to the
+  frame's origin while RunicDocs' Debug drawing page says per cell.
 - Slice 7: WORLD-1's preview decisions (cell and sector sizes, the origin, "exact", InstanceId 0) and a
   `Core::kIdentityRotation`, as in the slice note.
 - Pushes: `main` in the four repositories (the preview merges of 2026-12-10) and every `phase/a` branch are local
