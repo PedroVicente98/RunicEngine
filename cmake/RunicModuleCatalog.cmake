@@ -208,6 +208,7 @@ runic_catalog_module(Viewport
 runic_catalog_module(Inspector
     GROUP Editor
     ALLOWS_ANY_MODULE
+    THIRD_PARTY imgui
     HEADLESS never-shipped)
 runic_catalog_module(AssetBrowser
     GROUP Editor
