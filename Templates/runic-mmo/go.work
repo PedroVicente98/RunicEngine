@@ -1,0 +1,2 @@
+// @RUNIC_GAME_NAME@'s Go workspace: the game's services in Services/ (one module each, added with `go work use`).
+go 1.24

@@ -1,0 +1,24 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "@RUNIC_GAME_NAME@: configure (debug)",
+      "type": "shell",
+      "command": "cmake --preset debug",
+      "problemMatcher": []
+    },
+    {
+      "label": "@RUNIC_GAME_NAME@: build (debug)",
+      "type": "shell",
+      "command": "cmake --build --preset debug",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "@RUNIC_GAME_NAME@: build with the editor",
+      "type": "shell",
+      "command": "cmake --preset editor && cmake --build --preset editor",
+      "problemMatcher": ["$gcc"]
+    }
+  ]
+}

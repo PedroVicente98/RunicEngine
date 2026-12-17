@@ -1,0 +1,6 @@
+{
+  "cmake.useCMakePresets": "always",
+  "clangd.arguments": ["--compile-commands-dir=${workspaceFolder}/Build/debug"],
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/Build/debug/compile_commands.json",
+  "files.associations": { "*.runicproject": "json", "*.runicscene": "json", "*.runicprefab": "json" }
+}

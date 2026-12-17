@@ -199,6 +199,7 @@ runic_catalog_module(EditorUI
 runic_catalog_module(ProjectManager
     GROUP Editor
     ALLOWS_ANY_MODULE
+    THIRD_PARTY yyjson imgui
     HEADLESS never-shipped)
 runic_catalog_module(Viewport
     GROUP Editor

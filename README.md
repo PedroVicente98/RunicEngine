@@ -55,6 +55,7 @@ Next to the code:
 - [Engine/README.md](Engine/README.md) — the groups, modules and programs, which of them have folders; each module's
   own `README.md` and `ARCHITECTURE.md`
 - [cmake/README.md](cmake/README.md) — the build helpers, the checks, the presets and CI
+- [Templates/README.md](Templates/README.md) — the templates the RunicEditor's project manager makes new projects from
 - [CLAUDE.md](CLAUDE.md) — rules for Claude Code sessions in this repository
 - `docs/` will hold the generated API documentation (Doxygen, later)
 

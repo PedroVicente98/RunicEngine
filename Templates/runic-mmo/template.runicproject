@@ -1,0 +1,20 @@
+{
+  "runic": 2,
+  "engine": { "version": "@RUNIC_ENGINE_VERSION@", "path": "@RUNIC_ENGINE_PATH@" },
+  "game": { "name": "@RUNIC_GAME_NAME@", "namespace": "@RUNIC_GAME_NAMESPACE@" },
+  "modules": ["Shared", "Server", "Client", "Editor"],
+  "plugins": { "RunicPlatform": true },
+  "folders": {
+    "content": "Content",
+    "world": "World",
+    "data": "Data",
+    "ui": "UI",
+    "scripts": "Scripts",
+    "settings": "Settings",
+    "source": "Source",
+    "services": "Services",
+    "deploy": "Deploy",
+    "build": "Build"
+  },
+  "cook": { "cellSizeM": 64 }
+}

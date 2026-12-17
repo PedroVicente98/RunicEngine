@@ -1,8 +1,9 @@
 # RunicEditor: the Engine's editor in ImGui, on the Engine's entry point. A composition root, not a module; never
-# shipped. Slice 9 (EDT-1) opens it: the EditorUI shell with the Viewport, Log and About panels.
-add_executable(RunicEditor Main.cpp EditorPanels.cpp)
+# shipped. Slice 9 (EDT-1) opens it: the EditorUI shell with the Viewport, Log and About panels; EDT-2 adds the
+# project manager's panel and the local world (a simulation in the editor) with the Outliner and the Inspector.
+add_executable(RunicEditor Main.cpp EditorPanels.cpp LocalWorld.cpp)
 target_link_libraries(RunicEditor PRIVATE Runic::Application Runic::Window Runic::Renderer Runic::EditorUI
-    imgui::imgui)
+    Runic::ProjectManager Runic::Simulation Runic::Spatial Runic::ECS Runic::Math imgui::imgui)
 runic_apply_toolchain(RunicEditor)
 
 if(RUNIC_ENGINE_BUILD_TESTS)
@@ -13,10 +14,19 @@ if(RUNIC_ENGINE_BUILD_TESTS)
     add_test(NAME programs.runic_editor
         COMMAND "${CMAKE_COMMAND}"
             "-DCOMMAND=$<TARGET_FILE:RunicEditor>|--quit-after|120|--layouts|${_runic_editor_layouts}/offscreen"
-            "-DEXPECT=RUNIC: RunicEditor started|RUNIC: editor: video driver offscreen|RUNIC: editor: 120 frames, up to 3 panels drawn, 0 panel window\\(s\\) of their own, [1-9][0-9]* viewport frames rendered|RUNIC: renderer: [0-9]+ frames drawn"
+            "-DEXPECT=RUNIC: RunicEditor started|RUNIC: editor: video driver offscreen|RUNIC: editor: local world with 8 entities|RUNIC: editor: 120 frames, up to 6 panels drawn, 0 panel window\\(s\\) of their own, [1-9][0-9]* viewport frames rendered|RUNIC: editor: the Outliner listed 8 entities|RUNIC: renderer: [0-9]+ frames drawn|RUNIC: Simulation layer ran 120 master ticks"
             "-DFORBID=RUNIC: renderer: validation reported|RUNIC: vulkan: "
             -P "${PROJECT_SOURCE_DIR}/tests/programs/RunProgramCheck.cmake")
     set_tests_properties(programs.runic_editor PROPERTIES LABELS programs TIMEOUT 60
+        ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
+    # A project opened at start (EDT-2): TestProject asks for Engine 0.0.1, so the version check's message shows.
+    add_test(NAME programs.runic_editor_project
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMMAND=$<TARGET_FILE:RunicEditor>|--quit-after|30|--layouts|${_runic_editor_layouts}/project|--project|${CMAKE_CURRENT_SOURCE_DIR}/TestProject"
+            "-DEXPECT=RUNIC: editor: project EngineTestProject opened .*This project asks for Engine 0\\.0\\.1; this is Engine ${RunicEngine_VERSION}\\.|RUNIC: editor: 30 frames"
+            "-DFORBID=RUNIC: renderer: validation reported|RUNIC: vulkan: "
+            -P "${PROJECT_SOURCE_DIR}/tests/programs/RunProgramCheck.cmake")
+    set_tests_properties(programs.runic_editor_project PROPERTIES LABELS programs TIMEOUT 60
         ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
     # A panel dragged out becomes its own window: on X11 (XWayland included), the About panel moved past the main
     # window's edge gets an OS window with its own swapchain. Needs a display: skipped without one (no X server), and
@@ -37,7 +47,8 @@ if(RUNIC_ENGINE_BUILD_TESTS)
         set_tests_properties(programs.runic_editor_viewports PROPERTIES
             SKIP_REGULAR_EXPRESSION "${_runic_editor_no_display}")
     else()
-        set_tests_properties(programs.runic_editor PROPERTIES SKIP_REGULAR_EXPRESSION "${_runic_editor_no_gpu}")
+        set_tests_properties(programs.runic_editor programs.runic_editor_project PROPERTIES
+            SKIP_REGULAR_EXPRESSION "${_runic_editor_no_gpu}")
         set_tests_properties(programs.runic_editor_viewports PROPERTIES
             SKIP_REGULAR_EXPRESSION "${_runic_editor_no_gpu}|${_runic_editor_no_display}")
     endif()

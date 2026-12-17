@@ -1,0 +1,8 @@
+{
+  "runic": 2,
+  "engine": { "version": "0.0.1", "path": "../../../.." },
+  "game": { "name": "EngineTestProject", "namespace": "engine_test" },
+  "modules": ["Shared"],
+  "plugins": {},
+  "folders": { "content": "Content" }
+}
