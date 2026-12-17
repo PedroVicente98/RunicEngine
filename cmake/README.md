@@ -251,6 +251,7 @@ The scans skip `tests/build/fixtures/` (whose trees break the rules on purpose),
 | Configure preset | For |
 | --- | --- |
 | `debug`, `release` | Everything: helpers, every configured module with presentation and tools, the Engine's programs, the tests |
+| `shipping` | `release` with `RUNIC_ENGINE_DEVELOPMENT` and the tools off: what a game client ships from; DevOverlay and ImGui are not configured, and the shipping check proves no executable reaches them (DEV-1) |
 | `headless` | Presentation and tools off: what a server is built from; proves no headless target reaches presentation code |
 | `asan` | `headless` under AddressSanitizer and UBSan (decision 16) |
 | `tsan` | `headless` under ThreadSanitizer (decision 16) |

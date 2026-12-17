@@ -3,21 +3,23 @@
 //
 // Slice 1 (Window and layers): the window layer (WIN-1, SDL3) at the bottom of the stack, and an
 // event log layer at the top that writes every key, text, composition, resize, focus and gamepad
-// event it receives. Slice 2 (Render device): the triangle layer between them draws through
-// Runic::Renderer (REN-1) into the window, which paces the loop with its swapchain (vsync).
+// event it receives. Slice 5 (Debug drawing and the overlay): the debug scene layer between them
+// draws a lit scene with debug shapes through Runic::Renderer (REN-3, REN-4) and, in development
+// builds, pushes the development overlay (DEV-1: F1 overlay, F2 debug shapes, F3 view mode).
 //
 //   RunicClient                      opens a window; close it to exit with code 0
 //   RunicClient --quit-after 60      runs 60 frames and exits (the CTest programs.runic_client,
 //                                    on SDL's offscreen driver)
 //   RunicClient --headless           opens no window (programs.runic_client_headless)
+//   RunicClient --screenshot f.ppm   writes the scene's last frame (no overlay) to f.ppm when it stops
 //   RunicClient --text-input         turns text input on over the whole window, so an input
 //                                    method's composition and committed text are logged
 
 #include "Application.hpp"
+#include "DebugSceneLayer.hpp"
 #include "EntryPoint.hpp"
 #include "Layer.hpp"
 #include "Log.hpp"
-#include "TriangleLayer.hpp"
 #include "WindowLayer.hpp"
 
 #include <cstdint>
@@ -87,7 +89,7 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
     auto window = std::make_unique<WindowLayer>(std::move(windowSpec));
     WindowLayer &windowLayer = *window;
     application->PushLayer(std::move(window));
-    application->PushLayer(std::make_unique<RunicClient::TriangleLayer>(windowLayer));
+    application->PushLayer(std::make_unique<RunicClient::DebugSceneLayer>(windowLayer));
     application->PushLayer(std::make_unique<EventLogLayer>(windowLayer, command.Has(kTextInputFlag)));
     RUNIC_LOG_INFO("RUNIC: {} started", kProgramName);
     return application;

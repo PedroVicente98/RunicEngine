@@ -167,10 +167,12 @@ images into textures, parameters into the material), and a material keeps its sh
 
 ## Integration points
 
-- RunicClient (Engine/Programs) creates a device for its window and draws a triangle with a shifting tint every frame
-  (`TriangleLayer`), so a run shows the device, the swapchain and resizing working; with no Vulkan GPU it logs why
-  and runs on (`programs.runic_client_draws`).
-- RunicClient bakes its triangle's GLSL with `runic_renderer_bake_shader` (REN-2).
+- RunicClient (Engine/Programs) creates a device and a SceneRenderer for its window (`DebugSceneLayer`, slice 5): a
+  lit scene with the debug shapes over it, rendered to a target and blitted to the screen, the development overlay
+  drawn into the same screen list, so a run shows the device, the swapchain, resizing, the scene, the debug layers and
+  the view modes working; with no Vulkan GPU it logs why and runs on (`programs.runic_client_draws`).
+- The development overlay (DEV-1, Runic::DevOverlay) bakes its shader with `runic_renderer_bake_shader` (REN-2), draws
+  through the RenderDevice, and toggles the debug layers and view modes through `SceneRenderer`.
 - REN-3's reference scenes (`Tests/References/`): a Godot project per scene that the official Godot 4.7.2 binary
   renders (`render_reference.sh`, on lavapipe under an X server such as Xvfb), writing the reference image, its raw
   pixels and `scene.txt`, every number the Runic test builds the same scene from. The match is 99% of the pixels

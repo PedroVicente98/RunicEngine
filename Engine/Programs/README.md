@@ -7,7 +7,7 @@ the module groups but are not modules: no catalog row, no `Public/` folder. Each
 | Program | What | Since |
 | --- | --- | --- |
 | [RunicServer](RunicServer/README.md) | The development server: the Engine's server layers on the fixed 60 Hz loop; loads a game's Shared and Server modules, or none for Engine slices; never shipped | APP-1 |
-| [RunicClient](RunicClient/README.md) | The development client: loads a game's Shared and Client modules, or none for Engine slices; `--local` runs single-player; never shipped | Slice 0 (no window), WIN-1 (slice 1) |
+| [RunicClient](RunicClient/README.md) | The development client: loads a game's Shared and Client modules, or none for Engine slices; `--local` runs single-player; never shipped | Slice 0 (no window), WIN-1 (slice 1), the debug scene and the overlay (slice 5) |
 
 ## Planned programs
 

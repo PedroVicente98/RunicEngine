@@ -30,6 +30,12 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     },
     {
+      "name": "shipping",
+      "displayName": "Shipping (release without the development modules: no DevOverlay, no ImGui; no tools)",
+      "inherits": "release",
+      "cacheVariables": { "RUNIC_ENGINE_DEVELOPMENT": false, "RUNIC_ENGINE_BUILD_TOOLS": false }
+    },
+    {
       "name": "headless",
       "displayName": "Headless (no presentation, no tools)",
       "description": "Presentation and tools off: what a server is built from; proves no headless target reaches presentation code.",
@@ -85,6 +91,7 @@
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
+    { "name": "shipping", "configurePreset": "shipping" },
     { "name": "headless", "configurePreset": "headless" },
     { "name": "asan", "configurePreset": "asan" },
     { "name": "tsan", "configurePreset": "tsan" },
@@ -107,6 +114,7 @@
       "filter": { "include": { "label": "checks" } }
     },
     { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
+    { "name": "shipping", "configurePreset": "shipping", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
     { "name": "headless", "configurePreset": "headless", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
     {
       "name": "asan",

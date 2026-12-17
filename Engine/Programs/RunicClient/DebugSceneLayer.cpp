@@ -1,0 +1,456 @@
+#include "DebugSceneLayer.hpp"
+
+#include "CommandLine.hpp"
+#include "Log.hpp"
+#include "Math.hpp"
+#include "RenderData/Color.hpp"
+#include "RenderData/DebugDraw.hpp"
+
+#if RUNIC_CLIENT_DEV_OVERLAY
+#include "DevOverlayLayer.hpp"
+
+#include <imgui.h>
+#endif
+
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <fstream>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace RunicClient {
+
+using namespace Runic::Renderer;
+using Runic::Math::Mat4;
+using Runic::Math::Vec3;
+using Runic::Math::Vec4;
+using Runic::RenderData::DebugBatch;
+using Runic::RenderData::DebugDraw;
+using Runic::RenderData::PackABGR;
+using Runic::RenderData::PackedColor;
+using Runic::RenderData::WithAlpha;
+
+namespace {
+
+constexpr const char *kApplicationName = "RunicClient";
+constexpr ClearColor kBackground{0.0f, 0.0f, 0.0f, 1.0f}; // under the blit, which covers it
+constexpr LabelColor kSceneLabelColor{0.3f, 0.7f, 0.9f, 1.0f};
+constexpr const char *kSceneLabel = "RunicClient debug scene";
+constexpr std::uint64_t kReportEveryFrames = 600; // how often the layer reports frames
+constexpr std::string_view kScreenshotFlag = "--screenshot";
+constexpr std::size_t kRgbaBytes = 4;
+constexpr std::size_t kRgbBytes = 3;
+constexpr const char *kPpmMagic = "P6";
+constexpr int kPpmMaxValue = 255;
+
+// The material: Godot's standard lit model with a color (the same shading language REN-3 compiles).
+constexpr const char *kMaterialPath = "engine:client_lit.gdshader";
+constexpr const char *kMaterialCode = R"(shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform vec4 albedo : source_color = vec4(1.0);
+uniform float roughness : hint_range(0.0, 1.0) = 0.8;
+
+void fragment() {
+	ALBEDO = albedo.rgb;
+	ROUGHNESS = roughness;
+}
+)";
+constexpr const char *kAlbedoParameter = "albedo";
+constexpr Vec4 kCubeColor{0.85f, 0.45f, 0.2f, 1.0f};
+constexpr Vec4 kGroundColor{0.35f, 0.38f, 0.42f, 1.0f};
+
+// The scene: a cube of side 1 standing on a plane of 12 by 12 metres.
+constexpr float kCubeHalf = 0.5f;
+constexpr float kGroundHalf = 6.0f;
+constexpr Vec3 kCubeCenter{0.0f, kCubeHalf, 0.0f};
+constexpr std::size_t kCubeFaces = 6;
+constexpr std::size_t kFaceCorners = 4;
+
+// The sun, high and from the camera's left, with its shadow: where it is seen from the scene's center.
+constexpr float kSunElevationRadians = 0.95f;
+constexpr float kSunYawRadians = 1.35f;
+constexpr float kSunEnergy = 1.0f;
+constexpr float kShadowDistance = 30.0f;
+constexpr EnvironmentSpec kEnvironment{
+    {0.18f, 0.2f, 0.24f}, {0.35f, 0.38f, 0.45f}, 0.6f, Tonemapper::Linear, 1.0f, 1.0f};
+
+// The orbit camera: where it starts, how fast it turns and zooms, and its limits.
+constexpr Vec3 kOrbitTarget{0.0f, 0.75f, 0.0f};
+constexpr float kStartYaw = 0.65f;
+constexpr float kStartPitch = 0.45f;
+constexpr float kStartDistance = 9.0f;
+constexpr float kRadiansPerPixel = 0.008f;
+constexpr float kDistancePerWheelStep = 0.9f; // the distance is multiplied by this per step towards the target
+constexpr float kMinDistance = 2.0f;
+constexpr float kMaxDistance = 40.0f;
+constexpr float kMinPitch = -0.2f;
+constexpr float kMaxPitch = 1.45f;
+constexpr float kCameraFovDegrees = 60.0f;
+
+// The debug shapes (RunicDocs › Debug drawing: the palette means the same in every system).
+constexpr float kGridHalf = 6.0f;
+constexpr float kGridSpacing = 1.0f;
+constexpr PackedColor kGridColor = Runic::RenderData::kDebugInactive;
+constexpr float kAxisLength = 1.5f;
+constexpr PackedColor kAxisX = PackABGR(235, 64, 52);
+constexpr PackedColor kAxisY = PackABGR(80, 220, 120);
+constexpr PackedColor kAxisZ = PackABGR(90, 150, 255);
+constexpr Vec3 kCapsuleBottom{-2.5f, 0.5f, 1.0f};
+constexpr Vec3 kCapsuleTop{-2.5f, 1.7f, 1.0f};
+constexpr float kCapsuleRadius = 0.5f;
+constexpr Vec3 kSphereCenter{2.5f, 1.0f, -1.5f};
+constexpr float kSphereRadius = 0.8f;
+constexpr Vec3 kArcOrigin{2.0f, 0.02f, 2.0f};
+constexpr float kArcInner = 0.5f;
+constexpr float kArcOuter = 2.0f;
+constexpr float kArcAngle = 1.6f;
+constexpr float kArcHeight = 1.0f;
+constexpr Vec3 kRayOrigin{0.0f, 1.8f, 0.0f};
+constexpr float kRayLength = 3.0f;
+constexpr float kRayTurnsPerSecond = 0.1f;
+constexpr Vec3 kBoxMin{-3.5f, 0.0f, -3.5f};
+constexpr Vec3 kBoxMax{-1.5f, 1.0f, -2.0f};
+constexpr std::uint8_t kFillAlpha = 96; // the filled shapes show what is behind them
+constexpr Vec3 kFillA{-1.0f, 0.03f, 2.5f};
+constexpr Vec3 kFillB{1.0f, 0.03f, 2.5f};
+constexpr Vec3 kFillC{0.0f, 0.03f, 4.2f};
+constexpr Vec3 kPaneA{-1.5f, 0.0f, -0.8f};
+constexpr Vec3 kPaneB{-1.5f, 1.5f, -0.8f};
+constexpr Vec3 kPaneC{-0.2f, 1.5f, -2.2f};
+constexpr Vec3 kPaneD{-0.2f, 0.0f, -2.2f};
+constexpr Vec3 kTitlePosition{0.0f, 3.4f, 0.0f};
+constexpr Vec3 kCapsuleLabel{-2.5f, 2.5f, 1.0f};
+constexpr Vec3 kSphereLabel{2.5f, 2.1f, -1.5f};
+constexpr Vec3 kArcLabel{3.0f, 1.3f, 3.0f};
+constexpr const char *kCapsuleText = "capsule";
+constexpr const char *kSphereText = "sphere";
+constexpr const char *kArcText = "arc volume";
+constexpr const char *kTitleText = "Runic debug drawing";
+
+// A unit cube's faces: the normal and two axes along the face (their cross product is the normal, so the corners
+// below wind clockwise seen from outside: Godot's front faces).
+struct Face {
+    Vec3 normal;
+    Vec3 u;
+    Vec3 v;
+};
+constexpr std::array<Face, kCubeFaces> kFaces = {{
+    {{1, 0, 0}, {0, 0, -1}, {0, 1, 0}},
+    {{-1, 0, 0}, {0, 0, 1}, {0, 1, 0}},
+    {{0, 1, 0}, {1, 0, 0}, {0, 0, -1}},
+    {{0, -1, 0}, {1, 0, 0}, {0, 0, 1}},
+    {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}},
+    {{0, 0, -1}, {-1, 0, 0}, {0, 1, 0}},
+}};
+// The corners of a face as (u, v) signs, and its two triangles.
+constexpr std::array<std::array<float, 2>, kFaceCorners> kCornerSigns = {{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
+constexpr std::array<std::uint32_t, 6> kFaceTriangles = {0, 2, 1, 0, 3, 2};
+
+struct MeshArrays {
+    std::vector<Vec3> positions;
+    std::vector<Vec3> normals;
+    std::vector<std::uint32_t> indices;
+};
+
+void AddFace(MeshArrays &mesh, const Face &face, Vec3 center, float halfU, float halfV, float halfN) {
+    const auto first = static_cast<std::uint32_t>(mesh.positions.size());
+    for (const auto &[su, sv] : kCornerSigns) {
+        mesh.positions.push_back(center + face.normal * halfN + face.u * (su * halfU) + face.v * (sv * halfV));
+        mesh.normals.push_back(face.normal);
+    }
+    for (const std::uint32_t corner : kFaceTriangles) {
+        mesh.indices.push_back(first + corner);
+    }
+}
+
+MeshArrays Cube() {
+    MeshArrays mesh;
+    for (const Face &face : kFaces) {
+        AddFace(mesh, face, Runic::Math::kZero3, kCubeHalf, kCubeHalf, kCubeHalf);
+    }
+    return mesh;
+}
+
+MeshArrays Ground() {
+    MeshArrays mesh;
+    constexpr std::size_t kTopFace = 2;
+    AddFace(mesh, kFaces[kTopFace], Runic::Math::kZero3, kGroundHalf, kGroundHalf, 0.0f);
+    return mesh;
+}
+
+// A transform whose -Z looks from eye towards target, Y up.
+Mat4 LookFrom(Vec3 eye, Vec3 target) {
+    const Vec3 back = Runic::Math::Normalize(eye - target);
+    const Vec3 right = Runic::Math::Normalize(Runic::Math::Cross(Runic::Math::kUp, back));
+    const Vec3 up = Runic::Math::Cross(back, right);
+    Mat4 m(1.0f);
+    m[0] = Vec4(right, 0.0f);
+    m[1] = Vec4(up, 0.0f);
+    m[2] = Vec4(back, 0.0f);
+    m[3] = Vec4(eye, 1.0f);
+    return m;
+}
+
+Vec3 Direction(float yaw, float pitch) {
+    return {std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)};
+}
+
+Mat4 Translation(Vec3 offset) {
+    Mat4 m(1.0f);
+    m[3] = Vec4(offset, 1.0f);
+    return m;
+}
+
+} // namespace
+
+DebugSceneLayer::DebugSceneLayer(Runic::Window::WindowLayer &window)
+    : Layer("DebugScene"), m_Window(window), m_Yaw(kStartYaw), m_Pitch(kStartPitch), m_Distance(kStartDistance) {}
+
+DebugSceneLayer::~DebugSceneLayer() = default;
+
+Runic::Core::Result<void> DebugSceneLayer::OnAttach(Runic::Application::LayerContext &context) {
+    if (const auto path = context.Command().ValueOf(kScreenshotFlag); path && !path->empty()) {
+        m_ScreenshotPath = std::string(*path);
+    }
+    Runic::Window::Window *window = m_Window.GetWindow();
+    if (window == nullptr) {
+        RUNIC_LOG_INFO("RUNIC: renderer: no window, nothing to draw");
+        return {};
+    }
+    RenderDeviceSpec spec;
+    spec.applicationName = kApplicationName;
+    spec.window = window;
+    auto device = RenderDevice::Create(spec);
+    if (!device) {
+        RUNIC_LOG_WARNING("RUNIC: renderer: no Vulkan device ({}); the client runs without drawing",
+                          device.GetError().message);
+        return {};
+    }
+    m_Device = std::move(device).Value();
+    if (auto created = CreateScene(); !created) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: {}; the client runs without drawing", created.GetError().message);
+        m_Scene.reset();
+        m_Device.reset();
+        return {};
+    }
+#if RUNIC_CLIENT_DEV_OVERLAY
+    Runic::DevOverlay::DevOverlaySpec overlay;
+    overlay.device = m_Device.get();
+    overlay.screen = m_Screen;
+    overlay.scene = m_Scene.get();
+    auto layer = std::make_unique<Runic::DevOverlay::DevOverlayLayer>(overlay);
+    m_Overlay = layer.get();
+    context.PushOverlay(std::move(layer));
+    RUNIC_LOG_INFO("RUNIC: development overlay on (F1 overlay, F2 debug shapes, F3 view mode)");
+#else
+    (void)context;
+#endif
+    return {};
+}
+
+Runic::Core::Result<void> DebugSceneLayer::CreateScene() {
+    auto screen = m_Device->CreateScreen(*m_Window.GetWindow());
+    if (!screen) {
+        return screen.GetError();
+    }
+    m_Screen = screen.Value();
+    auto scene = SceneRenderer::Create(*m_Device);
+    if (!scene) {
+        return scene.GetError();
+    }
+    m_Scene = std::move(scene).Value();
+
+    auto shader = m_Scene->CreateMaterialShader({kMaterialPath, kMaterialCode});
+    if (!shader) {
+        return shader.GetError();
+    }
+    const MaterialId cubeMaterial = m_Scene->CreateMaterial(shader.Value());
+    const MaterialId groundMaterial = m_Scene->CreateMaterial(shader.Value());
+    if (auto set = m_Scene->SetMaterialParameter(cubeMaterial, kAlbedoParameter, kCubeColor); !set) {
+        return set.GetError();
+    }
+    if (auto set = m_Scene->SetMaterialParameter(groundMaterial, kAlbedoParameter, kGroundColor); !set) {
+        return set.GetError();
+    }
+    const MeshArrays cube = Cube();
+    const MeshArrays ground = Ground();
+    const MeshSurfaceData cubeSurface{cube.positions, cube.normals, {}, {}, cube.indices, cubeMaterial};
+    const MeshSurfaceData groundSurface{ground.positions, ground.normals, {}, {}, ground.indices, groundMaterial};
+    const MeshId cubeMesh = m_Scene->CreateMesh({&cubeSurface, 1});
+    const MeshId groundMesh = m_Scene->CreateMesh({&groundSurface, 1});
+    if (!cubeMesh || !groundMesh) {
+        return Runic::Core::Fail("the scene's meshes could not be created");
+    }
+    m_Scene->CreateInstance(cubeMesh, Translation(kCubeCenter));
+    m_Scene->CreateInstance(groundMesh, Mat4(1.0f));
+
+    DirectionalLightSpec sun;
+    sun.energy = kSunEnergy;
+    sun.shadow = true;
+    sun.shadowMaxDistance = kShadowDistance;
+    const Vec3 toSun = Direction(kSunYawRadians, kSunElevationRadians);
+    m_Scene->CreateDirectionalLight(sun, LookFrom(toSun, Runic::Math::kZero3));
+    m_Scene->SetEnvironment(kEnvironment);
+    EnsureTargetSize();
+    return m_Target ? Runic::Core::Result<void>{} : Runic::Core::Fail("the scene's render target");
+}
+
+void DebugSceneLayer::EnsureTargetSize() {
+    const Extent size = m_Device->GetScreenInfo(m_Screen).size;
+    if (size.width == 0 || size.height == 0 ||
+        (m_Target && size.width == m_TargetSize.width && size.height == m_TargetSize.height)) {
+        return;
+    }
+    if (m_Target) {
+        m_Scene->Free(m_Target);
+    }
+    m_Target = m_Scene->CreateRenderTarget(size);
+    m_TargetSize = size;
+}
+
+CameraSpec DebugSceneLayer::Camera() const {
+    CameraSpec camera;
+    camera.fovDegrees = kCameraFovDegrees;
+    camera.transform = LookFrom(kOrbitTarget + Direction(m_Yaw, m_Pitch) * m_Distance, kOrbitTarget);
+    return camera;
+}
+
+void DebugSceneLayer::BuildDebugGeometry(float seconds) {
+    m_Debug.Clear();
+    DebugDraw world(m_Debug, DebugBatch::WorldDepth);
+    world.DrawGridXZ(kGridHalf, kGridSpacing, kGridColor);
+    world.DrawArrow(Runic::Math::kZero3, Runic::Math::kUnitX * kAxisLength, kAxisX);
+    world.DrawArrow(Runic::Math::kZero3, Runic::Math::kUnitY * kAxisLength, kAxisY);
+    world.DrawArrow(Runic::Math::kZero3, Runic::Math::kUnitZ * kAxisLength, kAxisZ);
+    world.DrawCapsule(kCapsuleBottom, kCapsuleTop, kCapsuleRadius, Runic::RenderData::kDebugPredicted);
+    world.DrawSphere(kSphereCenter, kSphereRadius, Runic::RenderData::kDebugBeneficial);
+    world.DrawArcVolume(kArcOrigin, -Runic::Math::kUnitZ, Runic::Math::kUp, kArcInner, kArcOuter, kArcAngle, kArcHeight,
+                        Runic::RenderData::kDebugHarmful);
+    world.DrawAABB(kBoxMin, kBoxMax, Runic::RenderData::kDebugPhysics);
+    const float rayAngle = Runic::Math::kTwoPi * kRayTurnsPerSecond * seconds;
+    world.DrawRay(kRayOrigin, {std::cos(rayAngle), 0.0f, std::sin(rayAngle)}, kRayLength,
+                  Runic::RenderData::kDebugQuery);
+    // Filled shapes with opacity: a triangle on the ground and a pane standing in front of the box.
+    world.FillTriangle(kFillA, kFillB, kFillC, WithAlpha(Runic::RenderData::kDebugAuthoritative, kFillAlpha));
+    const PackedColor pane = WithAlpha(Runic::RenderData::kDebugBeneficial, kFillAlpha);
+    world.FillTriangle(kPaneA, kPaneB, kPaneC, pane);
+    world.FillTriangle(kPaneA, kPaneC, kPaneD, pane);
+    world.DrawText(kCapsuleLabel, kCapsuleText, Runic::RenderData::kDebugText);
+    world.DrawText(kSphereLabel, kSphereText, Runic::RenderData::kDebugText);
+    world.DrawText(kArcLabel, kArcText, Runic::RenderData::kDebugText);
+    // The title: always visible (the Overlay batch) unless the layer's development UI turns that off.
+    DebugDraw title(m_Debug, m_TextOnTop ? DebugBatch::Overlay : DebugBatch::WorldDepth);
+    title.DrawText(kTitlePosition, kTitleText, Runic::RenderData::kDebugText);
+}
+
+void DebugSceneLayer::WriteScreenshot() {
+    m_Scene->Render(m_Target, Camera());
+    m_Device->Flush();
+    const std::vector<std::byte> rgba = m_Device->GetTextureData(m_Scene->GetRenderTargetTexture(m_Target));
+    const std::size_t pixels = std::size_t(m_TargetSize.width) * m_TargetSize.height;
+    if (rgba.size() < pixels * kRgbaBytes) {
+        RUNIC_LOG_WARNING("RUNIC: screenshot: the target could not be read");
+        return;
+    }
+    std::ofstream file(m_ScreenshotPath, std::ios::binary);
+    file << kPpmMagic << '\n' << m_TargetSize.width << ' ' << m_TargetSize.height << '\n' << kPpmMaxValue << '\n';
+    for (std::size_t i = 0; i < pixels; i++) {
+        file.write(reinterpret_cast<const char *>(rgba.data() + i * kRgbaBytes), kRgbBytes);
+    }
+    RUNIC_LOG_INFO("RUNIC: screenshot: {} ({}x{})", m_ScreenshotPath, m_TargetSize.width, m_TargetSize.height);
+}
+
+void DebugSceneLayer::OnDetach() {
+    if (m_Device && m_Target && !m_ScreenshotPath.empty()) {
+        WriteScreenshot();
+    }
+    if (m_Device) {
+        RUNIC_LOG_INFO("RUNIC: renderer: {} frames drawn", m_Device->FramesDrawn());
+        const ValidationReport report = m_Device->ValidationMessages();
+        if (report.errors > 0 || report.warnings > 0) {
+            RUNIC_LOG_WARNING("RUNIC: renderer: validation reported {} errors and {} warnings", report.errors,
+                              report.warnings);
+        }
+    }
+    // The overlay above detached first (overlays detach before layers); then the scene, before the window layer
+    // below closes the window the swapchain presents to.
+    m_Overlay = nullptr;
+    m_Scene.reset();
+    m_Device.reset();
+}
+
+void DebugSceneLayer::OnEvent(Runic::Application::AppEvent &event) {
+    using namespace Runic::Application;
+    if (const auto *button = event.As<MouseButtonEvent>(); button != nullptr && button->button == MouseButton::Right) {
+        m_Turning = button->pressed;
+    } else if (const auto *move = event.As<MouseMoveEvent>(); move != nullptr && m_Turning) {
+        m_Yaw -= move->deltaX * kRadiansPerPixel;
+        m_Pitch = Runic::Math::Clamp(m_Pitch + move->deltaY * kRadiansPerPixel, kMinPitch, kMaxPitch);
+    } else if (const auto *wheel = event.As<MouseWheelEvent>(); wheel != nullptr) {
+        m_Distance =
+            Runic::Math::Clamp(m_Distance * std::pow(kDistancePerWheelStep, wheel->deltaY), kMinDistance, kMaxDistance);
+    }
+}
+
+void DebugSceneLayer::OnUpdate(const Runic::Application::FrameTime &time) {
+    if (!m_Scene) {
+        return;
+    }
+    BuildDebugGeometry(std::chrono::duration<float>(time.sinceStart).count());
+    m_Scene->SetDebugGeometry(m_Debug);
+}
+
+void DebugSceneLayer::OnRender() {
+    if (!m_Device) {
+        return;
+    }
+    // A minimized window has no area: skip drawing until it has one again.
+    if (auto prepared = m_Device->PrepareScreen(m_Screen); prepared) {
+        EnsureTargetSize();
+        m_Device->BeginLabel(kSceneLabel, kSceneLabelColor);
+        m_Scene->Render(m_Target, Camera());
+        const DrawListId list = m_Device->DrawListBeginForScreen(m_Screen, kBackground);
+        m_Scene->BlitRenderTargetToScreen(list, m_Screen, m_Target);
+#if RUNIC_CLIENT_DEV_OVERLAY
+        if (m_Overlay != nullptr) {
+            m_Overlay->Record(list);
+        }
+#endif
+        m_Device->DrawListEnd();
+        m_Device->EndLabel();
+    }
+    m_Device->SwapBuffers();
+    const std::uint64_t frames = m_Device->FramesDrawn();
+    if (frames % kReportEveryFrames == 0) {
+        const ScreenInfo info = m_Device->GetScreenInfo(m_Screen);
+        const RenderStats &stats = m_Scene->LastRenderStats();
+        RUNIC_LOG_INFO("RUNIC: renderer: {} frames, screen {}x{}, {} resizes; {} objects, {} draw calls", frames,
+                       info.size.width, info.size.height, info.resizes, stats.visible.objects, stats.visible.drawCalls);
+    }
+}
+
+void DebugSceneLayer::OnDevUI() {
+#if RUNIC_CLIENT_DEV_OVERLAY
+    // The layer's own development UI (DEV-1's OnDevUI): the camera and the title's batch.
+    constexpr ImVec2 kWindowPosition{10.0f, 420.0f};
+    constexpr const char *kWindowTitle = "Debug scene";
+    ImGui::SetNextWindowPos(kWindowPosition, ImGuiCond_FirstUseEver);
+    if (ImGui::Begin(kWindowTitle)) {
+        ImGui::Text("Camera yaw %.2f pitch %.2f distance %.1f", m_Yaw, m_Pitch, m_Distance);
+        ImGui::TextDisabled("Right mouse button: turn. Wheel: zoom.");
+        ImGui::Checkbox("Title always on top", &m_TextOnTop);
+        if (ImGui::Button("Reset camera")) {
+            m_Yaw = kStartYaw;
+            m_Pitch = kStartPitch;
+            m_Distance = kStartDistance;
+        }
+    }
+    ImGui::End();
+#endif
+}
+
+} // namespace RunicClient
