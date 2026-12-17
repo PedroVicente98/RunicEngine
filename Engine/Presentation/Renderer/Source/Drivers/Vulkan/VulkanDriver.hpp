@@ -70,7 +70,11 @@ class VulkanDriver final : public DeviceDriver {
     void BufferUnmap(DriverBufferId buffer) override;
 
     DriverTextureId TextureCreate(const TextureSpec &spec) override;
+    DriverTextureId TextureCreateShared(DriverTextureId original, const TextureSpec &originalSpec,
+                                        const TextureViewSpec &view) override;
     void TextureFree(DriverTextureId texture) override;
+    DriverSamplerId SamplerCreate(const SamplerSpec &spec) override;
+    void SamplerFree(DriverSamplerId sampler) override;
 
     DriverShaderId ShaderCreate(const ShaderSpec &spec, const ShaderLayout &layout) override;
     void ShaderFree(DriverShaderId shader) override;
@@ -78,7 +82,8 @@ class VulkanDriver final : public DeviceDriver {
                                         std::uint32_t setIndex) override;
     void UniformSetFree(DriverUniformSetId set) override;
     DriverPipelineId RenderPipelineCreate(const DriverRenderPipelineSpec &spec) override;
-    DriverPipelineId ComputePipelineCreate(DriverShaderId shader) override;
+    DriverPipelineId ComputePipelineCreate(DriverShaderId shader,
+                                           std::span<const SpecializationConstant> constants) override;
     void PipelineFree(DriverPipelineId pipeline) override;
 
     DriverRenderPassId RenderPassCreate(std::span<const RenderPassAttachment> attachments) override;
@@ -120,6 +125,8 @@ class VulkanDriver final : public DeviceDriver {
                                 std::span<const TextureBarrier> textureBarriers) override;
     void CommandCopyBuffer(DriverCommandBufferId buffer, DriverBufferId src, DriverBufferId dst,
                            const BufferCopyRegion &region) override;
+    void CommandCopyBufferToTexture(DriverCommandBufferId buffer, DriverBufferId src, DriverTextureId dst,
+                                    TextureLayout dstLayout, const BufferTextureCopyRegion &region) override;
     void CommandCopyTextureToBuffer(DriverCommandBufferId buffer, DriverTextureId src, TextureLayout srcLayout,
                                     DriverBufferId dst, const BufferTextureCopyRegion &region) override;
     void CommandBeginRenderPass(DriverCommandBufferId buffer, DriverRenderPassId pass, DriverFramebufferId framebuffer,
@@ -132,6 +139,13 @@ class VulkanDriver final : public DeviceDriver {
     void CommandBindUniformSet(DriverCommandBufferId buffer, DriverUniformSetId set, DriverShaderId shader,
                                std::uint32_t setIndex, bool compute) override;
     void CommandBindVertexBuffer(DriverCommandBufferId buffer, DriverBufferId vertices, std::uint64_t offset) override;
+    void CommandBindVertexBuffers(DriverCommandBufferId buffer, std::span<const DriverBufferId> vertices,
+                                  std::span<const std::uint64_t> offsets) override;
+    void CommandBindIndexBuffer(DriverCommandBufferId buffer, DriverBufferId indices, IndexFormat format,
+                                std::uint64_t offset) override;
+    void CommandDrawIndexed(DriverCommandBufferId buffer, std::uint32_t indexCount, std::uint32_t instanceCount,
+                            std::uint32_t firstIndex) override;
+    void CommandSetDepthBias(DriverCommandBufferId buffer, float constantFactor, float slopeFactor) override;
     void CommandPushConstants(DriverCommandBufferId buffer, DriverShaderId shader,
                               std::span<const std::byte> data) override;
     void CommandDraw(DriverCommandBufferId buffer, std::uint32_t vertexCount, std::uint32_t instanceCount) override;
@@ -162,6 +176,8 @@ class VulkanDriver final : public DeviceDriver {
     VmaAllocator m_Allocator = VK_NULL_HANDLE;
     VkPipelineCache m_PipelineCache = VK_NULL_HANDLE; // every pipeline is created through it
     DriverCapabilities m_Capabilities;
+    bool m_SamplerAnisotropy = false;
+    bool m_DepthClamp = false;
     std::uint32_t m_FramesInFlight = 0;
     // The image-acquired semaphores the next submission waits on.
     std::vector<VkSemaphore> m_PendingAcquireSemaphores;

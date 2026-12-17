@@ -130,7 +130,7 @@ SceneFile LoadScene() {
             Expect(in, "shader");
             EXPECT_EQ(Read<std::string>(in), "lit.gdshader");
             Expect(in, "albedo");
-            material.albedo = Math::Vec4(ReadVec3(in), Read<float>(in));
+            material.albedo = Math::Vec4{ReadVec3(in), Read<float>(in)}; // braces: read in order
             Expect(in, "uv_scale");
             material.uvScale = Read<float>(in);
             Expect(in, "texture");
@@ -151,7 +151,7 @@ SceneFile LoadScene() {
         } else if (kind == "tangents") {
             mesh->tangents.resize(Read<std::size_t>(in));
             for (Math::Vec4 &v : mesh->tangents) {
-                v = Math::Vec4(ReadVec3(in), Read<float>(in));
+                v = Math::Vec4{ReadVec3(in), Read<float>(in)}; // braces: read in order
             }
         } else if (kind == "uvs") {
             mesh->uvs.resize(Read<std::size_t>(in));
@@ -309,8 +309,9 @@ TEST(SceneRenderer, CullsWhatTheCameraCannotSee) {
     ASSERT_EQ(built.instances.size(), 2u);
 
     // Move the cube far behind the camera: it is culled from the view.
-    renderer.Value()->SetInstanceTransform(
-        built.instances[1], glm::translate(Math::Mat4(1.0f), Math::Vec3(0.0f, 0.5f, 500.0f)));
+    Math::Mat4 farAway(1.0f);
+    farAway[3] = Math::Vec4(0.0f, 0.5f, 500.0f, 1.0f);
+    renderer.Value()->SetInstanceTransform(built.instances[1], farAway);
     renderer.Value()->Render(built.target, scene.camera);
     test.device->Flush();
     EXPECT_EQ(renderer.Value()->LastRenderStats().visibleInstances, 1u);

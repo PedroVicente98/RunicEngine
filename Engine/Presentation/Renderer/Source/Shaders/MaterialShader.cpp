@@ -98,20 +98,20 @@ ShaderSpec MaterialShaderResult::Spec(std::string name) const {
     return spec;
 }
 
-ShaderStatus CompileMaterialShader(const MaterialShaderSpec &spec, MaterialShaderResult &outResult) {
-    outResult = MaterialShaderResult{};
-    if (spec.shaderTemplate == nullptr || spec.mode >= SHADER_MAX) {
-        outResult.diagnostic = {spec.source.path, kUnknownLine, "no template, or no such shader mode"};
+ShaderStatus TranslateMaterialShader(const MaterialShaderSpec &spec, ShaderCompiler::IdentifierActions &actions,
+                                     MaterialShaderTranslation &outTranslation) {
+    outTranslation = MaterialShaderTranslation{};
+    if (spec.mode >= SHADER_MAX) {
+        outTranslation.diagnostic = {spec.source.path, kUnknownLine, "no such shader mode"};
         return ShaderStatus::InvalidParameter;
     }
-
     // Godot's Shader::set_code: the preprocessor first (its includes marked for the parser).
     ShaderPreprocessor preprocessor(spec.includes);
     std::string code;
     std::string errorText;
     std::list<ShaderPreprocessor::FilePosition> errorPositions;
-    if (preprocessor.Preprocess(spec.source.code, spec.source.path, code, &errorText,
-                                &errorPositions) != ShaderStatus::Ok) {
+    if (preprocessor.Preprocess(spec.source.code, spec.source.path, code, &errorText, &errorPositions) !=
+        ShaderStatus::Ok) {
         ShaderDiagnostic diagnostic{spec.source.path, kUnknownLine, errorText};
         if (!errorPositions.empty()) {
             diagnostic.line = errorPositions.back().line;
@@ -119,55 +119,56 @@ ShaderStatus CompileMaterialShader(const MaterialShaderSpec &spec, MaterialShade
                 diagnostic.file = errorPositions.back().file;
             }
         }
-        return Fail(outResult, std::move(diagnostic));
+        outTranslation.diagnostic = std::move(diagnostic);
+        return ShaderStatus::ParseError;
     }
-
     // The code says what it is for; a material of another mode does not fit the template.
     const std::string type = ShaderLanguage::GetShaderType(code);
     const auto &types = ShaderTypes::Get().GetTypesList();
     const std::string &expected = *std::next(types.begin(), spec.mode);
     if (type != expected) {
-        return Fail(outResult, {spec.source.path, kShaderTypeLine,
-                                std::format("shader_type is \"{}\"; this material must be \"{}\"",
-                                            type, expected)});
+        outTranslation.diagnostic = {
+            spec.source.path, kShaderTypeLine,
+            std::format("shader_type is \"{}\"; this material must be \"{}\"", type, expected)};
+        return ShaderStatus::ParseError;
     }
-
     // Godot's ShaderData::set_code: the compiler with the template's actions.
     ShaderCompiler compiler;
     compiler.Initialize(spec.actions);
-    ShaderCompiler::IdentifierActions actions;
     for (const EntryPoint &entry : EntryPoints(spec.mode)) {
         actions.entryPointStages[std::string(entry.function)] = entry.stage;
     }
-    std::unordered_map<std::string, ShaderLanguage::ShaderNode::Uniform> uniforms;
-    actions.uniforms = &uniforms;
-    ShaderCompiler::GeneratedCode generated;
-    if (compiler.Compile(spec.mode, code, &actions, spec.source.path, generated) != ShaderStatus::Ok) {
-        return Fail(outResult, compiler.GetDiagnostic());
+    actions.uniforms = &outTranslation.uniforms;
+    const ShaderStatus status = compiler.Compile(spec.mode, code, &actions, spec.source.path, outTranslation.code);
+    actions.uniforms = nullptr;
+    if (status != ShaderStatus::Ok) {
+        outTranslation.diagnostic = compiler.GetDiagnostic();
+        return ShaderStatus::ParseError;
     }
-    outResult.warnings = compiler.GetWarnings();
-    outResult.uniformTotalSize = generated.uniformTotalSize;
-    for (const ShaderCompiler::GeneratedCode::Texture &texture : generated.textureUniforms) {
-        outResult.textureUniforms.push_back(texture.name);
-    }
+    outTranslation.warnings = compiler.GetWarnings();
+    return ShaderStatus::Ok;
+}
 
+ShaderStatus BuildMaterialVariant(const ShaderTemplate &shaderTemplate, const ShaderCompiler::GeneratedCode &code,
+                                  std::string_view variantDefines, MaterialShaderResult &outResult) {
+    outResult.stages.clear();
+    outResult.spirv.clear();
+    outResult.diagnostic = {};
     // ShaderRD's version: the generated code into the template's markers.
     TemplateCode templateCode;
-    templateCode.variantDefines = spec.variantDefines;
-    templateCode.customDefines = generated.defines;
-    templateCode.uniforms = generated.uniforms;
-    templateCode.vertexGlobals = generated.stageGlobals[Stage::STAGE_VERTEX];
-    templateCode.fragmentGlobals = generated.stageGlobals[Stage::STAGE_FRAGMENT];
-    templateCode.computeGlobals = generated.stageGlobals[Stage::STAGE_COMPUTE];
-    for (const auto &[name, text] : generated.code) {
+    templateCode.variantDefines = variantDefines;
+    templateCode.customDefines = code.defines;
+    templateCode.uniforms = code.uniforms;
+    templateCode.vertexGlobals = code.stageGlobals[Stage::STAGE_VERTEX];
+    templateCode.fragmentGlobals = code.stageGlobals[Stage::STAGE_FRAGMENT];
+    templateCode.computeGlobals = code.stageGlobals[Stage::STAGE_COMPUTE];
+    for (const auto &[name, text] : code.code) {
         templateCode.code[ToUpper(name)] = text;
     }
-
     std::vector<std::vector<std::uint32_t>> spirv;
     std::vector<ShaderStage> stages;
-    for (const TemplateStageSource &stage : spec.shaderTemplate->Build(templateCode)) {
-        SpirvResult compiled =
-            CompileGlsl(stage.stage, stage.glsl, spec.shaderTemplate->SourceNames());
+    for (const TemplateStageSource &stage : shaderTemplate.Build(templateCode)) {
+        SpirvResult compiled = CompileGlsl(stage.stage, stage.glsl, shaderTemplate.SourceNames());
         if (!compiled.Succeeded()) {
             ShaderDiagnostic diagnostic = compiled.diagnostics.empty()
                                               ? ShaderDiagnostic{{}, kUnknownLine, "GLSL compile failed"}
@@ -180,6 +181,25 @@ ShaderStatus CompileMaterialShader(const MaterialShaderSpec &spec, MaterialShade
     outResult.stages = std::move(stages);
     outResult.spirv = std::move(spirv);
     return ShaderStatus::Ok;
+}
+
+ShaderStatus CompileMaterialShader(const MaterialShaderSpec &spec, MaterialShaderResult &outResult) {
+    outResult = MaterialShaderResult{};
+    if (spec.shaderTemplate == nullptr || spec.mode >= SHADER_MAX) {
+        outResult.diagnostic = {spec.source.path, kUnknownLine, "no template, or no such shader mode"};
+        return ShaderStatus::InvalidParameter;
+    }
+    ShaderCompiler::IdentifierActions actions;
+    MaterialShaderTranslation translation;
+    if (const ShaderStatus status = TranslateMaterialShader(spec, actions, translation); status != ShaderStatus::Ok) {
+        return Fail(outResult, std::move(translation.diagnostic));
+    }
+    outResult.warnings = std::move(translation.warnings);
+    outResult.uniformTotalSize = translation.code.uniformTotalSize;
+    for (const ShaderCompiler::GeneratedCode::Texture &texture : translation.code.textureUniforms) {
+        outResult.textureUniforms.push_back(texture.name);
+    }
+    return BuildMaterialVariant(*spec.shaderTemplate, translation.code, spec.variantDefines, outResult);
 }
 
 } // namespace Runic::Renderer::Detail

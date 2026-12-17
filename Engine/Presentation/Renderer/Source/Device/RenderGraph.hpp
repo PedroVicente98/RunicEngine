@@ -113,6 +113,10 @@ class RenderGraph {
         DriverBufferId source;
         BufferCopyRegion region;
     };
+    struct RecordedBufferToTextureCopy {
+        DriverBufferId source;
+        BufferTextureCopyRegion region;
+    };
 
     // What one End produced, for the device's statistics and the graph's tests.
     struct EndStats {
@@ -134,6 +138,8 @@ class RenderGraph {
                           const BufferCopyRegion &region);
     void AddBufferUpdate(DriverBufferId dst, ResourceTracker *dstTracker,
                          std::span<const RecordedBufferCopy> copies);
+    void AddTextureUpdate(DriverTextureId dst, ResourceTracker *dstTracker,
+                          std::span<const RecordedBufferToTextureCopy> copies);
     void AddTextureGetData(DriverTextureId src, ResourceTracker *srcTracker, DriverBufferId dst,
                            const BufferTextureCopyRegion &region);
 
@@ -159,6 +165,10 @@ class RenderGraph {
     void AddDrawListSetViewport(const PixelRect &rect);
     void AddDrawListSetScissor(const PixelRect &rect);
     void AddDrawListDraw(std::uint32_t vertexCount, std::uint32_t instanceCount);
+    void AddDrawListBindVertexBuffers(std::span<const DriverBufferId> buffers, std::span<const std::uint64_t> offsets);
+    void AddDrawListBindIndexBuffer(DriverBufferId buffer, IndexFormat format, std::uint64_t offset);
+    void AddDrawListDrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount, std::uint32_t firstIndex);
+    void AddDrawListSetDepthBias(float constantFactor, float slopeFactor);
     void AddDrawListUsage(ResourceTracker *tracker, ResourceUsage usage);
     void AddDrawListEnd();
 

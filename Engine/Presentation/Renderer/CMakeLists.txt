@@ -68,18 +68,57 @@ function(runic_renderer_bake_shader target)
     target_include_directories(${target} PRIVATE "${out_dir}")
 endfunction()
 
+# runic_renderer_embed_sources(<target> SYMBOL <kName> HEADER <file.hpp> NAMESPACE <namespace> BASE_DIR <dir>
+#                              FILES <file>...)
+#   Writes <file.hpp> (build tree, on <target>'s include path) when <target> builds: `inline constexpr <kName>Entry
+#   <kName>[]`, each file's path under BASE_DIR and its text (Bake/EmbedSources.cmake). The scene renderer reads its
+#   GLSL template this way, to compile each material at run time.
+function(runic_renderer_embed_sources target)
+    cmake_parse_arguments(E "" "SYMBOL;HEADER;NAMESPACE;BASE_DIR" "FILES" ${ARGN})
+    foreach(required SYMBOL HEADER NAMESPACE BASE_DIR FILES)
+        if(NOT E_${required})
+            runic_fatal("RUNIC: runic_renderer_embed_sources(${target}): ${required} is required")
+        endif()
+    endforeach()
+    set(out_dir "${CMAKE_CURRENT_BINARY_DIR}/EmbeddedSources/${target}")
+    set(header "${out_dir}/${E_HEADER}")
+    set(script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Bake/EmbedSources.cmake")
+    list(JOIN E_FILES "|" files)
+    add_custom_command(OUTPUT "${header}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${out_dir}"
+        COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${header}" "-DNAMESPACE=${E_NAMESPACE}" "-DSYMBOL=${E_SYMBOL}"
+            "-DBASE_DIR=${E_BASE_DIR}" "-DFILES=${files}" -P "${script}"
+        DEPENDS ${E_FILES} "${script}"
+        COMMENT "Embedding sources ${E_SYMBOL} (${E_HEADER})"
+        VERBATIM)
+    target_sources(${target} PRIVATE "${header}")
+    target_include_directories(${target} PRIVATE "${out_dir}")
+endfunction()
+
 # The built-in shaders: Godot's GLSL, baked for the module itself (Source/Shaders/BuiltIn/README.md).
 set(_runic_builtin_dir "${CMAKE_CURRENT_SOURCE_DIR}/Source/Shaders/BuiltIn")
 runic_renderer_bake_shader(runic_renderer NAME blit SOURCE "${_runic_builtin_dir}/blit.glsl"
     HEADER RendererBuiltInShaders.hpp NAMESPACE Runic::Renderer::Detail
     VARIANTS NONE USE_LAYER "USE_LAYER,APPLY_LENS_DISTORTION")
+runic_renderer_bake_shader(runic_renderer NAME tonemap SOURCE "${_runic_builtin_dir}/tonemap.glsl"
+    HEADER RendererTonemapShaders.hpp NAMESPACE Runic::Renderer::Detail)
+runic_renderer_bake_shader(runic_renderer NAME integrate_dfg SOURCE "${_runic_builtin_dir}/integrate_dfg.glsl"
+    HEADER RendererDfgShaders.hpp NAMESPACE Runic::Renderer::Detail)
+
+# The scene shader (REN-3): Godot's scene_forward_clustered.glsl and its includes, kept as text and compiled with each
+# material at run time (Source/Shaders/Scene/README.md).
+set(_runic_scene_dir "${CMAKE_CURRENT_SOURCE_DIR}/Source/Shaders/Scene")
+file(GLOB_RECURSE _runic_scene_sources CONFIGURE_DEPENDS "${_runic_scene_dir}/*.glsl")
+runic_renderer_embed_sources(runic_renderer SYMBOL kSceneShaderSources HEADER RendererSceneShaderSources.hpp
+    NAMESPACE Runic::Renderer::Detail BASE_DIR "${_runic_scene_dir}" FILES ${_runic_scene_sources})
 
 # The graph's tests drive the private graph with a recording driver; the screen test resizes an SDL window. The
 # shader tests read private headers and bake their own shaders; the material tests read their template at run time.
 if(TARGET RunicRendererTests)
     target_link_libraries(RunicRendererTests PRIVATE Runic::Window SDL3::SDL3-static)
     target_include_directories(RunicRendererTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source"
-        "${CMAKE_CURRENT_BINARY_DIR}/BakedShaders/runic_renderer")
+        "${CMAKE_CURRENT_BINARY_DIR}/BakedShaders/runic_renderer"
+        "${CMAKE_CURRENT_BINARY_DIR}/EmbeddedSources/runic_renderer")
     target_compile_definitions(RunicRendererTests PRIVATE
         RUNIC_RENDERER_TEST_SHADERS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests/Shaders")
     set(_runic_test_shaders "${CMAKE_CURRENT_SOURCE_DIR}/Tests/Shaders")

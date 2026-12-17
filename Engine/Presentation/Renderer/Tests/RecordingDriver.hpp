@@ -65,6 +65,11 @@ class RecordingDriver final : public DeviceDriver {
     std::byte *BufferMap(DriverBufferId) override { return nullptr; }
     void BufferUnmap(DriverBufferId) override {}
     DriverTextureId TextureCreate(const TextureSpec &) override { return {++m_Next}; }
+    DriverTextureId TextureCreateShared(DriverTextureId, const TextureSpec &, const TextureViewSpec &) override {
+        return {++m_Next};
+    }
+    DriverSamplerId SamplerCreate(const SamplerSpec &) override { return {++m_Next}; }
+    void SamplerFree(DriverSamplerId) override {}
     void TextureFree(DriverTextureId) override {}
     DriverShaderId ShaderCreate(const ShaderSpec &, const ShaderLayout &) override {
         return {++m_Next};
@@ -78,7 +83,9 @@ class RecordingDriver final : public DeviceDriver {
     }
     void UniformSetFree(DriverUniformSetId) override {}
     DriverPipelineId RenderPipelineCreate(const DriverRenderPipelineSpec &) override { return {++m_Next}; }
-    DriverPipelineId ComputePipelineCreate(DriverShaderId) override { return {++m_Next}; }
+    DriverPipelineId ComputePipelineCreate(DriverShaderId, std::span<const SpecializationConstant>) override {
+        return {++m_Next};
+    }
     void PipelineFree(DriverPipelineId) override {}
     DriverRenderPassId RenderPassCreate(std::span<const RenderPassAttachment>) override { return {++m_Next}; }
     void RenderPassFree(DriverRenderPassId) override {}
@@ -127,6 +134,10 @@ class RecordingDriver final : public DeviceDriver {
                            const BufferCopyRegion &) override {
         calls.push_back({"copy", dst.id});
     }
+    void CommandCopyBufferToTexture(DriverCommandBufferId, DriverBufferId, DriverTextureId dst, TextureLayout,
+                                    const BufferTextureCopyRegion &) override {
+        calls.push_back({"copy-to-texture", dst.id});
+    }
     void CommandCopyTextureToBuffer(DriverCommandBufferId, DriverTextureId src, TextureLayout,
                                     DriverBufferId, const BufferTextureCopyRegion &) override {
         calls.push_back({"copy-texture", src.id});
@@ -155,6 +166,17 @@ class RecordingDriver final : public DeviceDriver {
     void CommandBindVertexBuffer(DriverCommandBufferId, DriverBufferId b, std::uint64_t) override {
         calls.push_back({"bind-vertices", b.id});
     }
+    void CommandBindVertexBuffers(DriverCommandBufferId, std::span<const DriverBufferId> b,
+                                  std::span<const std::uint64_t>) override {
+        calls.push_back({"bind-vertices", b.empty() ? 0 : b.front().id});
+    }
+    void CommandBindIndexBuffer(DriverCommandBufferId, DriverBufferId b, IndexFormat, std::uint64_t) override {
+        calls.push_back({"bind-indices", b.id});
+    }
+    void CommandDrawIndexed(DriverCommandBufferId, std::uint32_t indices, std::uint32_t, std::uint32_t) override {
+        calls.push_back({"draw-indexed", indices});
+    }
+    void CommandSetDepthBias(DriverCommandBufferId, float, float) override { calls.push_back({"depth-bias"}); }
     void CommandPushConstants(DriverCommandBufferId, DriverShaderId, std::span<const std::byte>) override {
         calls.push_back({"push"});
     }

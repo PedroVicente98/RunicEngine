@@ -8,5 +8,8 @@ origin. The Renderer's `CMakeLists.txt` bakes every one with `runic_renderer_bak
 | File | From Godot | Variants | Package |
 | --- | --- | --- | --- |
 | `blit.glsl` | `servers/rendering/renderer_rd/shaders/blit.glsl`, unchanged | NONE, USE_LAYER, USE_LAYER,APPLY_LENS_DISTORTION | REN-2 |
+| `tonemap.glsl` | `servers/rendering/renderer_rd/shaders/effects/tonemap.glsl`, unchanged (into `RendererTonemapShaders.hpp`) | NONE (the scene renderer's tonemapper, no multiview or subpass) | REN-3 |
+| `integrate_dfg.glsl` | `servers/rendering/renderer_rd/shaders/forward_clustered/integrate_dfg.glsl`, unchanged (into `RendererDfgShaders.hpp`) | NONE | REN-3 |
 
-Later rungs add the shaders they use (the scene, effects and canvas shaders from REN-3 on).
+The scene shader is not baked: it compiles with each material at run time (`../Scene/`). Later rungs add the shaders
+they use (effects and canvas shaders).

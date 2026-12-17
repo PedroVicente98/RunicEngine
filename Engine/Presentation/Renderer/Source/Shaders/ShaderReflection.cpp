@@ -67,6 +67,8 @@ std::string_view StageName(ShaderStage stage) {
     return {};
 }
 
+constexpr std::uint32_t kMaxVertexInputLocations = 64; // the bits of ShaderLayout::vertexInputMask
+
 // The descriptor types a Runic shader may declare (Godot's mapping in reflect_spirv); the texel
 // buffers and input attachments Godot also maps arrive when a rung uses them.
 std::optional<UniformType> ToUniformType(SpvReflectDescriptorType type) {
@@ -126,6 +128,7 @@ Core::Result<ShaderLayout> ReflectShader(std::span<const ShaderStageCode> stages
     // set -> binding -> what the stages declare there
     std::map<std::uint32_t, std::map<std::uint32_t, UniformBinding>> sets;
     std::optional<std::uint32_t> pushConstantBytes;
+    std::uint64_t vertexInputMask = 0;
 
     for (const ShaderStageCode &stage : stages) {
         ReflectModule reflected(stage.spirv);
@@ -168,6 +171,18 @@ Core::Result<ShaderLayout> ReflectShader(std::span<const ShaderStageCode> stages
             merged.writable = merged.writable || found.writable;
         }
 
+        if (stage.stage == ShaderStage::Vertex) {
+            spvReflectEnumerateInputVariables(&reflected.module, &count, nullptr);
+            std::vector<SpvReflectInterfaceVariable *> inputs(count);
+            spvReflectEnumerateInputVariables(&reflected.module, &count, inputs.data());
+            for (const SpvReflectInterfaceVariable *input : inputs) {
+                const bool builtIn = (input->decoration_flags & SPV_REFLECT_DECORATION_BUILT_IN) != 0;
+                if (!builtIn && input->location < kMaxVertexInputLocations) {
+                    vertexInputMask |= std::uint64_t{1} << input->location;
+                }
+            }
+        }
+
         spvReflectEnumeratePushConstantBlocks(&reflected.module, &count, nullptr);
         std::vector<SpvReflectBlockVariable *> blocks(count);
         spvReflectEnumeratePushConstantBlocks(&reflected.module, &count, blocks.data());
@@ -189,6 +204,7 @@ Core::Result<ShaderLayout> ReflectShader(std::span<const ShaderStageCode> stages
         }
     }
     layout.pushConstantBytes = pushConstantBytes.value_or(0);
+    layout.vertexInputMask = vertexInputMask;
     return layout;
 }
 

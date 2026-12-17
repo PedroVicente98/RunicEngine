@@ -21,3 +21,7 @@ runic-shader-bake --name blit --source blit.glsl --output RendererBuiltInShaders
 
 It compiles the module's shader sources itself (`Source/Shaders/GlslCompiler.cpp`, `ShaderTemplate.cpp`,
 `ShaderStrings.cpp`) with Core and glslang: no window, device or Vulkan. Filled by REN-2.
+
+`EmbedSources.cmake` (REN-3) is the build-time half of `runic_renderer_embed_sources`: run as `cmake -P`, it writes a
+header holding text files as byte arrays with their paths, so the scene shader's GLSL (`Source/Shaders/Scene/`) is in
+the program and the renderer compiles it with each material at run time, as Godot keeps its `.glsl` files as strings.

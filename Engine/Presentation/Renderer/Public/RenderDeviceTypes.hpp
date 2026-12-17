@@ -69,6 +69,7 @@ enum class DataFormat : std::uint8_t {
     R32G32Sfloat,
     R32G32B32Sfloat,
     R32G32B32A32Sfloat,
+    D16Unorm,
     D32Sfloat,
 };
 
@@ -245,11 +246,13 @@ struct UniformBinding {
 };
 
 // What a shader's stages declare, read from their SPIR-V when the shader is created (Godot's
-// shader reflection): the uniform sets with their bindings in binding order, and the push
-// constant block's size.
+// shader reflection): the uniform sets with their bindings in binding order, the push constant
+// block's size, and the vertex stage's input locations (bit n set: location n is read; Godot's
+// vertex_input_mask), so a pipeline binds only the attributes its shader reads.
 struct ShaderLayout {
     std::vector<std::vector<UniformBinding>> uniformSets; // index = the set number
     std::uint32_t pushConstantBytes = 0;
+    std::uint64_t vertexInputMask = 0;
     friend bool operator==(const ShaderLayout &, const ShaderLayout &) = default;
 };
 
@@ -265,9 +268,9 @@ struct ShaderSpec {
 struct Uniform {
     std::uint32_t binding = 0;
     UniformType type = UniformType::UniformBuffer;
-    BufferId buffer;
-    TextureId texture;
-    SamplerId sampler;
+    BufferId buffer{};
+    TextureId texture{};
+    SamplerId sampler{};
     std::vector<TextureId> textures{};
     std::vector<SamplerId> samplers{};
 };

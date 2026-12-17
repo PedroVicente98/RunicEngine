@@ -35,8 +35,9 @@
 // spatial; void fragment() { ALBEDO = ...; }") preprocessed (its #include files through a loader),
 // parsed and translated to GLSL by ShaderCompiler with a template's identifier actions, put into
 // the template and compiled to SPIR-V; Godot's ShaderData::set_code path. A shader that does not
-// parse reports the file and line of its first error. The templates and actions of the scene and
-// canvas renderers arrive with REN-3 and later; REN-2's tests bring their own.
+// parse reports the file and line of its first error. The two halves are apart because the scene
+// renderer (REN-3) translates a material once, reads its render modes, then builds a variant per
+// pass (depth, color) from the same translation; CompileMaterialShader does both for one variant.
 
 #include "RenderDeviceTypes.hpp"
 #include "Shaders/ShaderCommon.hpp"
@@ -46,6 +47,8 @@
 #include <cstdint>
 #include <list>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace Runic::Renderer::Detail {
@@ -69,6 +72,26 @@ struct MaterialShaderResult {
     // A ShaderSpec over this result's SPIR-V (valid while the result lives).
     ShaderSpec Spec(std::string name) const;
 };
+
+// A material's code translated, before any template: the GLSL pieces, its uniforms by name, the
+// parser's warnings; on failure the diagnostic.
+struct MaterialShaderTranslation {
+    ShaderCompiler::GeneratedCode code;
+    std::unordered_map<std::string, ShaderLanguage::ShaderNode::Uniform> uniforms;
+    std::list<ShaderWarning> warnings;
+    ShaderDiagnostic diagnostic;
+};
+
+// Preprocess, check the shader_type, parse and translate with spec.actions (spec.shaderTemplate
+// and spec.variantDefines are not used). actions carries the caller's render-mode and usage
+// pointers (Godot's ShaderData fills them); its entry points and uniforms are set here.
+ShaderStatus TranslateMaterialShader(const MaterialShaderSpec &spec, ShaderCompiler::IdentifierActions &actions,
+                                     MaterialShaderTranslation &outTranslation);
+
+// ShaderRD's version: the translated code into the template's markers, with variantDefines at
+// #VERSION_DEFINES, each stage compiled to SPIR-V. Fills outResult's stages, SPIR-V and diagnostic.
+ShaderStatus BuildMaterialVariant(const ShaderTemplate &shaderTemplate, const ShaderCompiler::GeneratedCode &code,
+                                  std::string_view variantDefines, MaterialShaderResult &outResult);
 
 ShaderStatus CompileMaterialShader(const MaterialShaderSpec &spec, MaterialShaderResult &outResult);
 

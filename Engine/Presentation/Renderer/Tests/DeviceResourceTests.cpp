@@ -98,6 +98,7 @@ TEST(DeviceResources, DrawsAnIndexedTexturedQuadWithDepthAndASpecializationConst
     EXPECT_EQ(layout.uniformSets[0][0].type, UniformType::Texture);
     EXPECT_EQ(layout.uniformSets[0][1].type, UniformType::Sampler);
     EXPECT_EQ(layout.uniformSets[0][2].arraySize, 2u);
+    EXPECT_EQ(layout.vertexInputMask, 0b11u); // locations 0 (position) and 1 (uv)
 
     const TextureId color = device.CreateTexture(
         {DataFormat::R8G8B8A8Unorm, kTarget, TextureUsage::ColorAttachment | TextureUsage::CanCopyFrom,
@@ -144,7 +145,9 @@ TEST(DeviceResources, DrawsAnIndexedTexturedQuadWithDepthAndASpecializationConst
     Uniform samplerUniform{1, UniformType::Sampler, {}, {}, sampler, {}, {}};
     Uniform arrayUniform{2, UniformType::Texture, {}, {}, {}, {black, green}, {}};
     const std::array<Uniform, 3> uniforms{textureUniform, samplerUniform, arrayUniform};
-    const UniformSetId set = device.CreateUniformSet(uniforms, shader, 0);
+    // Made for another shader with the same set layout: it binds to this pipeline (Godot's rule).
+    const ShaderId twin = device.CreateShader(*kTexturedQuad.Spec());
+    const UniformSetId set = device.CreateUniformSet(uniforms, twin, 0);
     ASSERT_TRUE(set);
 
     // The quad at depth 0.5 passes the depth test against the cleared 1.0.

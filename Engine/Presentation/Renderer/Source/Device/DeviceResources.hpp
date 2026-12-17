@@ -37,6 +37,8 @@
 #include "Device/RenderGraph.hpp"
 #include "RenderDevice.hpp"
 
+#include "Device/HandlePool.hpp"
+
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -50,72 +52,6 @@ namespace Runic::Renderer::Detail {
 class VulkanContext;
 class VulkanDriver;
 
-// Slots with generations: a handle is (generation << 32) | (slot + 1), so 0 is never a handle and a
-// freed slot's old handles stop resolving.
-template <class T> class HandlePool {
-  public:
-    std::uint64_t Insert(T value) {
-        std::uint32_t slot = 0;
-        if (!m_Free.empty()) {
-            slot = m_Free.back();
-            m_Free.pop_back();
-        } else {
-            slot = static_cast<std::uint32_t>(m_Slots.size());
-            m_Slots.emplace_back();
-        }
-        m_Slots[slot].value = std::move(value);
-        return (static_cast<std::uint64_t>(m_Slots[slot].generation) << kGenerationShift) | (slot + 1);
-    }
-
-    T *Get(std::uint64_t handle) {
-        Slot *slot = Find(handle);
-        return slot != nullptr ? &*slot->value : nullptr;
-    }
-    const T *Get(std::uint64_t handle) const { return const_cast<HandlePool *>(this)->Get(handle); }
-
-    std::optional<T> Remove(std::uint64_t handle) {
-        Slot *slot = Find(handle);
-        if (slot == nullptr) {
-            return std::nullopt;
-        }
-        std::optional<T> value = std::move(slot->value);
-        slot->value.reset();
-        slot->generation++;
-        m_Free.push_back(static_cast<std::uint32_t>((handle & kSlotMask) - 1));
-        return value;
-    }
-
-    // Removes every value, oldest slot first.
-    template <class F> void Drain(F &&f) {
-        for (Slot &slot : m_Slots) {
-            if (slot.value) {
-                f(*slot.value);
-                slot.value.reset();
-            }
-        }
-    }
-
-  private:
-    static constexpr unsigned kGenerationShift = 32;
-    static constexpr std::uint64_t kSlotMask = 0xFFFFFFFFull;
-    struct Slot {
-        std::optional<T> value;
-        std::uint32_t generation = 1;
-    };
-    Slot *Find(std::uint64_t handle) {
-        const std::uint64_t index = handle & kSlotMask;
-        if (index == 0 || index > m_Slots.size()) {
-            return nullptr;
-        }
-        Slot &slot = m_Slots[index - 1];
-        if (!slot.value || slot.generation != (handle >> kGenerationShift)) {
-            return nullptr;
-        }
-        return &slot;
-    }
-    std::vector<Slot> m_Slots;
-    std::vector<std::uint32_t> m_Free;
-};
 
 struct DeviceBuffer {
     DriverBufferId driver;
@@ -124,10 +60,25 @@ struct DeviceBuffer {
     std::unique_ptr<RenderGraph::ResourceTracker> tracker;
 };
 
+// A texture, or a view of one (owner set): a view shares its owner's memory and graph tracker
+// (Stage A tracks whole textures) and is freed with it, as Godot frees a texture's dependents.
 struct DeviceTexture {
     DriverTextureId driver;
-    TextureSpec spec;
-    std::unique_ptr<RenderGraph::ResourceTracker> tracker;
+    TextureSpec spec;                                      // a view's: its format, layers and mipmaps
+    std::unique_ptr<RenderGraph::ResourceTracker> tracker; // an owner's
+    TextureId owner;
+    std::vector<TextureId> views;
+    RenderGraph::ResourceTracker *Tracker(HandlePool<DeviceTexture> &pool) {
+        if (!owner) {
+            return tracker.get();
+        }
+        DeviceTexture *ownerTexture = pool.Get(owner.value);
+        return ownerTexture != nullptr ? ownerTexture->tracker.get() : nullptr;
+    }
+};
+
+struct DeviceSampler {
+    DriverSamplerId driver;
 };
 
 struct DeviceShader {
@@ -140,13 +91,14 @@ struct DeviceUniformSet {
     DriverUniformSetId driver;
     ShaderId shader;
     std::uint32_t setIndex = 0;
+    std::vector<UniformBinding> layout; // the set's bindings in its shader: what a pipeline must match
     // The resources the set points at and how its shader uses them, resolved when the set is bound.
     struct Use {
         BufferId buffer;
         TextureId texture;
         RenderGraph::ResourceUsage usage = RenderGraph::ResourceUsage::None;
     };
-    std::vector<Use> uses;
+    std::vector<Use> uses{};
 };
 
 struct DeviceRenderPipeline {
@@ -154,6 +106,7 @@ struct DeviceRenderPipeline {
     ShaderId shader;
     DriverShaderId driverShader;
     FramebufferFormat format;
+    bool depthBias = false;
 };
 
 struct DeviceComputePipeline {
@@ -193,8 +146,9 @@ struct RenderPassKey {
     std::vector<DataFormat> colors;
     DataFormat depth = DataFormat::Undefined;
     AttachmentLoad load = AttachmentLoad::Clear;
+    AttachmentLoad depthLoad = AttachmentLoad::Clear;
     friend bool operator<(const RenderPassKey &a, const RenderPassKey &b) {
-        return std::tie(a.colors, a.depth, a.load) < std::tie(b.colors, b.depth, b.load);
+        return std::tie(a.colors, a.depth, a.load, a.depthLoad) < std::tie(b.colors, b.depth, b.load, b.depthLoad);
     }
 };
 
@@ -211,6 +165,7 @@ struct RenderDevice::Impl {
 
     Detail::HandlePool<Detail::DeviceBuffer> buffers;
     Detail::HandlePool<Detail::DeviceTexture> textures;
+    Detail::HandlePool<Detail::DeviceSampler> samplers;
     Detail::HandlePool<Detail::DeviceShader> shaders;
     Detail::HandlePool<Detail::DeviceUniformSet> uniformSets;
     Detail::HandlePool<Detail::DeviceRenderPipeline> renderPipelines;

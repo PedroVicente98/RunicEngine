@@ -1,0 +1,95 @@
+#pragma once
+/**************************************************************************/
+/*  rendering_server.cpp                                                  */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp, servers/rendering/rendering_server.cpp; rewritten in Runic types.
+// Godot's MeshStorage for the scene renderer (REN-3), with the surface packing of
+// RenderingServer::mesh_create_surface_data_from_arrays (uncompressed format): positions as three floats, the normal
+// and tangent as octahedral 16-bit pairs in one RGBA16 attribute, uvs as two floats, indices in 16 bits when the
+// vertices fit. A missing normal or uv array reads a constant (stride 0) as Godot's default vertex buffers do; a
+// missing tangent is made from the normal as Godot makes it. Skins, blend shapes, lods, colors and uv2 arrive with what
+// uses them.
+
+#include "AABB.hpp"
+#include "Device/HandlePool.hpp"
+#include "RenderDevice.hpp"
+#include "SceneTypes.hpp"
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace Runic::Renderer::Detail {
+
+class MeshStorage {
+  public:
+    // The scene shader's vertex input locations (scene_forward_clustered.glsl).
+    static constexpr std::uint32_t kVertexLocation = 0;
+    static constexpr std::uint32_t kNormalTangentLocation = 1;
+    static constexpr std::uint32_t kUvLocation = 4;
+
+    struct Surface {
+        BufferId positions;          // R32G32B32 floats
+        BufferId normalTangents;     // R16G16B16A16 UNORM: the normal's octahedral xy, the tangent's
+        BufferId uvs;                // R32G32 floats
+        bool constantNormal = false; // one value for every vertex (stride 0)
+        bool constantUv = false;
+        BufferId indices;
+        IndexFormat indexFormat = IndexFormat::Uint16;
+        std::uint32_t indexCount = 0;
+        Math::AABB aabb;
+        MaterialId material;
+    };
+    struct Mesh {
+        std::vector<Surface> surfaces;
+        Math::AABB aabb;
+    };
+
+    explicit MeshStorage(RenderDevice &device);
+    ~MeshStorage();
+    MeshStorage(const MeshStorage &) = delete;
+    MeshStorage &operator=(const MeshStorage &) = delete;
+
+    // Fails (none) for a surface without positions, with arrays of other lengths, or with indices past
+    // its vertices or not whole triangles.
+    MeshId CreateMesh(std::span<const MeshSurfaceData> surfaces);
+    const Mesh *GetMesh(MeshId id) const { return m_Meshes.Get(id.value); }
+    void Free(MeshId id);
+
+    // The vertex layout a surface binds (its three buffers, in this order).
+    static VertexLayout SurfaceLayout(const Surface &surface);
+
+  private:
+    void FreeSurface(Surface &surface);
+
+    RenderDevice &m_Device;
+    HandlePool<Mesh> m_Meshes;
+};
+
+} // namespace Runic::Renderer::Detail

@@ -1,0 +1,91 @@
+#pragma once
+/**************************************************************************/
+/*  render_forward_clustered.cpp                                          */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp; rewritten in Runic types.
+// Godot's RenderForwardClustered for the passes Stage A draws (REN-3): the directional shadows into their atlas, the
+// depth prepass, the opaque pass and the tonemapper into the render target, with the scene shader's uniform sets (the
+// base set, one render pass set per pass), the scene data uniform buffers (RenderSceneDataRD::update_ubo), the instance
+// buffers, the directional lights' buffer (LightStorage::update_light_buffers) and the DFG lookup texture. The culling
+// and the shadow cameras come from SceneCull (RendererSceneCull's part).
+
+#include "RenderDevice.hpp"
+#include "Scene/SceneCull.hpp"
+#include "Scene/SceneShaderForwardClustered.hpp"
+#include "Storage/MaterialStorage.hpp"
+#include "Storage/TextureStorage.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace Runic::Renderer::Detail {
+
+class RenderForwardClustered {
+  public:
+    RenderForwardClustered(RenderDevice &device, TextureStorage &textures, MaterialStorage &materials,
+                           SceneShaderForwardClustered &sceneShader);
+    ~RenderForwardClustered();
+    RenderForwardClustered(const RenderForwardClustered &) = delete;
+    RenderForwardClustered &operator=(const RenderForwardClustered &) = delete;
+
+    // The constructor's GPU state: the DFG lookup texture, the directional shadow atlas, the base
+    // uniform set, the tonemapper.
+    Core::Result<void> Initialize();
+
+    // Records the frame: shadows, depth prepass, opaque pass, tonemap into target. Counts the draws.
+    void Render(const RenderData &data, const TextureStorage::RenderTarget &target, RenderStats &stats);
+
+    // Drops the render buffers made for a render target (its texture is going away).
+    void ForgetRenderTarget(TextureId color);
+
+  private:
+    struct Pass;
+    struct RenderBuffers;
+
+    RenderBuffers *BuffersFor(const TextureStorage::RenderTarget &target);
+    bool UpdateLights(const RenderData &data);
+    void DrawList(const Pass &pass, const std::vector<RenderSurface> &surfaces, std::size_t first, std::size_t count,
+                  SceneShaderForwardClustered::PipelineVersion version, bool reverseCull,
+                  const FramebufferFormat &format, RenderStats &stats);
+    bool PreparePass(Pass &pass, const std::vector<RenderSurface> &surfaces, const SceneDataInput &scene,
+                     Extent screenSize, std::uint32_t clusterSize, std::uint32_t clusterMaxElements,
+                     bool useDirectionalShadowAtlas, const RenderBuffers *buffers);
+
+    RenderDevice &m_Device;
+    TextureStorage &m_Textures;
+    MaterialStorage &m_Materials;
+    SceneShaderForwardClustered &m_SceneShader;
+
+    DrawListId m_CurrentList; // the list being recorded (the device has one open at a time)
+    struct Impl;
+    std::unique_ptr<Impl> m_Impl;
+};
+
+} // namespace Runic::Renderer::Detail

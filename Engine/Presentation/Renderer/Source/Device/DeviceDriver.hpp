@@ -41,6 +41,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace Runic::Renderer::Detail {
 
@@ -57,6 +58,7 @@ using DriverTextureId = DriverId<struct DriverTextureTag>;
 using DriverShaderId = DriverId<struct DriverShaderTag>;
 using DriverUniformSetId = DriverId<struct DriverUniformSetTag>;
 using DriverPipelineId = DriverId<struct DriverPipelineTag>;
+using DriverSamplerId = DriverId<struct DriverSamplerTag>;
 using DriverRenderPassId = DriverId<struct DriverRenderPassTag>;
 using DriverFramebufferId = DriverId<struct DriverFramebufferTag>;
 using DriverCommandPoolId = DriverId<struct DriverCommandPoolTag>;
@@ -183,6 +185,7 @@ struct RenderPassAttachment {
 struct ClearValue {
     ClearColor color{0.0f};
     float depth = 1.0f;
+    bool depthAttachment = false; // which of the two the attachment takes
 };
 
 struct BufferCopyRegion {
@@ -191,11 +194,13 @@ struct BufferCopyRegion {
     std::uint64_t size = 0;
 };
 
-// A whole 2D texture to or from a packed buffer.
+// A layer of a texture's first mipmap to or from a packed buffer (slices: a 3D texture's depth).
 struct BufferTextureCopyRegion {
     std::uint64_t bufferOffset = 0;
     Extent size;
     bool depth = false;
+    std::uint32_t layer = 0;
+    std::uint32_t slices = 1;
 };
 
 struct PixelRect {
@@ -219,16 +224,24 @@ struct DriverRenderPipelineSpec {
     const VertexLayout *vertexLayout = nullptr;
     PrimitiveTopology topology = PrimitiveTopology::Triangles;
     CullMode cull = CullMode::None;
+    FrontFace frontFace = FrontFace::Clockwise;
     bool depthTest = false;
     bool depthWrite = false;
+    CompareOp depthCompare = CompareOp::LessOrEqual;
+    bool depthClamp = false;
+    bool depthBias = false;
+    std::span<const ColorBlend> blend; // one per color attachment, or empty
+    std::span<const SpecializationConstant> specializationConstants;
 };
 
-// The uniform a set binds, in driver objects.
+// The uniform a set binds, in driver objects: a buffer, or one texture and/or sampler per array
+// element.
 struct DriverUniform {
     std::uint32_t binding = 0;
     UniformType type = UniformType::UniformBuffer;
     DriverBufferId buffer;
-    DriverTextureId texture;
+    std::vector<DriverTextureId> textures;
+    std::vector<DriverSamplerId> samplers;
 };
 
 enum class ObjectKind : std::uint8_t {
@@ -239,6 +252,7 @@ enum class ObjectKind : std::uint8_t {
     Pipeline,
     RenderPass,
     Framebuffer,
+    Sampler,
 };
 
 class DeviceDriver {
@@ -256,7 +270,12 @@ class DeviceDriver {
     virtual void BufferUnmap(DriverBufferId buffer) = 0;
 
     virtual DriverTextureId TextureCreate(const TextureSpec &spec) = 0;
+    // A view of original's memory (Godot's texture_create_shared): freed before original.
+    virtual DriverTextureId TextureCreateShared(DriverTextureId original, const TextureSpec &originalSpec,
+                                                const TextureViewSpec &view) = 0;
     virtual void TextureFree(DriverTextureId texture) = 0;
+    virtual DriverSamplerId SamplerCreate(const SamplerSpec &spec) = 0;
+    virtual void SamplerFree(DriverSamplerId sampler) = 0;
 
     // ---- shaders, uniform sets, pipelines ----
     // The layout is the one reflected from the stages' SPIR-V (REN-2).
@@ -266,7 +285,8 @@ class DeviceDriver {
                                                 DriverShaderId shader, std::uint32_t setIndex) = 0;
     virtual void UniformSetFree(DriverUniformSetId set) = 0;
     virtual DriverPipelineId RenderPipelineCreate(const DriverRenderPipelineSpec &spec) = 0;
-    virtual DriverPipelineId ComputePipelineCreate(DriverShaderId shader) = 0;
+    virtual DriverPipelineId ComputePipelineCreate(DriverShaderId shader,
+                                                   std::span<const SpecializationConstant> constants) = 0;
     virtual void PipelineFree(DriverPipelineId pipeline) = 0;
 
     // ---- the pipeline cache (Godot's pipeline_cache_*) ----
@@ -330,6 +350,8 @@ class DeviceDriver {
                                         std::span<const TextureBarrier> textureBarriers) = 0;
     virtual void CommandCopyBuffer(DriverCommandBufferId buffer, DriverBufferId src,
                                    DriverBufferId dst, const BufferCopyRegion &region) = 0;
+    virtual void CommandCopyBufferToTexture(DriverCommandBufferId buffer, DriverBufferId src, DriverTextureId dst,
+                                            TextureLayout dstLayout, const BufferTextureCopyRegion &region) = 0;
     virtual void CommandCopyTextureToBuffer(DriverCommandBufferId buffer, DriverTextureId src,
                                             TextureLayout srcLayout, DriverBufferId dst,
                                             const BufferTextureCopyRegion &region) = 0;
@@ -347,6 +369,13 @@ class DeviceDriver {
                                        bool compute) = 0;
     virtual void CommandBindVertexBuffer(DriverCommandBufferId buffer, DriverBufferId vertices,
                                          std::uint64_t offset) = 0;
+    virtual void CommandBindVertexBuffers(DriverCommandBufferId buffer, std::span<const DriverBufferId> vertices,
+                                          std::span<const std::uint64_t> offsets) = 0;
+    virtual void CommandBindIndexBuffer(DriverCommandBufferId buffer, DriverBufferId indices, IndexFormat format,
+                                        std::uint64_t offset) = 0;
+    virtual void CommandDrawIndexed(DriverCommandBufferId buffer, std::uint32_t indexCount, std::uint32_t instanceCount,
+                                    std::uint32_t firstIndex) = 0;
+    virtual void CommandSetDepthBias(DriverCommandBufferId buffer, float constantFactor, float slopeFactor) = 0;
     virtual void CommandPushConstants(DriverCommandBufferId buffer, DriverShaderId shader,
                                       std::span<const std::byte> data) = 0;
     virtual void CommandDraw(DriverCommandBufferId buffer, std::uint32_t vertexCount,

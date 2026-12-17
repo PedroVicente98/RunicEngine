@@ -80,6 +80,10 @@ enum class DrawInstructionType : std::uint8_t {
     SetViewport,
     SetScissor,
     Draw,
+    BindVertexBuffers,
+    BindIndexBuffer,
+    DrawIndexed,
+    SetDepthBias,
 };
 
 template <class Type> struct Instruction {
@@ -115,6 +119,31 @@ struct RectInstruction : Instruction<DrawInstructionType> {
 struct DrawInstruction : Instruction<DrawInstructionType> {
     std::uint32_t vertexCount = 0;
     std::uint32_t instanceCount = 0;
+};
+// Followed by count buffer IDs, then count offsets.
+struct BindVertexBuffersInstruction : Instruction<DrawInstructionType> {
+    std::uint32_t count = 0;
+    const DriverBufferId *Buffers() const {
+        return reinterpret_cast<const DriverBufferId *>(reinterpret_cast<const std::byte *>(this) + sizeof(*this));
+    }
+    const std::uint64_t *Offsets() const {
+        return reinterpret_cast<const std::uint64_t *>(reinterpret_cast<const std::byte *>(Buffers()) +
+                                                       sizeof(DriverBufferId) * count);
+    }
+};
+struct BindIndexBufferInstruction : Instruction<DrawInstructionType> {
+    DriverBufferId buffer;
+    IndexFormat format = IndexFormat::Uint32;
+    std::uint64_t offset = 0;
+};
+struct DrawIndexedInstruction : Instruction<DrawInstructionType> {
+    std::uint32_t indexCount = 0;
+    std::uint32_t instanceCount = 0;
+    std::uint32_t firstIndex = 0;
+};
+struct SetDepthBiasInstruction : Instruction<DrawInstructionType> {
+    float constantFactor = 0.0f;
+    float slopeFactor = 0.0f;
 };
 
 const char *UsageName(RenderGraph::ResourceUsage usage) {
@@ -152,6 +181,7 @@ struct RenderGraph::RecordedCommand {
         ComputeList,
         DrawList,
         TextureGetData,
+        TextureUpdate,
     };
 
     Type type = Type::None;
@@ -206,6 +236,11 @@ struct RecordedDrawListCommand {
     DriverFramebufferId framebuffer;
     PixelRect region;
     std::uint32_t clearValuesCount = 0;
+};
+
+struct RecordedTextureUpdateCommand {
+    DriverTextureId to;
+    std::uint32_t copiesCount = 0;
 };
 
 struct RecordedTextureGetDataCommand {
@@ -545,6 +580,23 @@ void RenderGraph::AddTextureGetData(DriverTextureId src, ResourceTracker *srcTra
     AddCommandToGraph(&srcTracker, &usage, kOneResource, index, command);
 }
 
+void RenderGraph::AddTextureUpdate(DriverTextureId dst, ResourceTracker *dstTracker,
+                                   std::span<const RecordedBufferToTextureCopy> copies) {
+    RUNIC_ASSERT(dstTracker != nullptr);
+    std::int32_t index = 0;
+    const std::uint32_t payloadSize = GraphAlign(sizeof(RecordedTextureUpdateCommand));
+    const std::uint32_t size =
+        GraphAlign(sizeof(RecordedCommand)) + payloadSize + static_cast<std::uint32_t>(copies.size_bytes());
+    RecordedCommand *command = AllocateCommand(size, index);
+    command->type = RecordedCommand::Type::TextureUpdate;
+    command->selfStages = PipelineStages::Copy;
+    auto *payload = new (PayloadOf<RecordedTextureUpdateCommand>(command, reinterpret_cast<std::byte *>(command)))
+        RecordedTextureUpdateCommand{dst, static_cast<std::uint32_t>(copies.size())};
+    std::memcpy(reinterpret_cast<std::byte *>(payload) + payloadSize, copies.data(), copies.size_bytes());
+    const ResourceUsage usage = ResourceUsage::CopyTo;
+    AddCommandToGraph(&dstTracker, &usage, kOneResource, index, command);
+}
+
 // ---- compute lists ----
 
 void RenderGraph::AddComputeListBegin() {
@@ -658,6 +710,35 @@ void RenderGraph::AddDrawListSetScissor(const PixelRect &rect) {
 void RenderGraph::AddDrawListDraw(std::uint32_t vertexCount, std::uint32_t instanceCount) {
     new (AllocateInstruction(m_DrawInstructionList.data, sizeof(DrawInstruction)))
         DrawInstruction{{DrawInstructionType::Draw}, vertexCount, instanceCount};
+}
+
+void RenderGraph::AddDrawListBindVertexBuffers(std::span<const DriverBufferId> buffers,
+                                               std::span<const std::uint64_t> offsets) {
+    RUNIC_ASSERT(buffers.size() == offsets.size());
+    const auto size =
+        static_cast<std::uint32_t>(sizeof(BindVertexBuffersInstruction) + buffers.size_bytes() + offsets.size_bytes());
+    std::byte *bytes = AllocateInstruction(m_DrawInstructionList.data, size);
+    auto *instruction = new (bytes) BindVertexBuffersInstruction{{DrawInstructionType::BindVertexBuffers},
+                                                                 static_cast<std::uint32_t>(buffers.size())};
+    std::byte *trailing = bytes + sizeof(*instruction);
+    std::memcpy(trailing, buffers.data(), buffers.size_bytes());
+    std::memcpy(trailing + buffers.size_bytes(), offsets.data(), offsets.size_bytes());
+}
+
+void RenderGraph::AddDrawListBindIndexBuffer(DriverBufferId buffer, IndexFormat format, std::uint64_t offset) {
+    new (AllocateInstruction(m_DrawInstructionList.data, sizeof(BindIndexBufferInstruction)))
+        BindIndexBufferInstruction{{DrawInstructionType::BindIndexBuffer}, buffer, format, offset};
+}
+
+void RenderGraph::AddDrawListDrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount,
+                                         std::uint32_t firstIndex) {
+    new (AllocateInstruction(m_DrawInstructionList.data, sizeof(DrawIndexedInstruction)))
+        DrawIndexedInstruction{{DrawInstructionType::DrawIndexed}, indexCount, instanceCount, firstIndex};
+}
+
+void RenderGraph::AddDrawListSetDepthBias(float constantFactor, float slopeFactor) {
+    new (AllocateInstruction(m_DrawInstructionList.data, sizeof(SetDepthBiasInstruction)))
+        SetDepthBiasInstruction{{DrawInstructionType::SetDepthBias}, constantFactor, slopeFactor};
 }
 
 void RenderGraph::AddDrawListUsage(ResourceTracker *tracker, ResourceUsage usage) {
@@ -786,6 +867,28 @@ void RenderGraph::RunDrawListCommand(DriverCommandBufferId commandBuffer, const 
             m_Driver.CommandDraw(commandBuffer, draw->vertexCount, draw->instanceCount);
             cursor += sizeof(*draw);
         } break;
+        case DrawInstructionType::BindVertexBuffers: {
+            const auto *bind = reinterpret_cast<const BindVertexBuffersInstruction *>(instruction);
+            m_Driver.CommandBindVertexBuffers(commandBuffer, {bind->Buffers(), bind->count},
+                                              {bind->Offsets(), bind->count});
+            cursor += static_cast<std::uint32_t>(sizeof(*bind) +
+                                                 (sizeof(DriverBufferId) + sizeof(std::uint64_t)) * bind->count);
+        } break;
+        case DrawInstructionType::BindIndexBuffer: {
+            const auto *bind = reinterpret_cast<const BindIndexBufferInstruction *>(instruction);
+            m_Driver.CommandBindIndexBuffer(commandBuffer, bind->buffer, bind->format, bind->offset);
+            cursor += sizeof(*bind);
+        } break;
+        case DrawInstructionType::DrawIndexed: {
+            const auto *draw = reinterpret_cast<const DrawIndexedInstruction *>(instruction);
+            m_Driver.CommandDrawIndexed(commandBuffer, draw->indexCount, draw->instanceCount, draw->firstIndex);
+            cursor += sizeof(*draw);
+        } break;
+        case DrawInstructionType::SetDepthBias: {
+            const auto *bias = reinterpret_cast<const SetDepthBiasInstruction *>(instruction);
+            m_Driver.CommandSetDepthBias(commandBuffer, bias->constantFactor, bias->slopeFactor);
+            cursor += sizeof(*bias);
+        } break;
         }
         cursor = GraphAlign(cursor);
     }
@@ -829,6 +932,15 @@ void RenderGraph::RunRenderCommands(std::int32_t level, const RecordedCommandSor
                                                 {clearValues, list->clearValuesCount});
                 RunDrawListCommand(commandBuffer, trailing + GraphAlign(clearSize), list->instructionDataSize);
                 m_Driver.CommandEndRenderPass(commandBuffer);
+            }
+        } break;
+        case RecordedCommand::Type::TextureUpdate: {
+            const auto *update = reinterpret_cast<const RecordedTextureUpdateCommand *>(payload);
+            const auto *copies = reinterpret_cast<const RecordedBufferToTextureCopy *>(
+                payload + GraphAlign(sizeof(RecordedTextureUpdateCommand)));
+            for (std::uint32_t j = 0; j < update->copiesCount; j++) {
+                m_Driver.CommandCopyBufferToTexture(commandBuffer, copies[j].source, update->to,
+                                                    TextureLayout::CopyDstOptimal, copies[j].region);
             }
         } break;
         case RecordedCommand::Type::TextureGetData: {
@@ -888,7 +1000,10 @@ void RenderGraph::RunLabelCommandChange(DriverCommandBufferId commandBuffer, std
             case RecordedCommand::Type::BufferCopy:
             case RecordedCommand::Type::BufferGetData:
             case RecordedCommand::Type::BufferUpdate:
-            case RecordedCommand::Type::TextureGetData: copyCommands = true; break;
+            case RecordedCommand::Type::TextureGetData:
+            case RecordedCommand::Type::TextureUpdate:
+                copyCommands = true;
+                break;
             case RecordedCommand::Type::ComputeList: computeCommands = true; break;
             case RecordedCommand::Type::DrawList: drawCommands = true; break;
             case RecordedCommand::Type::None: break;
@@ -1047,7 +1162,10 @@ void RenderGraph::End(bool reorder, bool fullBarriers, DriverCommandBufferId com
             case RecordedCommand::Type::BufferCopy:
             case RecordedCommand::Type::BufferGetData:
             case RecordedCommand::Type::BufferUpdate: m_CommandsSorted[sortedIndex].priority = kCopyPriority; break;
-            case RecordedCommand::Type::TextureGetData: m_CommandsSorted[sortedIndex].priority = kTextureCopyPriority; break;
+            case RecordedCommand::Type::TextureGetData:
+            case RecordedCommand::Type::TextureUpdate:
+                m_CommandsSorted[sortedIndex].priority = kTextureCopyPriority;
+                break;
             case RecordedCommand::Type::DrawList: m_CommandsSorted[sortedIndex].priority = kDrawPriority; break;
             case RecordedCommand::Type::ComputeList: m_CommandsSorted[sortedIndex].priority = kComputePriority; break;
             case RecordedCommand::Type::None: break;

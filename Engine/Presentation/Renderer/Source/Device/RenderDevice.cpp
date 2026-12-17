@@ -125,21 +125,36 @@ Usage UsageOf(const UniformBinding &binding) {
     case UniformType::UniformBuffer: return Usage::UniformBufferRead;
     case UniformType::StorageBuffer: return binding.writable ? Usage::StorageBufferReadWrite : Usage::StorageBufferRead;
     case UniformType::StorageImage: return binding.writable ? Usage::StorageImageReadWrite : Usage::StorageImageRead;
-    case UniformType::Sampler:
     case UniformType::Texture:
-    case UniformType::SamplerWithTexture: break; // uniform sets of them arrive with REN-3
+    case UniformType::SamplerWithTexture:
+        return Usage::TextureSample;
+    case UniformType::Sampler:
+        break; // a sampler is no graph resource
     }
     return Usage::None;
 }
 
-// What a uniform set can hold today: buffers and storage images, one per binding. Shaders may
-// declare samplers, textures and arrays (their layouts do); sets of them arrive with REN-3.
-bool UniformSetsSupport(const UniformBinding &binding) {
-    constexpr std::uint32_t kSingleDescriptor = 1;
-    const bool supportedType = binding.type == UniformType::UniformBuffer || binding.type == UniformType::StorageBuffer ||
-                               binding.type == UniformType::StorageImage;
-    return supportedType && binding.arraySize == kSingleDescriptor;
+bool TakesBuffer(UniformType type) { return type == UniformType::UniformBuffer || type == UniformType::StorageBuffer; }
+bool TakesTextures(UniformType type) {
+    return type == UniformType::StorageImage || type == UniformType::Texture || type == UniformType::SamplerWithTexture;
 }
+bool TakesSamplers(UniformType type) { return type == UniformType::Sampler || type == UniformType::SamplerWithTexture; }
+
+// A uniform's elements: its arrays, or its one texture or sampler.
+std::vector<TextureId> TexturesOf(const Uniform &uniform) {
+    return !uniform.textures.empty() ? uniform.textures : std::vector<TextureId>{uniform.texture};
+}
+std::vector<SamplerId> SamplersOf(const Uniform &uniform) {
+    return !uniform.samplers.empty() ? uniform.samplers : std::vector<SamplerId>{uniform.sampler};
+}
+
+// The pixels of one layer of a texture's first mipmap.
+std::uint64_t LayerBytes(const TextureSpec &spec) {
+    const std::uint64_t slices = spec.type == TextureType::Texture3D ? spec.depth : 1;
+    return std::uint64_t{spec.size.width} * spec.size.height * slices * FormatBytes(spec.format);
+}
+
+std::uint32_t TextureLayers(const TextureSpec &spec) { return spec.arrayLayers; }
 
 // The pipeline cache file's bytes (none when there is no path or no file yet).
 std::vector<std::byte> ReadPipelineCache(const std::filesystem::path &path) {
@@ -170,7 +185,8 @@ static void BeginFrame(RenderDevice::Impl &d);
 static void EndFrame(RenderDevice::Impl &d);
 static void ExecuteFrame(RenderDevice::Impl &d, bool present);
 static void DeferFree(RenderDevice::Impl &d, std::function<void()> free);
-static DriverRenderPassId RenderPassFor(RenderDevice::Impl &d, const FramebufferFormat &format, AttachmentLoad load);
+static DriverRenderPassId RenderPassFor(RenderDevice::Impl &d, const FramebufferFormat &format, AttachmentLoad load,
+                                        AttachmentLoad depthLoad);
 
 // ---- creation and destruction ----------------------------------------------------------------------
 
@@ -306,7 +322,19 @@ RenderDevice::~RenderDevice() {
     d.computePipelines.Drain([&](DeviceComputePipeline &pipeline) { driver.PipelineFree(pipeline.driver); });
     d.framebuffers.Drain([&](DeviceFramebuffer &framebuffer) { driver.FramebufferFree(framebuffer.driver); });
     d.shaders.Drain([&](DeviceShader &shader) { driver.ShaderFree(shader.driver); });
-    d.textures.Drain([&](DeviceTexture &texture) { driver.TextureFree(texture.driver); });
+    // Views before the textures they show.
+    std::vector<DriverTextureId> owners;
+    d.textures.Drain([&](DeviceTexture &texture) {
+        if (texture.owner) {
+            driver.TextureFree(texture.driver);
+        } else {
+            owners.push_back(texture.driver);
+        }
+    });
+    for (DriverTextureId owner : owners) {
+        driver.TextureFree(owner);
+    }
+    d.samplers.Drain([&](DeviceSampler &sampler) { driver.SamplerFree(sampler.driver); });
     d.buffers.Drain([&](DeviceBuffer &buffer) { driver.BufferFree(buffer.driver); });
     for (auto &[key, pass] : d.renderPasses) {
         driver.RenderPassFree(pass);
@@ -522,7 +550,29 @@ TextureId RenderDevice::CreateTexture(const TextureSpec &spec) {
         RUNIC_LOG_ERROR("RUNIC: renderer: texture {} has no size or no format", spec.name);
         return {};
     }
-    const DriverTextureId driver = d.driver->TextureCreate(spec);
+    const bool cube = spec.type == TextureType::TextureCube || spec.type == TextureType::TextureCubeArray;
+    constexpr std::uint32_t kCubeFaces = 6;
+    if (spec.arrayLayers == 0 || spec.mipmaps == 0 || spec.depth == 0 || (cube && spec.arrayLayers % kCubeFaces != 0)) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: texture {} needs layers (6 per cube), mipmaps and depth", spec.name);
+        return {};
+    }
+    if (!spec.initialData.empty() && spec.initialData.size() != spec.arrayLayers) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: texture {}: initial data needs one span per layer", spec.name);
+        return {};
+    }
+    for (std::span<const std::byte> layer : spec.initialData) {
+        if (layer.size() != LayerBytes(spec)) {
+            RUNIC_LOG_ERROR("RUNIC: renderer: texture {}: a layer's initial data is {} bytes, not {}", spec.name,
+                            layer.size(), LayerBytes(spec));
+            return {};
+        }
+    }
+    TextureSpec stored = spec;
+    stored.initialData.clear();
+    if (!spec.initialData.empty()) {
+        stored.usage = stored.usage | TextureUsage::CanUpdate; // the upload copies into it
+    }
+    const DriverTextureId driver = d.driver->TextureCreate(stored);
     if (!driver) {
         return {};
     }
@@ -530,14 +580,108 @@ TextureId RenderDevice::CreateTexture(const TextureSpec &spec) {
     auto tracker = std::make_unique<RenderGraph::ResourceTracker>();
     tracker->textureDriverId = driver;
     tracker->depth = IsDepthFormat(spec.format);
-    return TextureId{d.textures.Insert(DeviceTexture{driver, spec, std::move(tracker)})};
+    const TextureId id{d.textures.Insert(DeviceTexture{driver, std::move(stored), std::move(tracker), {}, {}})};
+    for (std::uint32_t layer = 0; layer < spec.initialData.size(); ++layer) {
+        (void)UpdateTexture(id, layer, spec.initialData[layer]);
+    }
+    return id;
 }
 
-std::vector<std::byte> RenderDevice::GetTextureData(TextureId id) {
+TextureId RenderDevice::CreateTextureView(TextureId ownerId, const TextureViewSpec &view) {
+    Impl &d = *m_Impl;
+    DeviceTexture *owner = d.textures.Get(ownerId.value);
+    if (owner == nullptr || owner->owner) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: CreateTextureView: no such texture (a view of a view is not made)");
+        return {};
+    }
+    const TextureSpec &spec = owner->spec;
+    const DataFormat format = view.format == DataFormat::Undefined ? spec.format : view.format;
+    if (format != spec.format &&
+        std::find(spec.viewFormats.begin(), spec.viewFormats.end(), format) == spec.viewFormats.end()) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: texture {}: a view's format must be among its viewFormats", spec.name);
+        return {};
+    }
+    const std::uint32_t layers =
+        view.layerCount != 0 ? view.layerCount : spec.arrayLayers - std::min(view.baseLayer, spec.arrayLayers);
+    const std::uint32_t mipmaps =
+        view.mipmapCount != 0 ? view.mipmapCount : spec.mipmaps - std::min(view.baseMipmap, spec.mipmaps);
+    if (view.baseLayer + layers > spec.arrayLayers || view.baseMipmap + mipmaps > spec.mipmaps || layers == 0 ||
+        mipmaps == 0) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: texture {}: the view's layers or mipmaps are out of range", spec.name);
+        return {};
+    }
+    const DriverTextureId driver = d.driver->TextureCreateShared(owner->driver, spec, view);
+    if (!driver) {
+        return {};
+    }
+    d.driver->SetObjectName(ObjectKind::Texture, driver.id, view.name);
+    TextureSpec viewSpec = spec;
+    viewSpec.format = format;
+    viewSpec.arrayLayers = layers;
+    viewSpec.mipmaps = mipmaps;
+    viewSpec.type = view.type.value_or(spec.type);
+    viewSpec.name = view.name;
+    const TextureId id{d.textures.Insert(DeviceTexture{driver, std::move(viewSpec), nullptr, ownerId, {}})};
+    d.textures.Get(ownerId.value)->views.push_back(id);
+    return id;
+}
+
+TextureSpec RenderDevice::GetTextureSpec(TextureId id) const {
+    const DeviceTexture *texture = m_Impl->textures.Get(id.value);
+    return texture != nullptr ? texture->spec : TextureSpec{};
+}
+
+Core::Result<void> RenderDevice::UpdateTexture(TextureId id, std::uint32_t layer, std::span<const std::byte> data) {
     Impl &d = *m_Impl;
     DeviceTexture *texture = d.textures.Get(id.value);
-    if (texture == nullptr) {
-        RUNIC_LOG_ERROR("RUNIC: renderer: GetTextureData: no such texture");
+    if (texture == nullptr || texture->owner) {
+        return Core::Fail("UpdateTexture: no such texture (update the texture, not its view)");
+    }
+    if (!HasAll(texture->spec.usage, TextureUsage::CanUpdate)) {
+        return Core::Fail(std::format("UpdateTexture: texture {} was not created with CanUpdate", texture->spec.name));
+    }
+    if (layer >= TextureLayers(texture->spec) || data.size() != LayerBytes(texture->spec)) {
+        return Core::Fail(std::format("UpdateTexture: texture {}: layer {} takes {} bytes", texture->spec.name, layer,
+                                      LayerBytes(texture->spec)));
+    }
+    if (d.openList != OpenList::None) {
+        return Core::Fail("UpdateTexture while a list is open");
+    }
+    const DriverBufferId staging = d.driver->BufferCreate(data.size(), BufferUsage::CopyFrom, MemoryKind::Upload);
+    if (!staging) {
+        return Core::Fail("UpdateTexture: no memory for the staging buffer");
+    }
+    std::memcpy(d.driver->BufferMap(staging), data.data(), data.size());
+    d.driver->BufferUnmap(staging);
+    const std::uint32_t slices = texture->spec.type == TextureType::Texture3D ? texture->spec.depth : 1;
+    const RenderGraph::RecordedBufferToTextureCopy copy{
+        staging, {kBufferStart, texture->spec.size, IsDepthFormat(texture->spec.format), layer, slices}};
+    d.graph->AddTextureUpdate(texture->driver, texture->tracker.get(), {&copy, kOneItem});
+    VulkanDriver *driver = d.driver.get();
+    DeferFree(d, [driver, staging] { driver->BufferFree(staging); });
+    return {};
+}
+
+SamplerId RenderDevice::CreateSampler(const SamplerSpec &spec) {
+    Impl &d = *m_Impl;
+    const DriverSamplerId driver = d.driver->SamplerCreate(spec);
+    if (!driver) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: sampler {} could not be created", spec.name);
+        return {};
+    }
+    d.driver->SetObjectName(ObjectKind::Sampler, driver.id, spec.name);
+    return SamplerId{d.samplers.Insert(DeviceSampler{driver})};
+}
+
+std::vector<std::byte> RenderDevice::GetTextureData(TextureId id, std::uint32_t layer) {
+    Impl &d = *m_Impl;
+    DeviceTexture *texture = d.textures.Get(id.value);
+    if (texture == nullptr || texture->owner) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: GetTextureData: no such texture (read the texture, not its view)");
+        return {};
+    }
+    if (layer >= TextureLayers(texture->spec)) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: GetTextureData: texture {} has no layer {}", texture->spec.name, layer);
         return {};
     }
     if (!HasAll(texture->spec.usage, TextureUsage::CanCopyFrom)) {
@@ -549,13 +693,14 @@ std::vector<std::byte> RenderDevice::GetTextureData(TextureId id) {
         return {};
     }
     const Extent size = texture->spec.size;
-    const std::uint64_t bytes = std::uint64_t{size.width} * size.height * FormatBytes(texture->spec.format);
+    const std::uint64_t bytes = LayerBytes(texture->spec);
     const DriverBufferId readback = d.driver->BufferCreate(bytes, BufferUsage::CopyTo, MemoryKind::Readback);
     if (!readback) {
         return {};
     }
+    const std::uint32_t slices = texture->spec.type == TextureType::Texture3D ? texture->spec.depth : 1;
     d.graph->AddTextureGetData(texture->driver, texture->tracker.get(), readback,
-                               {kBufferStart, size, IsDepthFormat(texture->spec.format)});
+                               {kBufferStart, size, IsDepthFormat(texture->spec.format), layer, slices});
     Flush();
     std::vector<std::byte> data(bytes);
     std::memcpy(data.data(), d.driver->BufferMap(readback), bytes);
@@ -615,64 +760,109 @@ UniformSetId RenderDevice::CreateUniformSet(std::span<const Uniform> uniforms, S
         RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: no such shader or set {}", setIndex);
         return {};
     }
+    // Godot's rule: every binding the shader declares in the set is given (uniforms for bindings it
+    // does not declare are ignored), with its type and, for an array, every element.
     const std::vector<UniformBinding> &layout = shader->layout.uniformSets[setIndex];
-    if (uniforms.size() != layout.size()) {
-        RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: set {} has {} bindings, {} given", setIndex, layout.size(),
-                        uniforms.size());
-        return {};
-    }
     std::vector<DriverUniform> driverUniforms;
     std::vector<DeviceUniformSet::Use> uses;
-    for (const Uniform &uniform : uniforms) {
-        const auto binding = std::find_if(layout.begin(), layout.end(),
-                                          [&](const UniformBinding &b) { return b.binding == uniform.binding; });
-        if (binding == layout.end() || binding->type != uniform.type) {
-            RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: binding {} is not in set {} as that type", uniform.binding,
-                            setIndex);
+    for (const UniformBinding &binding : layout) {
+        const auto found = std::find_if(uniforms.begin(), uniforms.end(),
+                                        [&](const Uniform &u) { return u.binding == binding.binding; });
+        if (found == uniforms.end() || found->type != binding.type) {
+            RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: set {} binding {} is not given, or not as its type",
+                            setIndex, binding.binding);
             return {};
         }
-        if (!UniformSetsSupport(*binding)) {
-            RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: binding {} is a sampler, texture or array (REN-3)",
-                            uniform.binding);
-            return {};
-        }
-        DriverUniform driverUniform{uniform.binding, uniform.type, {}, {}};
-        if (uniform.type == UniformType::StorageImage) {
-            const DeviceTexture *texture = d.textures.Get(uniform.texture.value);
-            if (texture == nullptr) {
-                RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: binding {} names no texture", uniform.binding);
-                return {};
-            }
-            driverUniform.texture = texture->driver;
-        } else {
+        const Uniform &uniform = *found;
+        DriverUniform driverUniform{uniform.binding, uniform.type, {}, {}, {}};
+        if (TakesBuffer(uniform.type)) {
             const DeviceBuffer *buffer = d.buffers.Get(uniform.buffer.value);
             if (buffer == nullptr) {
                 RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: binding {} names no buffer", uniform.binding);
                 return {};
             }
             driverUniform.buffer = buffer->driver;
+            uses.push_back({uniform.buffer, {}, UsageOf(binding)});
         }
-        driverUniforms.push_back(driverUniform);
-        uses.push_back({uniform.buffer, uniform.texture, UsageOf(*binding)});
+        if (TakesTextures(uniform.type)) {
+            const std::vector<TextureId> textures = TexturesOf(uniform);
+            if (textures.size() != binding.arraySize) {
+                RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: binding {} takes {} textures, {} given",
+                                uniform.binding, binding.arraySize, textures.size());
+                return {};
+            }
+            for (TextureId textureId : textures) {
+                const DeviceTexture *texture = d.textures.Get(textureId.value);
+                const TextureUsage needed =
+                    uniform.type == UniformType::StorageImage ? TextureUsage::Storage : TextureUsage::Sampling;
+                if (texture == nullptr || !HasAll(texture->spec.usage, needed)) {
+                    RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: binding {} names no texture with that usage",
+                                    uniform.binding);
+                    return {};
+                }
+                driverUniform.textures.push_back(texture->driver);
+                uses.push_back({{}, textureId, UsageOf(binding)});
+            }
+        }
+        if (TakesSamplers(uniform.type)) {
+            const std::vector<SamplerId> samplers = SamplersOf(uniform);
+            if (samplers.size() != binding.arraySize) {
+                RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: binding {} takes {} samplers, {} given",
+                                uniform.binding, binding.arraySize, samplers.size());
+                return {};
+            }
+            for (SamplerId samplerId : samplers) {
+                const DeviceSampler *sampler = d.samplers.Get(samplerId.value);
+                if (sampler == nullptr) {
+                    RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: binding {} names no sampler", uniform.binding);
+                    return {};
+                }
+                driverUniform.samplers.push_back(sampler->driver);
+            }
+        }
+        driverUniforms.push_back(std::move(driverUniform));
     }
     const DriverUniformSetId driver = d.driver->UniformSetCreate(driverUniforms, shader->driver, setIndex);
     if (!driver) {
         return {};
     }
-    return UniformSetId{d.uniformSets.Insert(DeviceUniformSet{driver, shaderId, setIndex, std::move(uses)})};
+    return UniformSetId{d.uniformSets.Insert(DeviceUniformSet{driver, shaderId, setIndex, layout, std::move(uses)})};
 }
 
-static DriverRenderPassId RenderPassFor(RenderDevice::Impl &d, const FramebufferFormat &format, AttachmentLoad load) {
-    const RenderPassKey key{format.colors, format.depth, load};
+// Godot's rule for binding: a set made for any shader fits a pipeline whose shader declares the same
+// bindings in that set (uniform_set_format), so the scene shares its sets among material shaders.
+static bool SetFits(const RenderDevice::Impl &d, const DeviceUniformSet &set, ShaderId pipelineShader,
+                    std::uint32_t setIndex) {
+    if (set.setIndex != setIndex) {
+        return false;
+    }
+    if (set.shader == pipelineShader) {
+        return true;
+    }
+    const DeviceShader *shader = d.shaders.Get(pipelineShader.value);
+    return shader != nullptr && setIndex < shader->layout.uniformSets.size() &&
+           shader->layout.uniformSets[setIndex] == set.layout;
+}
+
+static AttachmentLoadOp LoadOpOf(AttachmentLoad load) {
+    switch (load) {
+    case AttachmentLoad::Clear:
+        return AttachmentLoadOp::Clear;
+    case AttachmentLoad::Keep:
+        return AttachmentLoadOp::Load;
+    case AttachmentLoad::Discard:
+        return AttachmentLoadOp::DontCare;
+    }
+    return AttachmentLoadOp::Clear;
+}
+
+static DriverRenderPassId RenderPassFor(RenderDevice::Impl &d, const FramebufferFormat &format, AttachmentLoad load,
+                                        AttachmentLoad depthLoad) {
+    const RenderPassKey key{format.colors, format.depth, load, depthLoad};
     if (const auto found = d.renderPasses.find(key); found != d.renderPasses.end()) {
         return found->second;
     }
-    AttachmentLoadOp loadOp = AttachmentLoadOp::Clear;
-    if (load == AttachmentLoad::Keep) {
-        loadOp = AttachmentLoadOp::Load;
-    } else if (load == AttachmentLoad::Discard) {
-        loadOp = AttachmentLoadOp::DontCare;
-    }
+    const AttachmentLoadOp loadOp = LoadOpOf(load);
     // The graph moves the attachments into their attachment layouts before the pass, so the pass
     // keeps them there.
     std::vector<RenderPassAttachment> attachments;
@@ -681,7 +871,8 @@ static DriverRenderPassId RenderPassFor(RenderDevice::Impl &d, const Framebuffer
                                TextureLayout::ColorAttachmentOptimal});
     }
     if (format.depth != DataFormat::Undefined) {
-        attachments.push_back({format.depth, loadOp, AttachmentStoreOp::Store, TextureLayout::DepthStencilAttachmentOptimal,
+        attachments.push_back({format.depth, LoadOpOf(depthLoad), AttachmentStoreOp::Store,
+                               TextureLayout::DepthStencilAttachmentOptimal,
                                TextureLayout::DepthStencilAttachmentOptimal});
     }
     const DriverRenderPassId pass = d.driver->RenderPassCreate(attachments);
@@ -702,21 +893,31 @@ RenderPipelineId RenderDevice::CreateRenderPipeline(const RenderPipelineSpec &sp
     }
     DriverRenderPipelineSpec driverSpec;
     driverSpec.shader = shader->driver;
-    driverSpec.renderPass = RenderPassFor(d, spec.framebufferFormat, AttachmentLoad::Clear);
+    driverSpec.renderPass = RenderPassFor(d, spec.framebufferFormat, AttachmentLoad::Clear, AttachmentLoad::Clear);
     driverSpec.colorAttachmentCount = static_cast<std::uint32_t>(spec.framebufferFormat.colors.size());
     driverSpec.vertexLayout = &spec.vertexLayout;
     driverSpec.topology = spec.topology;
     driverSpec.cull = spec.cull;
+    driverSpec.frontFace = spec.frontFace;
     driverSpec.depthTest = spec.depthTest;
     driverSpec.depthWrite = spec.depthWrite;
+    driverSpec.depthCompare = spec.depthCompare;
+    driverSpec.depthClamp = spec.depthClamp;
+    driverSpec.depthBias = spec.depthBias;
+    driverSpec.blend = spec.blend;
+    driverSpec.specializationConstants = spec.specializationConstants;
+    if (!spec.blend.empty() && spec.blend.size() != spec.framebufferFormat.colors.size()) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: render pipeline {}: one blend state per color attachment", spec.name);
+        return {};
+    }
     const DriverPipelineId driver = d.driver->RenderPipelineCreate(driverSpec);
     if (!driver) {
         RUNIC_LOG_ERROR("RUNIC: renderer: render pipeline {} could not be created", spec.name);
         return {};
     }
     d.driver->SetObjectName(ObjectKind::Pipeline, driver.id, spec.name);
-    return RenderPipelineId{
-        d.renderPipelines.Insert(DeviceRenderPipeline{driver, spec.shader, shader->driver, spec.framebufferFormat})};
+    return RenderPipelineId{d.renderPipelines.Insert(
+        DeviceRenderPipeline{driver, spec.shader, shader->driver, spec.framebufferFormat, spec.depthBias})};
 }
 
 ComputePipelineId RenderDevice::CreateComputePipeline(const ComputePipelineSpec &spec) {
@@ -726,7 +927,7 @@ ComputePipelineId RenderDevice::CreateComputePipeline(const ComputePipelineSpec 
         RUNIC_LOG_ERROR("RUNIC: renderer: compute pipeline {}: no such compute shader", spec.name);
         return {};
     }
-    const DriverPipelineId driver = d.driver->ComputePipelineCreate(shader->driver);
+    const DriverPipelineId driver = d.driver->ComputePipelineCreate(shader->driver, spec.specializationConstants);
     if (!driver) {
         RUNIC_LOG_ERROR("RUNIC: renderer: compute pipeline {} could not be created", spec.name);
         return {};
@@ -770,8 +971,8 @@ FramebufferId RenderDevice::CreateFramebuffer(const FramebufferSpec &spec) {
         }
         driverTextures.push_back(texture->driver);
     }
-    const DriverFramebufferId driver =
-        d.driver->FramebufferCreate(RenderPassFor(d, format, AttachmentLoad::Clear), driverTextures, size);
+    const DriverFramebufferId driver = d.driver->FramebufferCreate(
+        RenderPassFor(d, format, AttachmentLoad::Clear, AttachmentLoad::Clear), driverTextures, size);
     if (!driver) {
         return {};
     }
@@ -793,9 +994,29 @@ void RenderDevice::Free(BufferId id) {
     }
 }
 void RenderDevice::Free(TextureId id) {
-    if (auto texture = m_Impl->textures.Remove(id.value)) {
+    Impl &d = *m_Impl;
+    auto texture = d.textures.Remove(id.value);
+    if (!texture) {
+        return;
+    }
+    VulkanDriver *driver = d.driver.get();
+    if (texture->owner) {
+        if (DeviceTexture *owner = d.textures.Get(texture->owner.value)) {
+            std::erase(owner->views, id);
+        }
+    } else {
+        // Its views die with it, first (Godot frees a texture's dependents).
+        for (TextureId view : std::vector<TextureId>(texture->views)) {
+            Free(view);
+        }
+    }
+    DeferFree(d,
+              [driver, t = std::make_shared<DeviceTexture>(std::move(*texture))] { driver->TextureFree(t->driver); });
+}
+void RenderDevice::Free(SamplerId id) {
+    if (auto sampler = m_Impl->samplers.Remove(id.value)) {
         VulkanDriver *driver = m_Impl->driver.get();
-        DeferFree(*m_Impl, [driver, t = std::make_shared<DeviceTexture>(std::move(*texture))] { driver->TextureFree(t->driver); });
+        DeferFree(*m_Impl, [driver, s = sampler->driver] { driver->SamplerFree(s); });
     }
 }
 void RenderDevice::Free(ShaderId id) {
@@ -932,7 +1153,7 @@ DrawListId RenderDevice::DrawListBeginForScreen(ScreenId id, const ClearColor &c
         return {};
     }
     const PixelRect region{kOrigin, kOrigin, screen->info.size};
-    const ClearValue clearValue{clear, kNoClear};
+    const ClearValue clearValue{clear, kNoClear, false};
     d.graph->AddDrawListBegin(d.driver->SwapChainRenderPass(screen->swapChain), screen->framebuffer, region,
                               {&clearValue, kOneItem}, PipelineStages::ColorAttachmentOutput);
     d.graph->AddDrawListSetViewport(region);
@@ -944,7 +1165,7 @@ DrawListId RenderDevice::DrawListBeginForScreen(ScreenId id, const ClearColor &c
 }
 
 DrawListId RenderDevice::DrawListBegin(FramebufferId id, AttachmentLoad load, std::span<const ClearColor> clearColors,
-                                       float clearDepth) {
+                                       float clearDepth, AttachmentLoad depthLoad, std::optional<Region> drawRegion) {
     Impl &d = *m_Impl;
     if (d.openList != OpenList::None) {
         RUNIC_LOG_ERROR("RUNIC: renderer: only one draw or compute list can be open at a time");
@@ -957,24 +1178,36 @@ DrawListId RenderDevice::DrawListBegin(FramebufferId id, AttachmentLoad load, st
     }
     std::vector<ClearValue> clears;
     for (std::size_t i = 0; i < framebuffer->format.colors.size(); ++i) {
-        clears.push_back({i < clearColors.size() ? clearColors[i] : ClearColor{kNoClear}, kNoClear});
+        clears.push_back({i < clearColors.size() ? clearColors[i] : ClearColor{kNoClear}, kNoClear, false});
     }
     PipelineStages stages = PipelineStages::ColorAttachmentOutput;
     if (framebuffer->format.depth != DataFormat::Undefined) {
-        clears.push_back({ClearColor{kNoClear}, clearDepth});
+        clears.push_back({ClearColor{kNoClear}, clearDepth, true});
         stages = stages | PipelineStages::EarlyFragmentTests | PipelineStages::LateFragmentTests;
     }
-    const PixelRect region{kOrigin, kOrigin, framebuffer->size};
-    d.graph->AddDrawListBegin(RenderPassFor(d, framebuffer->format, load), framebuffer->driver, region, clears, stages);
+    PixelRect region{kOrigin, kOrigin, framebuffer->size};
+    if (drawRegion) {
+        const bool inside =
+            drawRegion->x >= kOrigin && drawRegion->y >= kOrigin &&
+            drawRegion->x + static_cast<std::int64_t>(drawRegion->size.width) <= framebuffer->size.width &&
+            drawRegion->y + static_cast<std::int64_t>(drawRegion->size.height) <= framebuffer->size.height;
+        if (!inside) {
+            RUNIC_LOG_ERROR("RUNIC: renderer: DrawListBegin: the region is outside the framebuffer");
+            return {};
+        }
+        region = {drawRegion->x, drawRegion->y, drawRegion->size};
+    }
+    d.graph->AddDrawListBegin(RenderPassFor(d, framebuffer->format, load, depthLoad), framebuffer->driver, region,
+                              clears, stages);
     for (TextureId attachment : framebuffer->attachments) {
         DeviceTexture *texture = d.textures.Get(attachment.value);
-        if (texture == nullptr) {
+        RenderGraph::ResourceTracker *tracker = texture != nullptr ? texture->Tracker(d.textures) : nullptr;
+        if (tracker == nullptr) {
             RUNIC_LOG_ERROR("RUNIC: renderer: DrawListBegin: an attachment of the framebuffer was freed");
             continue;
         }
-        d.graph->AddDrawListUsage(texture->tracker.get(), IsDepthFormat(texture->spec.format)
-                                                              ? Usage::AttachmentDepthStencilReadWrite
-                                                              : Usage::AttachmentColorReadWrite);
+        d.graph->AddDrawListUsage(tracker, IsDepthFormat(texture->spec.format) ? Usage::AttachmentDepthStencilReadWrite
+                                                                               : Usage::AttachmentColorReadWrite);
     }
     d.graph->AddDrawListSetViewport(region);
     d.graph->AddDrawListSetScissor(region);
@@ -1019,8 +1252,8 @@ static bool AddUniformSetUses(RenderDevice::Impl &d, const DeviceUniformSet &set
         RenderGraph::ResourceTracker *tracker = nullptr;
         if (const DeviceBuffer *buffer = d.buffers.Get(use.buffer.value)) {
             tracker = buffer->tracker.get();
-        } else if (const DeviceTexture *texture = d.textures.Get(use.texture.value)) {
-            tracker = texture->tracker.get();
+        } else if (DeviceTexture *texture = d.textures.Get(use.texture.value)) {
+            tracker = texture->Tracker(d.textures);
         }
         if (tracker == nullptr) {
             RUNIC_LOG_ERROR("RUNIC: renderer: a uniform set points at a freed resource");
@@ -1042,8 +1275,9 @@ void RenderDevice::DrawListBindUniformSet(DrawListId list, UniformSetId id, std:
     }
     const DeviceUniformSet *set = d.uniformSets.Get(id.value);
     const DeviceRenderPipeline *pipeline = d.renderPipelines.Get(d.drawListPipeline->value);
-    if (set == nullptr || pipeline == nullptr || set->shader != pipeline->shader || set->setIndex != setIndex) {
-        RUNIC_LOG_ERROR("RUNIC: renderer: the uniform set was not made for set {} of the bound pipeline's shader", setIndex);
+    if (set == nullptr || pipeline == nullptr || !SetFits(d, *set, pipeline->shader, setIndex)) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: the uniform set does not fit set {} of the bound pipeline's shader",
+                        setIndex);
         return;
     }
     if (AddUniformSetUses(d, *set, false)) {
@@ -1063,6 +1297,67 @@ void RenderDevice::DrawListBindVertexBuffer(DrawListId list, BufferId id, std::u
     }
     d.graph->AddDrawListUsage(buffer->tracker.get(), Usage::VertexBufferRead);
     d.graph->AddDrawListBindVertexBuffer(buffer->driver, offset);
+}
+
+void RenderDevice::DrawListBindVertexBuffers(DrawListId list, std::span<const BufferId> buffers,
+                                             std::span<const std::uint64_t> offsets) {
+    Impl &d = *m_Impl;
+    if (!CheckDrawList(*m_Impl, list, false)) {
+        return;
+    }
+    if (!offsets.empty() && offsets.size() != buffers.size()) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: DrawListBindVertexBuffers: one offset per buffer, or none");
+        return;
+    }
+    std::vector<DriverBufferId> driverBuffers;
+    std::vector<std::uint64_t> driverOffsets;
+    for (std::size_t i = 0; i < buffers.size(); ++i) {
+        DeviceBuffer *buffer = d.buffers.Get(buffers[i].value);
+        if (buffer == nullptr || !HasAll(buffer->usage, BufferUsage::Vertex)) {
+            RUNIC_LOG_ERROR("RUNIC: renderer: DrawListBindVertexBuffers: buffer {} is no vertex buffer", i);
+            return;
+        }
+        driverBuffers.push_back(buffer->driver);
+        driverOffsets.push_back(offsets.empty() ? kBufferStart : offsets[i]);
+    }
+    for (BufferId id : buffers) {
+        d.graph->AddDrawListUsage(d.buffers.Get(id.value)->tracker.get(), Usage::VertexBufferRead);
+    }
+    d.graph->AddDrawListBindVertexBuffers(driverBuffers, driverOffsets);
+}
+
+void RenderDevice::DrawListBindIndexBuffer(DrawListId list, BufferId id, IndexFormat format, std::uint64_t offset) {
+    Impl &d = *m_Impl;
+    if (!CheckDrawList(*m_Impl, list, false)) {
+        return;
+    }
+    DeviceBuffer *buffer = d.buffers.Get(id.value);
+    if (buffer == nullptr || !HasAll(buffer->usage, BufferUsage::Index)) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: DrawListBindIndexBuffer: no such index buffer");
+        return;
+    }
+    d.graph->AddDrawListUsage(buffer->tracker.get(), Usage::IndexBufferRead);
+    d.graph->AddDrawListBindIndexBuffer(buffer->driver, format, offset);
+}
+
+void RenderDevice::DrawListSetDepthBias(DrawListId list, float constantFactor, float slopeFactor) {
+    Impl &d = *m_Impl;
+    if (!CheckDrawList(*m_Impl, list, true)) {
+        return;
+    }
+    const DeviceRenderPipeline *pipeline = d.renderPipelines.Get(d.drawListPipeline->value);
+    if (pipeline == nullptr || !pipeline->depthBias) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: DrawListSetDepthBias: the bound pipeline was not made with depthBias");
+        return;
+    }
+    d.graph->AddDrawListSetDepthBias(constantFactor, slopeFactor);
+}
+
+void RenderDevice::DrawListDrawIndexed(DrawListId list, std::uint32_t indexCount, std::uint32_t instanceCount,
+                                       std::uint32_t firstIndex) {
+    if (CheckDrawList(*m_Impl, list, true)) {
+        m_Impl->graph->AddDrawListDrawIndexed(indexCount, instanceCount, firstIndex);
+    }
 }
 
 void RenderDevice::DrawListSetPushConstant(DrawListId list, std::span<const std::byte> data) {
@@ -1144,8 +1439,9 @@ void RenderDevice::ComputeListBindUniformSet(ComputeListId list, UniformSetId id
     }
     const DeviceUniformSet *set = d.uniformSets.Get(id.value);
     const DeviceComputePipeline *pipeline = d.computePipelines.Get(d.computeListPipeline->value);
-    if (set == nullptr || pipeline == nullptr || set->shader != pipeline->shader || set->setIndex != setIndex) {
-        RUNIC_LOG_ERROR("RUNIC: renderer: the uniform set was not made for set {} of the bound pipeline's shader", setIndex);
+    if (set == nullptr || pipeline == nullptr || !SetFits(d, *set, pipeline->shader, setIndex)) {
+        RUNIC_LOG_ERROR("RUNIC: renderer: the uniform set does not fit set {} of the bound pipeline's shader",
+                        setIndex);
         return;
     }
     if (AddUniformSetUses(d, *set, true)) {
