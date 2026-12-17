@@ -1,6 +1,6 @@
 # phase-a/ — Phase A on one branch
 
-This folder exists on the branch `phase/a`, cut from `main` on 2026-12-10 after the preview (v4's slices 1 to 11)
+This folder exists on the branch `phase/a` (slices 10 to 14 on `stage-a-part-2`, cut from it on 2026-12-17), cut from `main` on 2026-12-10 after the preview (v4's slices 1 to 11)
 was merged. Phase A rebuilds the Engine's slices 0 to 14 without Godot (RunicDocs › Architecture › Vertical-slice
 roadmap › Phase A), plus the Game track's G1 and G2 on RunicGame's branch of the same name. The owner reviews the
 whole phase at its end, through one pull request per repository (`phase/a` → `main`).
@@ -26,7 +26,7 @@ was built, how the code is organized, how to read and run it, the decisions take
 | 8 · Moving entities | SIM-2, CLI-1, REN-5 | Done (17 December 2026) | [slice-08](slice-08-moving-entities.md) |
 | 9 · Editor shell | EDT-1, EDT-2, CNT-1, SCENE-1 | Done (17 December 2026) | [slice-09](slice-09-editor-shell.md) |
 | G2 · RunicGame as a project | GAME-1 (RunicGame) | Done (17 December 2026) | [slice-G2](slice-G2-runicgame-as-a-project.md); owner test: [TESTING.md](TESTING.md) |
-| 10 · Physics | PHYS-1, PHYS-2, SIM-8, CLI-2 | Not started | — |
+| 10 · Physics | PHYS-1, PHYS-2, SIM-8, CLI-2 | Done (17 December 2026) | [slice-10](slice-10-physics.md) |
 | 11 · Physics view | PHYS-3, EDT-3 | Not started | — |
 | 12 · Import and first cook | ASSET-1, COOK-1, IMP-1 (CNT-1 moved to 9) | Not started | — |
 | 13 · Worker pool | PHYS-4, SIM-3 | Not started | — |
@@ -66,5 +66,6 @@ Collected here as they come up, and repeated in the slice notes.
   frame's origin while RunicDocs' Debug drawing page says per cell.
 - Slice 7: WORLD-1's preview decisions (cell and sector sizes, the origin, "exact", InstanceId 0) and a
   `Core::kIdentityRotation`, as in the slice note.
+- Slice 10: `Window::KeyName` for showing a key's name in the player's layout (an interface change for Window).
 - Pushes: `main` in the four repositories (the preview merges of 2026-12-10) and every `phase/a` branch are local
   only; nothing is pushed without your OK.
