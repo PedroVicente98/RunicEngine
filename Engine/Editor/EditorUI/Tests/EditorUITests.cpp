@@ -372,7 +372,7 @@ TEST(EditorShell, PanelsReleaseTheirDeviceResourcesWhenTheShellDetaches) {
 namespace {
 Seen gExtensionPanel;
 void AddTestExtension(EditorUILayer &shell) {
-    shell.Panels().Emplace<RecordingPanel>("engine:test_extension", "Extension", gExtensionPanel);
+    EXPECT_TRUE(shell.Panels().Emplace<RecordingPanel>("engine:test_extension", "Extension", gExtensionPanel));
 }
 RUNIC_EDITOR_EXTENSION(kTestExtension, "engine:test_extension", AddTestExtension)
 } // namespace
