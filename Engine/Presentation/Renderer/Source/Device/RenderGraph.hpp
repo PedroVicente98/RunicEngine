@@ -92,6 +92,8 @@ class RenderGraph {
         ResourceUsage computeListUsage = ResourceUsage::None;
         ResourceUsage usage = ResourceUsage::None;
         BarrierAccess usageAccess = BarrierAccess::None;
+        // Runic (EDT-1): the access of this frame's last write (writeCommandIndex's), which every reader carries.
+        BarrierAccess writeAccess = BarrierAccess::None;
         DriverBufferId bufferDriverId;
         DriverTextureId textureDriverId;
         bool depth = false; // a texture's aspect

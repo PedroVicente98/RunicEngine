@@ -110,6 +110,39 @@ TEST_F(RenderGraphTest, ReadsOfTheSameBufferDoNotDependOnEachOther) {
     EXPECT_EQ(graph.LastEndStats().levels, 1u);
 }
 
+TEST_F(RenderGraphTest, EveryReaderOfAWriteWaitsForItEvenWhenReorderedFirst) {
+    // Found by EDT-1 (the editor draws two screens from one uploaded index buffer): the first reader after an upload
+    // carries the barrier, but a later reader with the same usage that depends on less sorts into an earlier level,
+    // ahead of that barrier. Every reader of a write must carry the write's memory dependency itself.
+    Tracker uploaded = BufferTracker(1);
+    Tracker chain = BufferTracker(2);
+    AddUpload(graph, uploaded);
+    AddCompute(graph, 1, {{&chain, Usage::StorageBufferReadWrite}});
+    AddCompute(graph, 2, {{&chain, Usage::StorageBufferReadWrite}});
+    AddCompute(graph, 3, {{&chain, Usage::StorageBufferReadWrite}, {&uploaded, Usage::StorageBufferRead}});
+    AddCompute(graph, 4, {{&uploaded, Usage::StorageBufferRead}}); // the same usage: no change, no barrier of its own
+    graph.End(true, false, kCommandBuffer);
+
+    const std::vector<std::uint64_t> order = DispatchOrder(driver);
+    const auto position = [&](std::uint64_t marker) { return std::find(order.begin(), order.end(), marker); };
+    ASSERT_LT(position(4), position(3)); // the second reader runs first
+    // The barriers recorded before dispatch 4 make the upload's write visible to it.
+    BarrierAccess madeVisible = BarrierAccess::None;
+    for (const RecordedCall &call : driver.calls) {
+        if (call.kind == "dispatch" && call.object == 4) {
+            break;
+        }
+        if (call.kind == "barrier") {
+            for (const auto &memory : call.barrier.memory) {
+                if (HasAll(memory.dstAccess, BarrierAccess::ShaderRead)) {
+                    madeVisible = madeVisible | memory.srcAccess;
+                }
+            }
+        }
+    }
+    EXPECT_TRUE(HasAll(madeVisible, BarrierAccess::CopyWrite));
+}
+
 TEST_F(RenderGraphTest, AWriteAfterAWriteGetsItsOwnLevel) {
     Tracker buffer = BufferTracker(1);
     AddCompute(graph, 1, {{&buffer, Usage::StorageBufferReadWrite}});

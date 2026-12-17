@@ -467,6 +467,17 @@ void RenderGraph::AddCommandToGraph(ResourceTracker **trackers, const ResourceUs
             }
         }
 
+        // Runic (EDT-1): the barrier above waits on the access before this one: for a read after another read, that
+        // read, or nothing when the usage is the same, since the first reader after the write carried the write's
+        // barrier. But levels sort commands by their dependencies alone: a later reader that depends on less (here
+        // only on the write) sorts into an earlier level than that first reader, ahead of its barrier. So every
+        // reader of this frame's write carries the write's memory dependency itself; readers sorting into the same
+        // level share one barrier, as before. Godot 4.7.2's graph has the same gap.
+        if (!writeUsage && tracker->writeCommandIndex >= 0 && tracker->writeAccess != BarrierAccess::None) {
+            command->memoryBarrier.srcAccess = command->memoryBarrier.srcAccess | tracker->writeAccess;
+            command->memoryBarrier.dstAccess = command->memoryBarrier.dstAccess | newAccess;
+        }
+
         // Always update the access of the tracker according to the latest usage.
         const BarrierAccess previousAccess = tracker->usageAccess;
         tracker->usageAccess = newAccess;
@@ -504,6 +515,7 @@ void RenderGraph::AddCommandToGraph(ResourceTracker **trackers, const ResourceUs
 
         if (writeUsage) {
             tracker->writeCommandIndex = commandIndex;
+            tracker->writeAccess = newAccess;
             // Every command that read the resource before must finish before this write.
             std::int32_t readListIndex = tracker->readCommandListIndex;
             while (readListIndex >= 0) {

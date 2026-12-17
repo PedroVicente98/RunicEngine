@@ -266,6 +266,13 @@ Changes in the debug layer and the view modes (REN-4):
   every frame, and Godot's are copies per frame in flight, which Stage A's are not. The device gains Godot's wireframe
   raster state (where the GPU has `fillModeNonSolid`), a draw list's scissor and the `DstColor` blend factor (for
   `blend_mul`); the draw-list checks name their pipeline argument.
+- Found by EDT-1 (slice 9): every reader of a frame's write carries the write's memory dependency itself
+  (`ResourceTracker::writeAccess`). Godot gives it only to the first reader, or to one whose usage changes, from the
+  access before it; but the levels sort commands by their dependencies alone, so a later reader that depends on less
+  runs at an earlier level, ahead of that barrier. The editor drew two screens from one uploaded index buffer; the
+  main screen's list also sampled the viewport's render target and sorted late, and the panel window's list read the
+  indices with no barrier (synchronization validation: read after write). `RenderGraphTest.EveryReaderOfAWriteWaitsForItEvenWhenReorderedFirst`
+  reproduces it on the recording driver. Readers in one level still share one barrier.
 
 ## Work packages
 
