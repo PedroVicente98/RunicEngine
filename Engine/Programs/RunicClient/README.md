@@ -4,7 +4,7 @@ The Engine's own game-agnostic client, with neutral `engine:` test content. Engi
 here; in development it loads a game's Shared and Client modules (GMOD-1), and with none it runs the Engine's own
 scenes. Never shipped.
 
-- **Status:** slice 5 (Debug drawing and the overlay). The stack, bottom to top: the window layer (WIN-1, SDL3),
+- **Status:** slice 10 (Physics). Slice 5 (Debug drawing and the overlay): The stack, bottom to top: the window layer (WIN-1, SDL3),
   the debug scene layer (`DebugSceneLayer.hpp`, `.cpp`) and the event log layer; in development builds the
   development overlay (DEV-1) above them all. The debug scene layer draws, through Runic::Renderer's SceneRenderer, a
   lit cube on a plane under a sun with its shadow (REN-3), and Core's debug drawing over it (REN-4): a grid, axes,
@@ -23,14 +23,20 @@ scenes. Never shipped.
   them, the Commands phase applies them, the Movement phase moves the walkers); four crates and the ground stand
   still. The scene stands 20 km from the world's origin and the camera circles it; the layer's development window
   shows the shapes held, what the last frame changed, the origin and the cell offsets.
+- **Walk** (slice 10, `--walk`, `WalkScene.hpp`, `.cpp`): the stack becomes the window layer, the Input layer (CLI-2),
+  the Simulation layer with physics enabled (SIM-8), the walk scene layer, the Presentation layer and the debug scene
+  layer. A capsule (a Jolt CharacterVirtual, PHYS-2) walks on a 64 m terrain mesh 8,600 km from the world's origin: flat
+  in its middle with hills around, a 0.3 m step it climbs, a 0.6 m ledge it does not, a wall, three crates it pushes.
+  W A S D walk relative to the camera behind it (keys by place: Z Q S D on AZERTY), Shift+W runs, Space jumps, R walks
+  on its own, a click marks. `--walk-script` presses R, Space and R by itself.
 - **Flags:** `--quit-after <frames>` stops it; `--headless` opens no window and draws nothing; `--screenshot
   <file.ppm>` writes the scene's last frame (without the overlay) when it stops; `--text-input` logs an input
-  method's text; `--moving-entities` draws slice 8's scene; `--tracy` (development builds) starts Tracy so the Tracy profiler can connect on localhost. With no Vulkan GPU it logs why and runs on. `RUNIC_GPU=<index>` picks the GPU.
+  method's text; `--moving-entities` draws slice 8's scene; `--walk` slice 10's; `--tracy` (development builds) starts Tracy so the Tracy profiler can connect on localhost. With no Vulkan GPU it logs why and runs on. `RUNIC_GPU=<index>` picks the GPU.
 - **CTest:** `programs.runic_client`, `programs.runic_client_headless`, `programs.runic_client_draws` (60 frames on
   SDL's offscreen driver with the overlay on, no validation message), `programs.runic_client_moving` (120 frames of
-  the moving entities: 21 shapes made once, the walkers updated, commands applied, no validation message).
-- The preview's other scenes (the walk on terrain, the spatial scene) return on the Runic renderer in slices 10, 11
-  and 14.
+  the moving entities: 21 shapes made once, the walkers updated, commands applied, no validation message),
+  `programs.runic_client_walk` (headless: the scripted walk goes 12.4 m, jumps once and ends on the ground).
+- The preview's spatial scene returns on the Runic renderer in slice 14.
 
 A program is a composition root, not a module: no catalog row and no `Public/`. It defines `CreateApplication` for the
 Engine's entry point and stacks layers that modules supply. See [Engine/Programs](../README.md).

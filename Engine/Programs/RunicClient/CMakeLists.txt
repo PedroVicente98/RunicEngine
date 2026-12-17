@@ -1,8 +1,9 @@
 # RunicClient: the Engine's own game-agnostic client, on the Engine's entry point. A composition root, not a module.
 # Never shipped. Slice 1 puts the window layer (Runic::Window, SDL3) at the bottom of its stack; slice 5 draws a lit
 # scene with debug shapes on it through Runic::Renderer, and the development overlay above it in development builds.
-add_executable(RunicClient Main.cpp DebugSceneLayer.cpp MovingEntities.cpp)
-# Slice 8 adds the moving-entities scene: a local simulation (Runic::Simulation) extracted by Runic::Client.
+add_executable(RunicClient Main.cpp DebugSceneLayer.cpp MovingEntities.cpp WalkScene.cpp)
+# Slice 8 adds the moving-entities scene: a local simulation (Runic::Simulation) extracted by Runic::Client; slice 10 the
+# walk scene, whose physics comes through the Simulation (Runic::Physics is its public dependency).
 target_link_libraries(RunicClient PRIVATE Runic::Application Runic::Window Runic::Renderer Runic::Simulation
     Runic::Client)
 runic_apply_toolchain(RunicClient)
@@ -54,6 +55,14 @@ if(RUNIC_ENGINE_BUILD_TESTS)
         set_tests_properties(programs.runic_client_moving PROPERTIES
             SKIP_REGULAR_EXPRESSION "RUNIC: renderer: no Vulkan device")
     endif()
+    # Slice 10: the capsule walks on terrain 8,600 km out under keys pressed by the script layer (R, Space, R), through
+    # the Input layer, the Commands phase and the physics bridge. Headless: the walk needs no GPU.
+    add_test(NAME programs.runic_client_walk
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMMAND=$<TARGET_FILE:RunicClient>|--walk|--walk-script|--headless|--quit-after|360"
+            "-DEXPECT=RUNIC: walk script: key 21 pressed at frame 30|RUNIC: walk script: key 44 pressed at frame 120|RUNIC: walk scene: the capsule walked (1[0-9]|[5-9])\\.[0-9] m on terrain 8602 km from the origin, jumps 1, marks 0, highest [0-9.]+ m, ends on the ground"
+            -P "${PROJECT_SOURCE_DIR}/tests/programs/RunProgramCheck.cmake")
+    set_tests_properties(programs.runic_client_walk PROPERTIES LABELS programs TIMEOUT 60)
     add_test(NAME programs.runic_client_headless
         COMMAND "${CMAKE_COMMAND}"
             "-DCOMMAND=$<TARGET_FILE:RunicClient>|--headless|--quit-after|10"

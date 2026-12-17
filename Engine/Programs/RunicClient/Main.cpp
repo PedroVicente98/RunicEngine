@@ -19,12 +19,17 @@
 //   RunicClient --moving-entities    slice 8: walkers steered by commands in a local simulation 20 km
 //                                    from the world's origin, extracted into the RenderFrame (CLI-1) and
 //                                    drawn from it alone through the renderer's presenter (REN-5)
+//   RunicClient --walk               slice 10: a capsule walks on terrain 8,600 km from the world's origin under the
+//                                    keys (W A S D by place, Shift+W, Space, R): Jolt physics (PHYS-1, PHYS-2), the
+//                                    physics bridge (SIM-8) and input mapping (CLI-2)
+//   RunicClient --walk --walk-script presses R, Space and R by itself (the CTest programs.runic_client_walk)
 
 #include "Application.hpp"
 #include "CpuTimeline.hpp"
 #include "DebugSceneLayer.hpp"
 #include "DebugShapes.hpp"
 #include "EntryPoint.hpp"
+#include "InputLayer.hpp"
 #include "Layer.hpp"
 #include "Log.hpp"
 #include "MovingEntities.hpp"
@@ -32,6 +37,7 @@
 #include "RenderData/RenderFrameExchange.hpp"
 #include "SimulationLayer.hpp"
 #include "SimulationRuntime.hpp"
+#include "WalkScene.hpp"
 #include "WindowLayer.hpp"
 
 #include <cstdint>
@@ -52,6 +58,8 @@ constexpr const char *kWindowTitle = "RunicClient";
 constexpr std::string_view kTextInputFlag = "--text-input";
 constexpr std::string_view kTracyFlag = "--tracy";
 constexpr std::string_view kMovingEntitiesFlag = "--moving-entities";
+constexpr std::string_view kWalkFlag = "--walk";
+constexpr std::string_view kWalkScriptFlag = "--walk-script";
 // The swapchain presents with vsync; the loop's own rate is the ceiling when it does not (no GPU).
 constexpr std::uint32_t kFramesPerSecond = 60;
 
@@ -119,10 +127,33 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
             std::string(Runic::Client::kDebugShapeExtractorName), simulation.Entities());
         application->PushLayer(std::move(presentation));
         application->PushLayer(std::make_unique<RunicClient::DebugSceneLayer>(windowLayer, &frames));
+    } else if (command.Has(kWalkFlag)) {
+        // Slice 10: the Input layer under the world, so this frame's commands reach this frame's ticks; the walk scene
+        // enables physics and adds its systems before the first tick; the frames are drawn alone, as in slice 8.
+        static Runic::RenderData::RenderFrameExchange frames;
+        auto input = std::make_unique<Runic::Client::InputLayer>();
+        Runic::Client::InputLayer &inputLayer = *input;
+        application->PushLayer(std::move(input));
+        auto runtime = std::make_unique<Runic::Simulation::SimulationRuntime>(Runic::Simulation::SimulationSpec{});
+        Runic::Simulation::SimulationRuntime &simulation = *runtime;
+        auto presentation = std::make_unique<Runic::Client::PresentationLayer>(
+            Runic::Client::PresentationLayerSpec{&frames, &simulation.Entities(), nullptr});
+        Runic::Client::PresentationLayer &present = *presentation;
+        application->PushLayer(std::make_unique<Runic::Simulation::SimulationLayer>(std::move(runtime)));
+        auto walk = std::make_unique<RunicClient::WalkSceneLayer>(simulation, present.Camera(), inputLayer);
+        walk->RegisterExtractors(present.Extractors());
+        present.Extractors().Emplace<Runic::Client::DebugShapeExtractor>(
+            std::string(Runic::Client::kDebugShapeExtractorName), simulation.Entities());
+        application->PushLayer(std::move(walk));
+        application->PushLayer(std::move(presentation));
+        application->PushLayer(std::make_unique<RunicClient::DebugSceneLayer>(windowLayer, &frames));
     } else {
         application->PushLayer(std::make_unique<RunicClient::DebugSceneLayer>(windowLayer));
     }
     application->PushLayer(std::make_unique<EventLogLayer>(windowLayer, command.Has(kTextInputFlag)));
+    if (command.Has(kWalkFlag) && command.Has(kWalkScriptFlag)) {
+        application->PushLayer(std::make_unique<RunicClient::WalkScriptLayer>());
+    }
     if (command.Has(kTracyFlag)) {
         if (Runic::Core::CpuTimeline::StartTracy()) {
             RUNIC_LOG_INFO("RUNIC: Tracy started: connect the Tracy profiler on localhost");
