@@ -31,9 +31,14 @@ scenes. Never shipped.
   on its own, a click marks. `--walk-script` presses R, Space and R by itself. Slice 11 (PHYS-3, EDT-3): the physics geometry
   Physics extracts near the camera is drawn by the renderer's physics layer (the overlay's "Physics geometry" switch);
   the walk window's "See what the server sees", or `--server-view`, draws it over everything.
+- **Spatial** (slice 14, `--spatial`, `SpatialScene.hpp`, `.cpp`): the stack becomes the window layer, the Simulation
+  layer, the spatial scene layer, the Presentation layer and the debug scene layer. 150 walkers drift through a 200 m
+  box 6,400 km out, from a cave under the ground to an island in the sky; WORLD-2's sparse index holds their cells, a
+  query a tick (sphere, box, ellipsoid) is checked against testing every walker, and the volumes (a cave, a rule area,
+  an indivisible island, a deck that circles as a Physics sensor would) are drawn with the cells and the query.
 - **Flags:** `--quit-after <frames>` stops it; `--headless` opens no window and draws nothing; `--screenshot
   <file.ppm>` writes the scene's last frame (without the overlay) when it stops; `--text-input` logs an input
-  method's text; `--moving-entities` draws slice 8's scene; `--walk` slice 10's; `--tracy` (development builds) starts Tracy so the Tracy profiler can connect on localhost. With no Vulkan GPU it logs why and runs on. `RUNIC_GPU=<index>` picks the GPU.
+  method's text; `--moving-entities` draws slice 8's scene; `--walk` slice 10's; `--spatial` slice 14's; `--tracy` (development builds) starts Tracy so the Tracy profiler can connect on localhost. With no Vulkan GPU it logs why and runs on. `RUNIC_GPU=<index>` picks the GPU.
 - **CTest:** `programs.runic_client`, `programs.runic_client_headless`, `programs.runic_client_draws` (60 frames on
   SDL's offscreen driver with the overlay on, no validation message), `programs.runic_client_moving` (120 frames of
   the moving entities: 21 shapes made once, the walkers updated, commands applied, no validation message),

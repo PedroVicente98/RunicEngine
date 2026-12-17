@@ -1,11 +1,12 @@
 # RunicClient: the Engine's own game-agnostic client, on the Engine's entry point. A composition root, not a module.
 # Never shipped. Slice 1 puts the window layer (Runic::Window, SDL3) at the bottom of its stack; slice 5 draws a lit
 # scene with debug shapes on it through Runic::Renderer, and the development overlay above it in development builds.
-add_executable(RunicClient Main.cpp DebugSceneLayer.cpp MovingEntities.cpp WalkScene.cpp)
+add_executable(RunicClient Main.cpp DebugSceneLayer.cpp MovingEntities.cpp WalkScene.cpp SpatialScene.cpp)
 # Slice 8 adds the moving-entities scene: a local simulation (Runic::Simulation) extracted by Runic::Client; slice 10 the
-# walk scene, whose physics comes through the Simulation (Runic::Physics is its public dependency).
+# walk scene, whose physics comes through the Simulation (Runic::Physics is its public dependency); slice 14 the spatial
+# scene (Runic::Spatial's index, volumes and their debug drawing).
 target_link_libraries(RunicClient PRIVATE Runic::Application Runic::Window Runic::Renderer Runic::Simulation
-    Runic::Client)
+    Runic::Spatial Runic::Client)
 runic_apply_toolchain(RunicClient)
 # The development overlay (DEV-1) and the layer's OnDevUI exist in development builds only (RUNIC_ENGINE_DEVELOPMENT).
 if(TARGET Runic::DevOverlay)
@@ -63,6 +64,13 @@ if(RUNIC_ENGINE_BUILD_TESTS)
             "-DEXPECT=RUNIC: walk script: key 21 pressed at frame 30|RUNIC: walk script: key 44 pressed at frame 120|RUNIC: walk scene: the capsule walked [0-9]+\\.[0-9] m on terrain 8602 km from the origin, jumps 1, marks 0, highest [0-9.]+ m, ends on the ground"
             -P "${PROJECT_SOURCE_DIR}/tests/programs/RunProgramCheck.cmake")
     set_tests_properties(programs.runic_client_walk PROPERTIES LABELS programs TIMEOUT 60)
+    # Slice 14 (WORLD-2): the spatial scene headless; every query matches testing every walker, walkers reach the cave.
+    add_test(NAME programs.runic_client_spatial
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMMAND=$<TARGET_FILE:RunicClient>|--spatial|--headless|--quit-after|300"
+            "-DEXPECT=RUNIC: spatial scene: 150 walkers in [0-9]+ cells of [0-9]+ columns \\([0-9]+ cell changes\\), [1-9][0-9]* queries matched testing every walker \\([0-9]+ found, 0 differed\\), [1-9][0-9]* walker positions inside the cave, volumes 4 \\(3 rule areas, 1 need a Physics body, 1 indivisible\\)"
+            -P "${PROJECT_SOURCE_DIR}/tests/programs/RunProgramCheck.cmake")
+    set_tests_properties(programs.runic_client_spatial PROPERTIES LABELS programs TIMEOUT 60)
     add_test(NAME programs.runic_client_headless
         COMMAND "${CMAKE_COMMAND}"
             "-DCOMMAND=$<TARGET_FILE:RunicClient>|--headless|--quit-after|10"

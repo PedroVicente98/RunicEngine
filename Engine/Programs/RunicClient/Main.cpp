@@ -37,6 +37,7 @@
 #include "RenderData/RenderFrameExchange.hpp"
 #include "SimulationLayer.hpp"
 #include "SimulationRuntime.hpp"
+#include "SpatialScene.hpp"
 #include "WalkScene.hpp"
 #include "WindowLayer.hpp"
 
@@ -61,6 +62,7 @@ constexpr std::string_view kMovingEntitiesFlag = "--moving-entities";
 constexpr std::string_view kWalkFlag = "--walk";
 constexpr std::string_view kWalkScriptFlag = "--walk-script";
 constexpr std::string_view kServerViewFlag = "--server-view";
+constexpr std::string_view kSpatialFlag = "--spatial";
 // The swapchain presents with vsync; the loop's own rate is the ceiling when it does not (no GPU).
 constexpr std::uint32_t kFramesPerSecond = 60;
 
@@ -147,6 +149,19 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
         present.Extractors().Emplace<Runic::Client::DebugShapeExtractor>(
             std::string(Runic::Client::kDebugShapeExtractorName), simulation.Entities());
         application->PushLayer(std::move(walk));
+        application->PushLayer(std::move(presentation));
+        application->PushLayer(std::make_unique<RunicClient::DebugSceneLayer>(windowLayer, &frames));
+    } else if (command.Has(kSpatialFlag)) {
+        // Slice 14: the spatial index and volumes of a local simulation, drawn as the walk is (no input, no physics).
+        static Runic::RenderData::RenderFrameExchange frames;
+        auto runtime = std::make_unique<Runic::Simulation::SimulationRuntime>(Runic::Simulation::SimulationSpec{});
+        Runic::Simulation::SimulationRuntime &simulation = *runtime;
+        auto presentation = std::make_unique<Runic::Client::PresentationLayer>(
+            Runic::Client::PresentationLayerSpec{&frames, &simulation.Entities(), nullptr});
+        application->PushLayer(std::make_unique<Runic::Simulation::SimulationLayer>(std::move(runtime)));
+        auto spatial = std::make_unique<RunicClient::SpatialSceneLayer>(simulation, presentation->Camera());
+        spatial->RegisterExtractors(presentation->Extractors());
+        application->PushLayer(std::move(spatial));
         application->PushLayer(std::move(presentation));
         application->PushLayer(std::make_unique<RunicClient::DebugSceneLayer>(windowLayer, &frames));
     } else {
