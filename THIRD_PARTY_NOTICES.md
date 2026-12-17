@@ -67,4 +67,6 @@ Downloaded on configure at pinned versions (cmake/Dependencies.cmake, cmake/Runi
 | Vulkan Memory Allocator | 3.5.0 | MIT | Runic::Renderer |
 | glslang | Vulkan SDK 1.4.363.0 | BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0 and the Bison exception to GPL-3.0 for its generated parser (its LICENSE.txt) | Runic::Renderer, and the Renderer's build-time shader bake tool |
 | SPIRV-Reflect | Vulkan SDK 1.4.363.0 | Apache-2.0 | Runic::Renderer |
+| font8x8 | 8e279d2 (2017) | Public domain | Runic::Renderer (the debug text's glyphs, REN-4) |
+| Dear ImGui | 1.93.1-docking | MIT | Runic::DevOverlay (DEV-1), development builds only: never shipped |
 | GoogleTest | 1.17.0 | BSD-3-Clause | tests only, never shipped |
