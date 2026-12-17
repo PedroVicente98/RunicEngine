@@ -7,7 +7,7 @@ Source: RunicDocs › Architecture › World space coordinates, cells and activa
 and processes (Engine modules); Modules, work packages and the implementation contract (WORLD-1, WORLD-2); Simulation
 core Flecs and Jolt (Engine) › Flecs and Jolt together; Debug drawing (Engine) › What to visualize. Status: **WORLD-1
 implemented** (slice 4, on the preview branch `preview/slices-3-11`): region-local coordinates, the world registry,
-cell and sector keys and the components that place things in the world. **WORLD-2 implemented** (slice 11, same
+cell and sector keys and the components that place things in the world. **WORLD-2 implemented** (slice 11 of the preview, slice 14 in Phase A, reviewed and kept; same
 branch): the sparse 3D spatial index with exact queries and membership updates, authored volumes with exact point
 tests and their backends, and both in the debug view. Each with its acceptance tests. The folder map is
 [README.md](README.md); the slice briefs and walkthroughs are
@@ -99,7 +99,7 @@ Core `RenderData::DebugGeometry`, each 64-bit position brought down relative to 
   bounds are also drawn, in white.
 - Shapes that reach further than Core's 10 km from the origin are counted, not drawn.
 
-World links no GodotBridge.
+Spatial links no renderer: Runic::Renderer's debug layer draws the plain geometry.
 
 ## Owns
 
@@ -120,15 +120,15 @@ World links no GodotBridge.
 - Which worlds exist and their sizes: the Game registers them (the sizes in RunicDocs are examples); allocating
   instances is the Platform's.
 - Which simulation runs which cells (the Platform's allocation), the cells' files (the Cooker), quantized positions
-  on the wire (Network) and the presenter's floating origin (GodotBridge).
+  on the wire (Network) and the renderer's camera-relative origin (Runic::Renderer).
 - Who is a member and when membership updates: the system that moves entities (RunicDocs: the PostPhysics phase
   writes positions to spatial membership; the Simulation's or a module's system, not yet wired in the runtime).
 - What a volume kind means (a quest area, a flight ceiling, a light profile): the Game. Volume flags that weather or
   light read are not here yet.
 - Activation volumes and streaming (WORLD-3).
 - Physics: a cell's or a volume's collision is Runic::Physics'. Making the sensor and solid bodies `PhysicsVolumes`
-  lists is the physics world's owner's (the Simulation's bridge, in a later package); World cannot link Physics.
-- Drawing: GodotBridge draws the geometry; which frame stream it goes into is the extractor's (a program's).
+  lists is the physics world's owner's (the Simulation's bridge, in a later package); Spatial cannot link Physics.
+- Drawing: Runic::Renderer's debug layer draws the geometry; which frame stream it goes into is the extractor's (a program's).
 
 ## Allowed dependencies
 
@@ -139,7 +139,7 @@ through the same links.
 
 ## Forbidden dependencies
 
-Every other Runic module; Godot, audio and editor code (the module is headless); RunicPlatform and RunicGame.
+Every other Runic module; presentation, audio and editor code (the module is headless); RunicPlatform and RunicGame.
 
 ## Threading and tick model
 
@@ -190,7 +190,7 @@ components belong to their entities.
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
 | WORLD-1 | Region-local origins and conversions; the world registry (WorldId, coordinate space, origin, partition; instances as InstanceIds); Region, Sector and sparse 3D Cell keys | Conversions round-trip exactly far from the origin; a cell key round-trips at any altitude or depth; a WorldId the registry does not know is rejected | **Implemented** (slice 4, preview branch): `RunicSpatialTests` passes with the 20 tests below. Reviewed in Phase A's slice 7 against RunicDocs v5 and kept as built; its decisions below still await the owner. RunicServer's `--ecs-demo` queries entities far from the origin with their cell keys and shows an unknown WorldId rejected |
-| WORLD-2 | Sparse 3D spatial index, exact radius, box and ellipsoid queries, membership updates, authored volumes with point-in-volume queries; the volume kind picks the backend | Query results match brute force in 3D and draw in the debug view; a point inside a cave volume is reported inside it; a static rule area creates no Physics body | **Implemented** (slice 11, preview branch): `RunicSpatialTests` passes with the 21 tests below added (19 where asserts are compiled out); RunicClient's CTest `godot.runic_client_spatial` passes; awaiting the owner's review |
+| WORLD-2 | Sparse 3D spatial index, exact radius, box and ellipsoid queries, membership updates, authored volumes with point-in-volume queries; the volume kind picks the backend | Query results match brute force in 3D and draw in the debug view; a point inside a cave volume is reported inside it; a static rule area creates no Physics body | **Implemented** (slice 11, preview branch): `RunicSpatialTests` passes with the 21 tests below added (19 where asserts are compiled out); **reviewed in Phase A's slice 14**: kept; RunicClient's `--spatial` draws it on the Runic renderer (CTest `programs.runic_client_spatial`) |
 | WORLD-3 | Activation volumes and streaming state | See RunicDocs › Modules, work packages | Not started (slice 21) |
 
 WORLD-1's acceptance tests: `CoordinateSpace.*` (one cell per position, with floor on negatives and exact
