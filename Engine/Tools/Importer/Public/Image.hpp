@@ -42,7 +42,7 @@
 
 // An image as the Importer handles it (IMP-1): Godot's Image, the part an import needs. Its pixel formats, in Godot's
 // order; the size of every mipmap level and where it starts; conversion between the uncompressed formats; mipmaps
-// (sRGB-aware, renormalized for normal maps); what the alpha and the channels hold; the fixes Godot's texture import
+// (renormalized for normal maps); what the alpha and the channels hold; the fixes Godot's texture import
 // applies (sRGB to linear, alpha edges, normal maps to two channels); and compression to the GPU formats through the
 // compressors Godot calls (etcpak, ConvectionKernels, astc-encoder), chosen from the channels in use.
 //
@@ -167,8 +167,8 @@ class Image {
 
     // Another uncompressed format; nothing when the image is compressed (Godot's convert).
     Core::Result<void> Convert(ImageFormat format);
-    // Every level down to 1x1 from the first, by averaging 2x2 (in linear light for sRGB colour when asked; a normal
-    // map's levels renormalized). Fails for a compressed image (Godot's generate_mipmaps).
+    // Every level down to 1x1 from the first, each pixel the average of 2x2 (a normal map's levels renormalized when
+    // asked). Fails for a compressed image (Godot's generate_mipmaps).
     Core::Result<void> GenerateMipmaps(bool renormalize = false);
     void ClearMipmaps();
     // A normal map's vectors back to unit length (Godot's normalize).

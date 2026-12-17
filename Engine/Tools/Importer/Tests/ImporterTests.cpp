@@ -68,6 +68,11 @@ std::vector<std::uint8_t> Bytes(const fs::path &file) {
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
+std::string Text(const fs::path &file) {
+    const std::vector<std::uint8_t> bytes = Bytes(file);
+    return {bytes.begin(), bytes.end()};
+}
+
 // The face normal of a triangle by its winding.
 Vec3 Winding(const ImportedMesh &mesh, std::size_t triangle) {
     const Vec3 a = mesh.positions[mesh.indices[triangle * 3]];
@@ -126,7 +131,7 @@ TEST_F(ImporterProject, AFolderImportsThenImportsAgainAndChangesNothing) {
 TEST_F(ImporterProject, AChangedSettingImportsOnlyThatAsset) {
     const ImportReport first = ImportFolder(spec);
     const fs::path meta = root / "Content/TestRegion/leaf.png.runicmeta";
-    auto read = ReadRunicMeta(std::string(Bytes(meta).begin(), Bytes(meta).end()));
+    auto read = ReadRunicMeta(Text(meta));
     ASSERT_TRUE(read.HasValue());
     RunicMeta changed = read.Value();
     changed.texture.compression = TextureCompression::Lossless;
@@ -193,8 +198,7 @@ TEST_F(ImporterProject, AMirroredNodeTurnsItsWinding) {
 TEST_F(ImporterProject, ThePresetDecidesTheCollisionOfNodesWithoutASuffix) {
     ImportFolder(spec);
     const fs::path meta = root / "Content/TestRegion/test_region.glb.runicmeta";
-    std::string text(std::istreambuf_iterator<char>(std::ifstream(meta).rdbuf()), {});
-    RunicMeta changed = ReadRunicMeta(text).Value();
+    RunicMeta changed = ReadRunicMeta(Text(meta)).Value();
     changed.mesh.collision = CollisionPreset::None;
     std::ofstream(meta) << WriteRunicMeta(changed);
     const ImportReport report = ImportFolder(spec);
@@ -217,7 +221,7 @@ TEST_F(ImporterProject, ImagesBecomeGpuTextures) {
     EXPECT_EQ(cache.LoadTexture(Entry(report, "stone.jpg").id).Value().image.Format(), ImageFormat::Dxt1);
     // High quality on desktop is BC7; mobile is ETC2.
     const fs::path meta = root / "Content/TestRegion/rock_albedo.png.runicmeta";
-    RunicMeta changed = ReadRunicMeta(std::string(Bytes(meta).begin(), Bytes(meta).end())).Value();
+    RunicMeta changed = ReadRunicMeta(Text(meta)).Value();
     changed.texture.highQuality = true;
     std::ofstream(meta) << WriteRunicMeta(changed);
     ImportFolder(spec);

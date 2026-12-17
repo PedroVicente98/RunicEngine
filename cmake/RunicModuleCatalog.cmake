@@ -179,6 +179,7 @@ runic_catalog_module(DevOverlay
 runic_catalog_module(Importer
     GROUP Tools
     ALLOWS Runic::Core Runic::Content Runic::Assets
+    THIRD_PARTY fastgltf meshoptimizer libpng libjpeg_turbo etcpak cvtt astcenc yyjson
     HEADLESS tool)
 runic_catalog_module(Cooker
     GROUP Tools

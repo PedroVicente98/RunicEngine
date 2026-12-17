@@ -56,7 +56,7 @@ The preset is the file's (RunicDocs: collision presets per file); per-node prese
 strips are reported and skipped; a primitive without positions too.
 
 **What an image becomes:** an `ImportedTexture`. The source is decoded into RGBA8 (or RGB8, L8, LA8 as it is), its
-alpha edges fixed, mipmaps made (in linear light for colour, renormalized for a normal map), then for
+alpha edges fixed, mipmaps made (2x2 averages, as Godot makes them; renormalized for a normal map), then for
 `GpuCompressed` compressed as Godot's texture import does: on `Desktop` S3TC (DXT1 for no alpha, DXT5 for alpha, RGTC
 for one or two channels) or BPTC (BC7) when high quality is asked; on `Mobile` ETC2 or ASTC when high quality is asked;
 a normal map in two channels (RGTC or EAC). `Lossless` keeps the pixels as they are.
@@ -115,20 +115,28 @@ and names of its files) and reads a file each time it is asked.
 | IMP-1 | Runic::Importer: glTF through fastgltf and meshoptimizer into meshes and collision sources, images through Godot's Image code into GPU-compressed textures, the AssetId and import settings in a .runicmeta per asset; collision presets per file and Godot's naming suffixes (-col, -colonly, -convcolonly; -rcol stays an alias) | A Blender mesh imports into Build/Cache and cooks into walkable collision; importing again with the same settings changes nothing | **Implemented** (Phase A, slice 12): `RunicImporterTests` passes with the tests below; `runic-cook` imports the test project |
 | IMP-2 | Fonts and audio import | — | Not started |
 
-IMP-1's acceptance tests (`RunicImporterTests`): `Image.*` (the format table: sizes, blocks and levels as Godot
-computes them; conversion; mipmaps; alpha and channel detection; alpha edges; **compression to DXT1, DXT5, RGTC, BC7,
-ETC2 and ASTC** with the size each format must have and colours close to the source after decoding where a decoder
-exists); `ImageLoaders.*` (a PNG and a JPEG decode to their pixels; a broken file is an error); `RunicMeta.*` (a meta
-round-trips; defaults; a wrong field is an error naming it); `GltfImport.*` (**the test region imports**: its visual
-surfaces, its `-col`, `-colonly` and `-convcolonly` nodes, a Blender `.001` copy, a mirrored node's winding; a node
-without a suffix follows the preset; welding; strips reported); `ImportedAssets.*` (the cache formats round-trip; a
-changed byte fails the checksum); `Importer.*` (**a folder imports, then imports again and changes nothing**; a
-changed setting re-imports only that asset; a new source gets a `.runicmeta`; content names from paths; the cache
-finds by ID and name).
+IMP-1's acceptance tests (`RunicImporterTests`, 31): `Image.*` (the format table: sizes, blocks and levels as Godot
+computes them; wrong sizes and data refused; conversion; mipmaps; alpha and channel detection; alpha edges; sRGB and
+linear; **compression to DXT1, DXT5, RGTC, BC7, ETC2, EAC and ASTC** with the size each format must have, different
+pixels making different blocks; a compressed image refuses a second compression); `ImageLoaders.*` (a PNG and a JPEG
+decode to their pixels; a broken file is an error); `RunicMeta.*` (a meta round-trips through its canonical text;
+defaults; a wrong or unknown field is an error naming it); `ImportedAssets.*` (the cache formats round-trip; a
+changed byte fails the checksum); `ImporterNames.*` (content names from paths; what is importable);
+`ImporterProject.*` (**a folder imports, then imports again and changes nothing**; a changed setting re-imports only
+that asset; **the test region imports** with its visual surfaces, its `-col`, `-colonly` and `-convcolonly` nodes, a
+Blender `.001` copy, welded boxes and the guide's lines reported; **a mirrored node's winding turns**; the preset
+decides the collision of nodes without a suffix; images become DXT1, DXT5, BC7 or ETC2 by their settings; the cache
+finds by ID and name; a broken source fails alone).
 
 Decisions taken in IMP-1 that await the owner: the pins (the newest releases on 17 December 2026, the owner's choice,
 simdutf added because fastgltf needs it); the CPU compressors stand in for betsy; images inside a glTF are not imported
 yet (a standalone image is); `-convcol` is accepted as Godot accepts it; the content name is snake case from the path.
+Taken while writing the code: libjpeg-turbo is built through `ExternalProject_Add` (its CMake refuses
+`add_subdirectory`, and says so); etcpak 2.1 needs its `bc7enc.cpp` linked (ProcessDxtc calls it; Godot's newer copy
+does not); ConvectionKernels' rows run one after another (Godot spreads them over its worker pool); ASTC of an image
+whose sides are not whole blocks fails with the size (Godot resizes it first; `Image::resize` is not ported yet); the
+half-float and RGBE9995 conversions Godot takes from its Math and Color are written here; Godot's glTF import turns
+`.`, `:`, `@`, `/`, `"` and `%` in node names into `_` before the suffixes are read, and so does this one.
 
 ## Future extensions
 

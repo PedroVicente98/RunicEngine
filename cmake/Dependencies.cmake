@@ -298,3 +298,208 @@ function(_runic_recipe_lucide)
     add_library(lucide::font ALIAS runic_lucide)
 endfunction()
 runic_third_party_recipe(lucide TARGETS lucide::font FETCH _runic_recipe_lucide PRESENTATION DEVELOPMENT)
+
+# ---- The Runic Importer's libraries (private to Runic::Importer, IMP-1, slice 12) ----
+# RunicDocs › World authoring and cooking (the Importer: fastgltf, meshoptimizer, Godot's Image code and GPU
+# compressors) and Godot-derived code (the libraries Godot bundles come from their own releases, pinned here). Versions:
+# the newest releases on 17 December 2026 (owner, 17 December 2026); ConvectionKernels has no releases and is pinned at
+# the commit Godot 4.7.2 bundles, its newest. None is shipped: the Importer runs in the RunicEditor and runic-cook.
+
+# simdjson 5.4.1 (Apache-2.0 or MIT) and simdutf 9.5.1 (Apache-2.0 or MIT): fastgltf's JSON parser and base64 decoder,
+# each its release's single source file. fastgltf finds them by their targets, so it downloads nothing itself.
+function(_runic_recipe_simdjson)
+    runic_fetch_archive(simdjson FOLDER simdjson-5.4.1
+        URL https://codeload.github.com/simdjson/simdjson/tar.gz/refs/tags/v5.4.1
+        SHA256 69441a278d01f834d3af21b6298ed7943afebfd04053b3830d584b2c4149f646
+        SOURCE_SUBDIR singleheader/runic-none) # a folder that does not exist: only the sources are fetched
+    FetchContent_GetProperties(simdjson SOURCE_DIR source)
+    add_library(runic_simdjson STATIC "${source}/singleheader/simdjson.cpp")
+    target_include_directories(runic_simdjson SYSTEM PUBLIC "${source}/singleheader")
+    target_compile_features(runic_simdjson PUBLIC cxx_std_20)
+    set_target_properties(runic_simdjson PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(simdjson::simdjson ALIAS runic_simdjson)
+endfunction()
+runic_third_party_recipe(simdjson TARGETS simdjson::simdjson FETCH _runic_recipe_simdjson DEVELOPMENT)
+
+function(_runic_recipe_simdutf)
+    runic_fetch_archive(simdutf FOLDER simdutf-9.5.1
+        URL https://github.com/simdutf/simdutf/releases/download/v9.5.1/singleheader.zip
+        SHA256 883d5cf675d11b382df8c97e903391efac0f28cfb7d1b96a6fde72c454ef8908
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(simdutf SOURCE_DIR source)
+    add_library(runic_simdutf STATIC "${source}/simdutf.cpp")
+    target_include_directories(runic_simdutf SYSTEM PUBLIC "${source}")
+    target_compile_features(runic_simdutf PUBLIC cxx_std_20)
+    # Only base64, as fastgltf builds it when it downloads simdutf itself.
+    target_compile_definitions(runic_simdutf PUBLIC SIMDUTF_FEATURE_BASE64=1 SIMDUTF_FEATURE_DETECT_ENCODING=0
+        SIMDUTF_FEATURE_ASCII=0 SIMDUTF_FEATURE_LATIN1=0 SIMDUTF_FEATURE_UTF8=0 SIMDUTF_FEATURE_UTF16=0
+        SIMDUTF_FEATURE_UTF32=0)
+    set_target_properties(runic_simdutf PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(simdutf::simdutf ALIAS runic_simdutf)
+endfunction()
+runic_third_party_recipe(simdutf TARGETS simdutf::simdutf FETCH _runic_recipe_simdutf DEVELOPMENT)
+
+# fastgltf 1.0.2 (MIT): glTF 2.0 and GLB, on simdjson and simdutf above.
+function(_runic_recipe_fastgltf)
+    runic_require_third_party(simdjson simdutf)
+    set(FASTGLTF_DOWNLOAD_SIMDJSON OFF)
+    set(FASTGLTF_DOWNLOAD_SIMDUTF OFF)
+    set(FASTGLTF_ENABLE_INSTALL OFF)
+    set(FASTGLTF_ENABLE_TESTS OFF)
+    set(FASTGLTF_ENABLE_EXAMPLES OFF)
+    set(FASTGLTF_ENABLE_DOCS OFF)
+    runic_fetch_archive(fastgltf FOLDER fastgltf-1.0.2
+        URL https://codeload.github.com/spnda/fastgltf/tar.gz/refs/tags/v1.0.2
+        SHA256 a0c5eb24f39e1fc5f54f104ca30648856f8618a6d8eaf3fcc15f1c0ac65de073)
+    set_target_properties(fastgltf PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endfunction()
+runic_third_party_recipe(fastgltf TARGETS fastgltf::fastgltf FETCH _runic_recipe_fastgltf DEVELOPMENT)
+
+# meshoptimizer 1.3 (MIT): vertex welding, cache order and simplification of imported meshes and collision.
+function(_runic_recipe_meshoptimizer)
+    runic_fetch_archive(meshoptimizer FOLDER meshoptimizer-1.3
+        URL https://codeload.github.com/zeux/meshoptimizer/tar.gz/refs/tags/v1.3
+        SHA256 ca4f47d451201593904b9e3067fa54b65db94bc34ab5173864950862b748a145
+        SOURCE_SUBDIR src) # a folder without a CMakeLists.txt: only the sources are fetched
+    FetchContent_GetProperties(meshoptimizer SOURCE_DIR source)
+    file(GLOB sources CONFIGURE_DEPENDS "${source}/src/*.cpp")
+    add_library(runic_meshoptimizer STATIC ${sources})
+    target_include_directories(runic_meshoptimizer SYSTEM PUBLIC "${source}/src")
+    set_target_properties(runic_meshoptimizer PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(meshoptimizer::meshoptimizer ALIAS runic_meshoptimizer)
+endfunction()
+runic_third_party_recipe(meshoptimizer TARGETS meshoptimizer::meshoptimizer FETCH _runic_recipe_meshoptimizer
+    DEVELOPMENT)
+
+# zlib 1.4 (zlib) and libpng 1.6.59 (libpng-2.0): PNG, as Godot's PNG driver reads it. libpng's prebuilt
+# configuration; no SIMD filters (Godot's own build turns them off where it cannot pick them).
+function(_runic_recipe_zlib)
+    runic_fetch_archive(zlib FOLDER zlib-1.4
+        URL https://codeload.github.com/madler/zlib/tar.gz/refs/tags/v1.4
+        SHA256 4331355048e286908260fdbeaa0b8cf75ceaf2907c75855a093a6487c7032aaa
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(zlib SOURCE_DIR source)
+    set(files adler32 compress crc32 deflate infback inffast inflate inftrees trees uncompr zutil)
+    list(TRANSFORM files PREPEND "${source}/")
+    list(TRANSFORM files APPEND ".c")
+    add_library(runic_zlib STATIC ${files})
+    target_include_directories(runic_zlib SYSTEM PUBLIC "${source}")
+    set_target_properties(runic_zlib PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(ZLIB::ZLIB ALIAS runic_zlib)
+endfunction()
+runic_third_party_recipe(zlib TARGETS ZLIB::ZLIB FETCH _runic_recipe_zlib DEVELOPMENT)
+
+function(_runic_recipe_libpng)
+    runic_require_third_party(zlib)
+    runic_fetch_archive(libpng FOLDER libpng-1.6.59
+        URL https://codeload.github.com/pnggroup/libpng/tar.gz/refs/tags/v1.6.59
+        SHA256 2540302a1844ad2b2b501977abecfa850f265f97b78f065a712ab4074a89f5b5
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(libpng SOURCE_DIR source)
+    set(config "${CMAKE_BINARY_DIR}/generated/libpng")
+    configure_file("${source}/scripts/pnglibconf.h.prebuilt" "${config}/pnglibconf.h" COPYONLY)
+    set(files png pngerror pngget pngmem pngpread pngread pngrio pngrtran pngrutil pngset pngtrans pngwio pngwrite
+        pngwtran pngwutil)
+    list(TRANSFORM files PREPEND "${source}/")
+    list(TRANSFORM files APPEND ".c")
+    add_library(runic_libpng STATIC ${files})
+    target_include_directories(runic_libpng SYSTEM PUBLIC "${source}" "${config}")
+    target_compile_definitions(runic_libpng PRIVATE PNG_ARM_NEON_OPT=0 PNG_INTEL_SSE_OPT=0 PNG_POWERPC_VSX_OPT=0
+        PNG_MIPS_MSA_OPT=0 PNG_LOONGARCH_LSX_OPT=0 PNG_RISCV_RVV_OPT=0)
+    target_link_libraries(runic_libpng PUBLIC ZLIB::ZLIB)
+    set_target_properties(runic_libpng PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(PNG::PNG ALIAS runic_libpng)
+endfunction()
+runic_third_party_recipe(libpng TARGETS PNG::PNG FETCH _runic_recipe_libpng DEVELOPMENT)
+
+# libjpeg-turbo 3.2.2 (IJG, BSD-3-Clause, zlib): JPEG through its TurboJPEG API, as Godot's JPEG loader reads it.
+# Its CMake refuses add_subdirectory() and asks for ExternalProject_Add(): the pinned archive is fetched here and built
+# by its own CMake at build time, static, SIMD off (no assembler needed); the TurboJPEG library is imported from it.
+function(_runic_recipe_libjpeg_turbo)
+    include(ExternalProject)
+    runic_fetch_archive(libjpeg_turbo FOLDER libjpeg-turbo-3.2.2
+        URL https://codeload.github.com/libjpeg-turbo/libjpeg-turbo/tar.gz/refs/tags/3.2.2
+        SHA256 4472c52069c5e42ceb073ecf56cfb88c832227c7e04a6d2b53fe32cd47c7e4d9
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(libjpeg_turbo SOURCE_DIR source BINARY_DIR binary)
+    set(build "${binary}/external-build")
+    if(MSVC)
+        set(library "${build}/turbojpeg-static.lib")
+    else()
+        set(library "${build}/libturbojpeg.a")
+    endif()
+    ExternalProject_Add(runic_libjpeg_turbo_build
+        SOURCE_DIR "${source}"
+        BINARY_DIR "${build}"
+        CMAKE_ARGS
+            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+            -DENABLE_SHARED=OFF
+            -DENABLE_STATIC=ON
+            -DWITH_SIMD=OFF
+            -DWITH_TURBOJPEG=ON
+            -DWITH_TOOLS=OFF
+            -DWITH_TESTS=OFF
+            -DWITH_FUZZ=OFF
+        BUILD_COMMAND ${CMAKE_COMMAND} --build "${build}" --config Release --target turbojpeg-static
+        INSTALL_COMMAND ""
+        BUILD_BYPRODUCTS "${library}")
+    add_library(runic_turbojpeg STATIC IMPORTED GLOBAL)
+    set_target_properties(runic_turbojpeg PROPERTIES IMPORTED_LOCATION "${library}")
+    file(MAKE_DIRECTORY "${build}")
+    target_include_directories(runic_turbojpeg SYSTEM INTERFACE "${source}/src" "${build}")
+    add_dependencies(runic_turbojpeg runic_libjpeg_turbo_build)
+    add_library(libjpeg-turbo::turbojpeg ALIAS runic_turbojpeg)
+endfunction()
+runic_third_party_recipe(libjpeg_turbo TARGETS libjpeg-turbo::turbojpeg FETCH _runic_recipe_libjpeg_turbo DEVELOPMENT)
+
+# The GPU-format compressors Godot's Image code calls (its modules etcpak, cvtt and astcenc), on the CPU: etcpak 2.1
+# (BSD-3-Clause) for BC1, BC3, BC4, BC5 and ETC2; ConvectionKernels (MIT) for BC6H and BC7; astc-encoder 5.7.1
+# (Apache-2.0) for ASTC. Godot's GPU path (betsy) needs a RenderingDevice, which the Importer may not link.
+function(_runic_recipe_etcpak)
+    runic_fetch_archive(etcpak FOLDER etcpak-2.1
+        URL https://codeload.github.com/wolfpld/etcpak/tar.gz/refs/tags/2.1
+        SHA256 7b076ca044318bafeefef28bf5653f2fe6a21cc63f68f628fc696964925f695e
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(etcpak SOURCE_DIR source)
+    set(files bc7enc Dither ProcessDxtc ProcessRGB Tables) # ProcessDxtc calls bc7enc (its BC7 path, unused)
+    list(TRANSFORM files PREPEND "${source}/")
+    list(TRANSFORM files APPEND ".cpp")
+    add_library(runic_etcpak STATIC ${files})
+    target_include_directories(runic_etcpak SYSTEM PUBLIC "${source}")
+    set_target_properties(runic_etcpak PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(etcpak::etcpak ALIAS runic_etcpak)
+endfunction()
+runic_third_party_recipe(etcpak TARGETS etcpak::etcpak FETCH _runic_recipe_etcpak DEVELOPMENT)
+
+function(_runic_recipe_cvtt)
+    runic_fetch_archive(cvtt FOLDER ConvectionKernels-350416daa4e98f1c17ffc273b134d0120a2ef230
+        URL https://codeload.github.com/elasota/ConvectionKernels/tar.gz/350416daa4e98f1c17ffc273b134d0120a2ef230
+        SHA256 955df000fff2480962509bfbea767bb1c53b5b29883aba94ad832ad42f075803
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(cvtt SOURCE_DIR source)
+    set(files API ETC BC67 IndexSelector BC6H_IO S3TC BC7_PrioData SingleFile BCCommon Util)
+    list(TRANSFORM files PREPEND "${source}/ConvectionKernels_")
+    list(TRANSFORM files APPEND ".cpp")
+    add_library(runic_cvtt STATIC ${files})
+    target_include_directories(runic_cvtt SYSTEM PUBLIC "${source}")
+    set_target_properties(runic_cvtt PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(cvtt::cvtt ALIAS runic_cvtt)
+endfunction()
+runic_third_party_recipe(cvtt TARGETS cvtt::cvtt FETCH _runic_recipe_cvtt DEVELOPMENT)
+
+function(_runic_recipe_astcenc)
+    runic_fetch_archive(astcenc FOLDER astc-encoder-5.7.1
+        URL https://codeload.github.com/ARM-software/astc-encoder/tar.gz/refs/tags/5.7.1
+        SHA256 37ff3928c4c156fb3ac0d1adb5df144ff9c5cdbc8a8e1ffeb20229cc7f35c767
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(astcenc SOURCE_DIR source)
+    file(GLOB sources CONFIGURE_DEPENDS "${source}/Source/astcenc_*.cpp")
+    add_library(runic_astcenc STATIC ${sources})
+    target_include_directories(runic_astcenc SYSTEM PUBLIC "${source}/Source")
+    set_target_properties(runic_astcenc PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(astcenc::astcenc ALIAS runic_astcenc)
+endfunction()
+runic_third_party_recipe(astcenc TARGETS astcenc::astcenc FETCH _runic_recipe_astcenc DEVELOPMENT)

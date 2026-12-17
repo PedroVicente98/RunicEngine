@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "Image.hpp"
@@ -16,13 +17,14 @@ namespace {
 
 // A 64x64 image with every pixel from f(x, y) as RGBA 0..255.
 template <class F> Image Make(ImageFormat format, F f, std::uint32_t side = 64) {
-    Image image = Image::Create(side, side, false, ImageFormat::Rgba8).Value();
+    std::vector<std::uint8_t> pixels;
     for (std::uint32_t y = 0; y < side; ++y) {
         for (std::uint32_t x = 0; x < side; ++x) {
             const auto [r, g, b, a] = f(x, y);
-            image.SetPixel(x, y, Vec4(r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f));
+            pixels.insert(pixels.end(), {std::uint8_t(r), std::uint8_t(g), std::uint8_t(b), std::uint8_t(a)});
         }
     }
+    Image image = Image::FromData(side, side, false, ImageFormat::Rgba8, std::move(pixels)).Value();
     if (format != ImageFormat::Rgba8) {
         EXPECT_TRUE(image.Convert(format).HasValue());
     }
