@@ -24,11 +24,11 @@ was built, how the code is organized, how to read and run it, the decisions take
 | 6 · Fixed-step clock | SIM-1, CORE-2, CORE-8, DEV-4 | Done (17 December 2026) | [slice-06](slice-06-fixed-step-clock.md) |
 | 7 · ECS and world coordinates | ECS-1, ECS-2, WORLD-1, EVT-1 | Done (17 December 2026) | [slice-07](slice-07-ecs-and-world-coordinates.md) |
 | 8 · Moving entities | SIM-2, CLI-1, REN-5 | Done (17 December 2026) | [slice-08](slice-08-moving-entities.md) |
-| 9 · Editor shell | EDT-1, EDT-2, SCENE-1 | Not started | — |
+| 9 · Editor shell | EDT-1, EDT-2, CNT-1, SCENE-1 | Done (17 December 2026) | [slice-09](slice-09-editor-shell.md) |
 | G2 · RunicGame as a project | GAME-1 (RunicGame) | Not started | — |
 | 10 · Physics | PHYS-1, PHYS-2, SIM-8, CLI-2 | Not started | — |
 | 11 · Physics view | PHYS-3, EDT-3 | Not started | — |
-| 12 · Import and first cook | CNT-1, ASSET-1, COOK-1, IMP-1 | Not started | — |
+| 12 · Import and first cook | ASSET-1, COOK-1, IMP-1 (CNT-1 moved to 9) | Not started | — |
 | 13 · Worker pool | PHYS-4, SIM-3 | Not started | — |
 | 14 · Spatial index | WORLD-2 | Not started | — |
 
