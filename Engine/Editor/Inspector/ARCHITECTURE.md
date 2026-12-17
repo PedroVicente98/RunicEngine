@@ -8,15 +8,18 @@ inspector over component field descriptions and Inspectors"); Modules, work pack
 (Engine) › Physics debug view; Render data, extraction and world UI › the physics geometry kind. The owner placed EDT-3
 in this module on 17 December 2026 (its package row names none).
 
-Status: **EDT-3 implemented** (Phase A, slice 11): the physics inspector's model, ported from the preview's GodotTools
+Status: **EDT-3 implemented** (Phase A, slice 11): the Physics Panel's model, ported from the preview's GodotTools
 (GDT-3) without Godot, and the Physics Panel on EditorUI's panel API. Each with its acceptance tests.
 
 ## Purpose
 
-The data a module offers for inspection is an Inspector; its editor screen is a Panel (RunicDocs › Concurrency and
-names). This module holds the editor's inspectors over runtime modules and the Panels that draw them. EDT-3 adds the
-first: physics. Later packages add the property inspector over component field descriptions (EDT-18) and the
-Inspectors of other modules.
+The data a module offers for inspection is an Inspector, in that module and registered in Core; its editor screen is a
+Panel, in the editor (RunicDocs › Concurrency and names; Tools › Inspectors). This module holds the editor's property
+inspector and the Panels. EDT-3 adds the first, the Physics Panel, in slice 11: before Core's registry (CORE-9) and the
+Simulation's Inspectors (SIM-10, slice 16), so the Panel reads the physics through its own model,
+`PhysicsPanelModel`, over a runtime in the same process. The model is not an Inspector and does not take the name:
+`PhysicsInspector` is SIM-10's, in the Simulation. When SIM-10 lands, the PhysicsInspector takes over what the model
+reads, and the Panel reads the Inspector's records (locally and through the attach); the model goes.
 
 ## Public API
 
@@ -24,7 +27,7 @@ Namespace `Runic::Inspector`.
 
 | Header | Holds | Since |
 | --- | --- | --- |
-| `PhysicsInspector.hpp` | `PhysicsSummary`, `InspectedProperty`, `InspectedBody`, the property names `kBody...Property`, `ServerViewSettings`, `ServerViewStats`, `PhysicsInspector` (`Summary`, `Bodies`, `Inspect`, `Pick`, `Select`, `Selected`, `DrawServerView`); the defaults `kDefaultBodyListLimit` (500), `kDefaultInspectRadiusM` (250 m), `kDefaultPickDistanceM` (1 km), `kSelectedBodyColor`, `kSelectionPaddingM` | EDT-3 |
+| `PhysicsPanelModel.hpp` | `PhysicsSummary`, `InspectedProperty`, `InspectedBody`, the property names `kBody...Property`, `ServerViewSettings`, `ServerViewStats`, `PhysicsPanelModel` (`Summary`, `Bodies`, `Inspect`, `Pick`, `Select`, `Selected`, `DrawServerView`); the defaults `kDefaultBodyListLimit` (500), `kDefaultInspectRadiusM` (250 m), `kDefaultPickDistanceM` (1 km), `kSelectedBodyColor`, `kSelectionPaddingM` | EDT-3 |
 | `PhysicsPanel.hpp` | `PhysicsPanel` (an `EditorUI::Panel`: `ServerViewOn`, `SetServerViewOn`, `ServerView`, `IsPicking`, `StartPick`, `FinishPick`, `ListedBodies`), `ViewCenter`, `kPhysicsPanelId` (`engine:physics`), `kPhysicsPanelTitle`, `kPhysicsPanelMenu` | EDT-3 |
 
 **The inspection rule:** an inspector reads a `SimulationRuntime` between its steps, on the thread that steps it, and
@@ -45,7 +48,7 @@ pick is asked.
 
 ## Owns
 
-- The physics inspector's text, its selection and the server view's geometry for one runtime.
+- The Physics Panel's model's text, its selection and the server view's geometry for one runtime.
 - The Physics Panel: its switches, its list, the pick request.
 
 ## Does not own
@@ -78,13 +81,13 @@ switches. The runtime outlives both.
 
 ## Integration points
 
-- The RunicEditor makes a `PhysicsInspector` over its local world and adds a `PhysicsPanel` to the shell; its Viewport
+- The RunicEditor makes a `PhysicsPanelModel` over its local world and adds a `PhysicsPanel` to the shell; its Viewport
   panel draws the server view into the renderer's physics layer and answers picks.
 - RunicClient's `--walk` draws the same view (PHYS-3 directly) into its frames' physics geometry.
 
 ## Where the code lives
 
-- `Source/Physics/PhysicsInspector.cpp`: the model (from the preview's GodotTools, GDT-3).
+- `Source/Physics/PhysicsPanelModel.cpp`: the model (from the preview's GodotTools, GDT-3).
 - `Source/Physics/PhysicsPanel.cpp`: the Panel.
 
 ## Work packages
@@ -93,19 +96,26 @@ switches. The runtime outlives both.
 | --- | --- | --- | --- |
 | EDT-3 | Physics inspection: the physics Panel, selectable bodies with their properties, the physics geometry layer (DebugGeometry from PHYS-3, with cached meshes for large shapes) and the "see what the server sees" layer in the client and the editor viewport | Bodies are selectable with their properties; cooked collision draws over the visual and lines up with gameplay shapes | **Implemented** (Phase A, slice 11): `RunicInspectorTests` passes with the tests below; the RunicEditor's CTest checks the Panel and the layer |
 
-EDT-3's acceptance tests (`RunicInspectorTests`): `PhysicsInspector.*` (**a body's properties in world space far from
+EDT-3's acceptance tests (`RunicInspectorTests`): `PhysicsPanelModel.*` (**a body's properties in world space far from
 the origin**; the bodies near a point in handle order; **the nearest body a ray meets**, a turned box by its own shape,
 a mesh left to the list; a gone body unselected; **the server view over the visuals or depth-tested**; **the selected
 body's bounds on top**; **collision lines up with a gameplay shape 8,600 km out within 0.1 mm**; nothing without
 physics); `PhysicsPanelTest.*` (the Panel's place; the bodies near the camera; **a pick in the viewport selects the
 body** and a pick that meets nothing clears it).
 
-Decisions taken in EDT-3 that await the owner: the module (asked and answered); the server view is on and over the
+Decisions taken in EDT-3 that await the owner: the module (asked and answered); the Panel's data comes from its own
+model (`PhysicsPanelModel`), not named an Inspector, until SIM-10's PhysicsInspector (RunicDocs: an Inspector lives in
+its module and is registered in Core); the editor's local world gives each shaped entity a body and leaves the bodies
+out of its scene; the server view is on and over the
 visuals at the start; a mesh is not picked by a ray until PHYS-5; the client's physics extractor lives in RunicClient
 until CLI-11 (the preview's decision D7).
 
 ## Future extensions
 
+- SIM-10 (slice 16): the Simulation's PhysicsInspector in Core's registry (CORE-9) replaces `PhysicsPanelModel`; the
+  Panel reads its records, locally and through the attach.
+- Scene: a way to say a component is made at run time and never saved (an interface change for SCENE; the RunicEditor
+  stands in for it in slice 11).
 - Ray queries in Physics (PHYS-5), so a mesh is picked by a click.
 - The property inspector over component field descriptions and editable fields (EDT-18), and the Inspectors of other
   modules read the same way through the attach (EDT-13).

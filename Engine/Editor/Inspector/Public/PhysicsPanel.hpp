@@ -5,15 +5,15 @@
 #include <string_view>
 
 #include "EditorPanel.hpp"
-#include "PhysicsInspector.hpp"
+#include "PhysicsPanelModel.hpp"
 #include "WorldSpace.hpp"
 
 // The Physics Panel (EDT-3; RunicDocs › Tools › Physics: bodies, properties, what the server sees): the EditorUI panel
-// that draws a PhysicsInspector. It shows the physics world's counts, the switches of the "see what the server sees"
+// that draws a PhysicsPanelModel. It shows the physics world's counts, the switches of the "see what the server sees"
 // layer (on, over the visuals), a "Pick a body in the viewport" button, the bodies near the editor's camera and the
 // selected body's properties. The viewport that owns the camera reads the switches each frame, draws the layer
-// (PhysicsInspector::DrawServerView) and, while a pick is asked, turns its next click into a ray
-// (PhysicsInspector::Pick).
+// (PhysicsPanelModel::DrawServerView) and, while a pick is asked, turns its next click into a ray
+// (PhysicsPanelModel::Pick).
 
 namespace Runic::Inspector {
 
@@ -26,8 +26,8 @@ using ViewCenter = std::function<Core::WorldPosition()>;
 
 class PhysicsPanel final : public EditorUI::Panel {
   public:
-    // inspector outlives the panel.
-    PhysicsPanel(PhysicsInspector &inspector, ViewCenter center);
+    // model outlives the panel.
+    PhysicsPanel(PhysicsPanelModel &model, ViewCenter center);
 
     const EditorUI::PanelSpec &Spec() const override { return m_Spec; }
     void Draw() override;
@@ -48,7 +48,7 @@ class PhysicsPanel final : public EditorUI::Panel {
     std::size_t ListedBodies() const noexcept { return m_Listed; }
 
   private:
-    PhysicsInspector &m_Inspector;
+    PhysicsPanelModel &m_Model;
     ViewCenter m_Center;
     EditorUI::PanelSpec m_Spec;
     ServerViewSettings m_ServerView;

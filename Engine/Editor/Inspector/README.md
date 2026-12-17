@@ -5,8 +5,8 @@ The editor's inspectors over runtime modules and the Panels that draw them. Cont
 
 | Folder | Holds | Filled by |
 | --- | --- | --- |
-| `Public/` | `PhysicsInspector.hpp` (the physics inspector's model), `PhysicsPanel.hpp` (its Panel) | EDT-3 (slice 11) |
-| [`Source/Physics/`](Source/Physics/README.md) | The physics inspector and the Physics Panel | EDT-3 (slice 11) |
+| `Public/` | `PhysicsPanelModel.hpp` (the Physics Panel's model), `PhysicsPanel.hpp` (its Panel) | EDT-3 (slice 11) |
+| [`Source/Physics/`](Source/Physics/README.md) | The Physics Panel's model and the Physics Panel | EDT-3 (slice 11) |
 | `Tests/` | `RunicInspectorTests`: the model and the Panel | EDT-3 (slice 11) |
 
 Sources: RunicDocs › Repositories, build targets and processes (Engine modules, the Inspector row); Modules, work

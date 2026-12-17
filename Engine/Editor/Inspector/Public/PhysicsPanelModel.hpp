@@ -12,10 +12,10 @@
 #include "SimulationRuntime.hpp"
 #include "WorldSpace.hpp"
 
-// The physics inspector's model (EDT-3): what the Physics Panel shows of a simulation's physics
+// The Physics Panel's model (EDT-3): what the Physics Panel shows of a simulation's physics
 // world, as plain text, which body is selected, and the geometry of the "see what the server sees"
 // layer the editor draws over its viewport and the client over its scene. It reads the simulation
-// between its steps, on the main thread, and never changes it: the selection is the inspector's
+// between its steps, on the main thread, and never changes it: the selection is the model's
 // own. No ImGui here: the Panel (PhysicsPanel.hpp) draws this model.
 
 namespace Runic::Inspector {
@@ -90,10 +90,10 @@ struct ServerViewStats {
     bool selectionDrawn = false;
 };
 
-class PhysicsInspector {
+class PhysicsPanelModel {
   public:
-    // runtime outlives the inspector.
-    explicit PhysicsInspector(Simulation::SimulationRuntime &runtime) noexcept : m_Runtime(runtime) {}
+    // runtime outlives the model.
+    explicit PhysicsPanelModel(Simulation::SimulationRuntime &runtime) noexcept : m_Runtime(runtime) {}
 
     PhysicsSummary Summary() const;
     // The bodies whose bounds come within radiusM of center, in handle order, at most limit of

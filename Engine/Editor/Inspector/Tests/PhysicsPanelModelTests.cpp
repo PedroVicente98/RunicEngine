@@ -1,9 +1,9 @@
-// EDT-3: the physics inspector's model over a local simulation with physics. Bodies
+// EDT-3: the Physics Panel's model over a local simulation with physics. Bodies
 // are listed near a point, inspected with their properties, picked by a ray and selected; the "see
 // what the server sees" geometry is the physics debug view, over the visuals or depth-tested, with
 // the selected body's bounds on top.
 
-#include "PhysicsInspector.hpp"
+#include "PhysicsPanelModel.hpp"
 
 #include <gtest/gtest.h>
 
@@ -109,21 +109,21 @@ Bounds LinesOfColor(const RenderData::DebugGeometry &geometry, DebugBatch batch,
 
 } // namespace
 
-TEST(PhysicsInspector, ASimulationWithoutPhysicsShowsNothing) {
+TEST(PhysicsPanelModel, ASimulationWithoutPhysicsShowsNothing) {
     Simulation::SimulationRuntime runtime;
-    PhysicsInspector inspector(runtime);
-    EXPECT_FALSE(inspector.Summary().enabled);
-    EXPECT_TRUE(inspector.Bodies(kFarAway).empty());
-    EXPECT_FALSE(inspector.Pick(kFarAway, Vec3(0.0f, -1.0f, 0.0f)).IsValid());
+    PhysicsPanelModel model(runtime);
+    EXPECT_FALSE(model.Summary().enabled);
+    EXPECT_TRUE(model.Bodies(kFarAway).empty());
+    EXPECT_FALSE(model.Pick(kFarAway, Vec3(0.0f, -1.0f, 0.0f)).IsValid());
     RenderData::DebugGeometry geometry;
-    const ServerViewStats stats = inspector.DrawServerView(kFarAway, {}, geometry);
+    const ServerViewStats stats = model.DrawServerView(kFarAway, {}, geometry);
     EXPECT_FALSE(stats.physics.available);
     EXPECT_TRUE(geometry.IsEmpty());
 }
 
-TEST(PhysicsInspector, SummarizesThePhysicsWorld) {
+TEST(PhysicsPanelModel, SummarizesThePhysicsWorld) {
     Scene scene;
-    const PhysicsSummary summary = PhysicsInspector(scene.runtime).Summary();
+    const PhysicsSummary summary = PhysicsPanelModel(scene.runtime).Summary();
     EXPECT_TRUE(summary.enabled);
     EXPECT_EQ(summary.bodies, 3u);
     EXPECT_EQ(summary.shapes, 3u);
@@ -132,25 +132,25 @@ TEST(PhysicsInspector, SummarizesThePhysicsWorld) {
     EXPECT_GE(summary.steps, 1u);
 }
 
-TEST(PhysicsInspector, ListsTheBodiesNearAPointInHandleOrder) {
+TEST(PhysicsPanelModel, ListsTheBodiesNearAPointInHandleOrder) {
     Scene scene;
     const ECS::Entity faraway = scene.Add("engine:test_far_box", Physics::BoxShape(Vec3(0.5f)),
                                           Physics::MotionType::Static, At(2'000.0, 0.0, 0.0));
     RunRealtimeTick(scene.runtime);
-    PhysicsInspector inspector(scene.runtime);
+    PhysicsPanelModel model(scene.runtime);
 
-    const auto near = inspector.Bodies(kFarAway);
+    const auto near = model.Bodies(kFarAway);
     ASSERT_EQ(near.size(), 3u);
     EXPECT_TRUE(std::is_sorted(near.begin(), near.end(), [](auto a, auto b) { return a.Value() < b.Value(); }));
     EXPECT_EQ(std::count(near.begin(), near.end(), scene.Body(faraway)), 0);
-    EXPECT_EQ(inspector.Bodies(At(2'000.0, 0.0, 0.0), 10.0).size(), 1u);
-    EXPECT_EQ(inspector.Bodies(kFarAway, kDefaultInspectRadiusM, 2).size(), 2u);
+    EXPECT_EQ(model.Bodies(At(2'000.0, 0.0, 0.0), 10.0).size(), 1u);
+    EXPECT_EQ(model.Bodies(kFarAway, kDefaultInspectRadiusM, 2).size(), 2u);
 }
 
-TEST(PhysicsInspector, ShowsABodysPropertiesInWorldSpace) {
+TEST(PhysicsPanelModel, ShowsABodysPropertiesInWorldSpace) {
     Scene scene;
-    PhysicsInspector inspector(scene.runtime);
-    const InspectedBody box = inspector.Inspect(scene.Body(scene.box));
+    PhysicsPanelModel model(scene.runtime);
+    const InspectedBody box = model.Inspect(scene.Body(scene.box));
     EXPECT_EQ(box.label, "body " + std::to_string(scene.Body(scene.box).Value()));
     EXPECT_EQ(box.shape, "engine:test_box");
     EXPECT_EQ(box.motion, "kinematic");
@@ -175,59 +175,59 @@ TEST(PhysicsInspector, ShowsABodysPropertiesInWorldSpace) {
     // The owner is the entity, by its index (the low half of its handle).
     EXPECT_EQ(Property(box, kBodyOwnerProperty), "entity " + std::to_string(scene.box.Raw() & 0xFFFF'FFFFull));
 
-    const InspectedBody floor = inspector.Inspect(scene.Body(scene.floor));
+    const InspectedBody floor = model.Inspect(scene.Body(scene.floor));
     EXPECT_EQ(Property(floor, kBodyMotionProperty), "static");
     EXPECT_EQ(Property(floor, kBodyStateProperty), "never moves");
-    EXPECT_EQ(Property(inspector.Inspect(scene.Body(scene.sphere)), kBodyKindProperty), "sphere");
+    EXPECT_EQ(Property(model.Inspect(scene.Body(scene.sphere)), kBodyKindProperty), "sphere");
 }
 
-TEST(PhysicsInspector, AGoneBodyHasNoPropertiesAndIsNoLongerSelected) {
+TEST(PhysicsPanelModel, AGoneBodyHasNoPropertiesAndIsNoLongerSelected) {
     Scene scene;
-    PhysicsInspector inspector(scene.runtime);
+    PhysicsPanelModel model(scene.runtime);
     const Physics::BodyHandle box = scene.Body(scene.box);
-    inspector.Select(box);
-    EXPECT_EQ(inspector.Selected(), box);
+    model.Select(box);
+    EXPECT_EQ(model.Selected(), box);
 
     scene.runtime.Entities().Destroy(scene.box);
     RunRealtimeTick(scene.runtime);
-    EXPECT_TRUE(inspector.Inspect(box).properties.empty());
-    EXPECT_FALSE(inspector.Selected().IsValid());
-    EXPECT_EQ(inspector.Bodies(kFarAway).size(), 2u);
+    EXPECT_TRUE(model.Inspect(box).properties.empty());
+    EXPECT_FALSE(model.Selected().IsValid());
+    EXPECT_EQ(model.Bodies(kFarAway).size(), 2u);
 }
 
-TEST(PhysicsInspector, PicksTheNearestBodyARayMeets) {
+TEST(PhysicsPanelModel, PicksTheNearestBodyARayMeets) {
     Scene scene;
-    PhysicsInspector inspector(scene.runtime);
+    PhysicsPanelModel model(scene.runtime);
     const Vec3 down(0.0f, -1.0f, 0.0f);
     // From above: the box, not the floor under it; the sphere; the floor where nothing stands.
-    EXPECT_EQ(inspector.Pick(At(3.0, 20.0, -2.0), down), scene.Body(scene.box));
-    EXPECT_EQ(inspector.Pick(At(-4.0, 20.0, 0.0), down), scene.Body(scene.sphere));
-    EXPECT_EQ(inspector.Pick(At(6.0, 20.0, 6.0), down), scene.Body(scene.floor));
+    EXPECT_EQ(model.Pick(At(3.0, 20.0, -2.0), down), scene.Body(scene.box));
+    EXPECT_EQ(model.Pick(At(-4.0, 20.0, 0.0), down), scene.Body(scene.sphere));
+    EXPECT_EQ(model.Pick(At(6.0, 20.0, 6.0), down), scene.Body(scene.floor));
     // Sideways, and a direction that need not be a unit vector.
-    EXPECT_EQ(inspector.Pick(At(-20.0, 1.0, -2.0), Vec3(5.0f, 0.0f, 0.0f)), scene.Body(scene.box));
+    EXPECT_EQ(model.Pick(At(-20.0, 1.0, -2.0), Vec3(5.0f, 0.0f, 0.0f)), scene.Body(scene.box));
     // Past the sphere's silhouette but inside its bounds' corner: the floor below it.
-    EXPECT_EQ(inspector.Pick(At(-4.45, 20.0, 0.45), down), scene.Body(scene.floor));
+    EXPECT_EQ(model.Pick(At(-4.45, 20.0, 0.45), down), scene.Body(scene.floor));
     // Pointing away, or too short to reach.
-    EXPECT_FALSE(inspector.Pick(At(3.0, 20.0, -2.0), Vec3(0.0f, 1.0f, 0.0f)).IsValid());
-    EXPECT_FALSE(inspector.Pick(At(3.0, 20.0, -2.0), down, 5.0).IsValid());
+    EXPECT_FALSE(model.Pick(At(3.0, 20.0, -2.0), Vec3(0.0f, 1.0f, 0.0f)).IsValid());
+    EXPECT_FALSE(model.Pick(At(3.0, 20.0, -2.0), down, 5.0).IsValid());
 }
 
-TEST(PhysicsInspector, PicksATurnedBoxByItsOwnShape) {
+TEST(PhysicsPanelModel, PicksATurnedBoxByItsOwnShape) {
     Scene scene;
     // A 2 m box turned 45° about y, far from the others: its corners reach 1.41 m along x.
     const ECS::Entity turned =
         scene.Add("engine:test_turned_box", Physics::BoxShape(Vec3(1.0f)), Physics::MotionType::Static,
                   At(40.0, 1.0, 0.0), Math::AngleAxis(45.0f * Math::kRadiansPerDegree, Vec3(0.0f, 1.0f, 0.0f)));
     RunRealtimeTick(scene.runtime);
-    PhysicsInspector inspector(scene.runtime);
+    PhysicsPanelModel model(scene.runtime);
     const Vec3 down(0.0f, -1.0f, 0.0f);
     // Over a corner the turned box reaches (1.3 m along x), and over a spot its bounds cover but
     // the box does not (1.2 m along x and z).
-    EXPECT_EQ(inspector.Pick(At(41.3, 20.0, 0.0), down), scene.Body(turned));
-    EXPECT_NE(inspector.Pick(At(41.2, 20.0, 1.2), down), scene.Body(turned));
+    EXPECT_EQ(model.Pick(At(41.3, 20.0, 0.0), down), scene.Body(turned));
+    EXPECT_NE(model.Pick(At(41.2, 20.0, 1.2), down), scene.Body(turned));
 }
 
-TEST(PhysicsInspector, AMeshIsNotPickedByARay) {
+TEST(PhysicsPanelModel, AMeshIsNotPickedByARay) {
     Simulation::SimulationRuntime runtime;
     Simulation::PhysicsBridge &bridge = runtime.EnablePhysics();
     Physics::PhysicsWorld &world = bridge.World();
@@ -246,17 +246,17 @@ TEST(PhysicsInspector, AMeshIsNotPickedByARay) {
     bridge.AddBody(ground, desc);
     RunRealtimeTick(runtime);
 
-    PhysicsInspector inspector(runtime);
-    ASSERT_EQ(inspector.Bodies(kFarAway).size(), 1u);
-    EXPECT_FALSE(inspector.Pick(At(0.0, 20.0, 0.0), Vec3(0.0f, -1.0f, 0.0f)).IsValid());
-    EXPECT_EQ(Property(inspector.Inspect(inspector.Bodies(kFarAway).front()), kBodyKindProperty), "mesh, 2 triangles");
+    PhysicsPanelModel model(runtime);
+    ASSERT_EQ(model.Bodies(kFarAway).size(), 1u);
+    EXPECT_FALSE(model.Pick(At(0.0, 20.0, 0.0), Vec3(0.0f, -1.0f, 0.0f)).IsValid());
+    EXPECT_EQ(Property(model.Inspect(model.Bodies(kFarAway).front()), kBodyKindProperty), "mesh, 2 triangles");
 }
 
-TEST(PhysicsInspector, TheServerViewDrawsOverTheVisualsOrDepthTested) {
+TEST(PhysicsPanelModel, TheServerViewDrawsOverTheVisualsOrDepthTested) {
     Scene scene;
-    PhysicsInspector inspector(scene.runtime);
+    PhysicsPanelModel model(scene.runtime);
     RenderData::DebugGeometry over;
-    const ServerViewStats overStats = inspector.DrawServerView(kFarAway, {}, over);
+    const ServerViewStats overStats = model.DrawServerView(kFarAway, {}, over);
     if (!overStats.physics.available) {
         GTEST_SKIP() << "this build has no physics debug view";
     }
@@ -275,20 +275,20 @@ TEST(PhysicsInspector, TheServerViewDrawsOverTheVisualsOrDepthTested) {
     ServerViewSettings depth;
     depth.overVisuals = false;
     RenderData::DebugGeometry tested;
-    inspector.DrawServerView(kFarAway, depth, tested);
+    model.DrawServerView(kFarAway, depth, tested);
     EXPECT_EQ(tested.VertexCount(DebugBatch::Overlay, DebugPrimitive::Lines), 0u);
     EXPECT_EQ(tested.VertexCount(DebugBatch::WorldDepth, DebugPrimitive::Lines),
               over.VertexCount(DebugBatch::Overlay, DebugPrimitive::Lines));
 }
 
-TEST(PhysicsInspector, TheSelectedBodysBoundsDrawOverEverything) {
+TEST(PhysicsPanelModel, TheSelectedBodysBoundsDrawOverEverything) {
     Scene scene;
-    PhysicsInspector inspector(scene.runtime);
-    inspector.Select(scene.Body(scene.box));
+    PhysicsPanelModel model(scene.runtime);
+    model.Select(scene.Body(scene.box));
     ServerViewSettings depth;
     depth.overVisuals = false;
     RenderData::DebugGeometry geometry;
-    const ServerViewStats stats = inspector.DrawServerView(kFarAway, depth, geometry);
+    const ServerViewStats stats = model.DrawServerView(kFarAway, depth, geometry);
     EXPECT_TRUE(stats.selectionDrawn);
 
     const Bounds selected = LinesOfColor(geometry, DebugBatch::Overlay, kSelectedBodyColor);
@@ -299,13 +299,13 @@ TEST(PhysicsInspector, TheSelectedBodysBoundsDrawOverEverything) {
     EXPECT_NEAR(selected.max.y, 2.0f + kSelectionPaddingM, 1e-3f);
 
     // Nothing selected, nothing drawn on top of a depth-tested view.
-    inspector.Select({});
+    model.Select({});
     geometry.Clear();
-    EXPECT_FALSE(inspector.DrawServerView(kFarAway, depth, geometry).selectionDrawn);
+    EXPECT_FALSE(model.DrawServerView(kFarAway, depth, geometry).selectionDrawn);
     EXPECT_EQ(geometry.VertexCount(DebugBatch::Overlay, DebugPrimitive::Lines), 0u);
 }
 
-TEST(PhysicsInspector, CollisionLinesUpWithTheGameplayShapeFarOut) {
+TEST(PhysicsPanelModel, CollisionLinesUpWithTheGameplayShapeFarOut) {
     // The Done when's "lines up with gameplay shapes": a crate whose gameplay shape is a 0.8 m box at its entity's
     // place, 8,600 km out; its collision, drawn relative to an origin 3 m away, spans the same 0.8 m to the tenth
     // of a millimetre.
@@ -313,12 +313,12 @@ TEST(PhysicsInspector, CollisionLinesUpWithTheGameplayShapeFarOut) {
     const ECS::Entity crate = scene.Add("engine:test_crate", Physics::BoxShape(Vec3(0.4f)),
                                         Physics::MotionType::Kinematic, At(10.0, 0.4, 10.0));
     RunRealtimeTick(scene.runtime);
-    PhysicsInspector inspector(scene.runtime);
+    PhysicsPanelModel model(scene.runtime);
     const WorldPosition origin = At(7.0, 0.0, 10.0);
     ServerViewSettings view;
     view.radiusM = 4.0; // only the crate (the floor's bounds reach too: filter by color below)
     RenderData::DebugGeometry geometry;
-    if (!inspector.DrawServerView(origin, view, geometry).physics.available) {
+    if (!model.DrawServerView(origin, view, geometry).physics.available) {
         GTEST_SKIP() << "this build has no physics debug view";
     }
     const Bounds lines = LinesOfColor(geometry, DebugBatch::Overlay, Physics::kMovingBodyColor);

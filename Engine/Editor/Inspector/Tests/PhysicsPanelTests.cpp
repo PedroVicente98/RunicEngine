@@ -1,4 +1,4 @@
-// EDT-3: the Physics Panel draws the inspector's model inside the editor's shell. Bodies are selectable with their
+// EDT-3: the Physics Panel draws the model's model inside the editor's shell. Bodies are selectable with their
 // properties: through the list or through a pick the viewport turns into a ray.
 
 #include "PhysicsPanel.hpp"
@@ -63,6 +63,8 @@ class PhysicsPanelTest : public ::testing::Test {
         ImGuiIO &io = ImGui::GetIO();
         io.DisplaySize = ImVec2(800.0f, 600.0f);
         io.DeltaTime = 1.0f / 60.0f;
+        // No renderer backend: say the renderer takes textures, so ImGui builds the font atlas as it needs it.
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
     }
     void TearDown() override { ImGui::DestroyContext(m_Context); }
 
@@ -74,8 +76,8 @@ class PhysicsPanelTest : public ::testing::Test {
 
 TEST_F(PhysicsPanelTest, IsAnEngineInspectionPanel) {
     World world;
-    PhysicsInspector inspector(world.runtime);
-    PhysicsPanel panel(inspector, [] { return kFarAway; });
+    PhysicsPanelModel model(world.runtime);
+    PhysicsPanel panel(model, [] { return kFarAway; });
     EXPECT_EQ(panel.Spec().id, kPhysicsPanelId);
     EXPECT_EQ(panel.Spec().title, kPhysicsPanelTitle);
     EXPECT_EQ(panel.Spec().slot, EditorUI::DockSlot::Right);
@@ -85,9 +87,9 @@ TEST_F(PhysicsPanelTest, IsAnEngineInspectionPanel) {
 
 TEST_F(PhysicsPanelTest, ListsTheBodiesNearTheCamera) {
     World world;
-    PhysicsInspector inspector(world.runtime);
+    PhysicsPanelModel model(world.runtime);
     WorldPosition camera = kFarAway;
-    PhysicsPanel panel(inspector, [&camera] { return camera; });
+    PhysicsPanel panel(model, [&camera] { return camera; });
     DrawOnce(panel);
     EXPECT_EQ(panel.ListedBodies(), 2u);
     camera = {0.0, 0.0, 0.0}; // 8,600 km away from both
@@ -97,22 +99,22 @@ TEST_F(PhysicsPanelTest, ListsTheBodiesNearTheCamera) {
 
 TEST_F(PhysicsPanelTest, APickInTheViewportSelectsTheBody) {
     World world;
-    PhysicsInspector inspector(world.runtime);
-    PhysicsPanel panel(inspector, [] { return kFarAway; });
+    PhysicsPanelModel model(world.runtime);
+    PhysicsPanel panel(model, [] { return kFarAway; });
     EXPECT_FALSE(panel.IsPicking());
     panel.StartPick();
     EXPECT_TRUE(panel.IsPicking());
     // The viewport's click: a ray straight down onto the second box.
     const Physics::BodyHandle picked =
-        inspector.Pick({kFarAway.x + 5.0, kFarAway.y + 20.0, kFarAway.z}, Vec3(0.0f, -1.0f, 0.0f));
+        model.Pick({kFarAway.x + 5.0, kFarAway.y + 20.0, kFarAway.z}, Vec3(0.0f, -1.0f, 0.0f));
     panel.FinishPick(picked);
     EXPECT_FALSE(panel.IsPicking());
-    EXPECT_EQ(inspector.Selected(), world.second);
+    EXPECT_EQ(model.Selected(), world.second);
     // The selection's properties are what the panel draws.
     DrawOnce(panel);
-    EXPECT_FALSE(inspector.Inspect(inspector.Selected()).properties.empty());
+    EXPECT_FALSE(model.Inspect(model.Selected()).properties.empty());
     // A click that meets nothing clears the selection.
     panel.StartPick();
     panel.FinishPick({});
-    EXPECT_FALSE(inspector.Selected().IsValid());
+    EXPECT_FALSE(model.Selected().IsValid());
 }
