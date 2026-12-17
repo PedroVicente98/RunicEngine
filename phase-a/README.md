@@ -27,7 +27,7 @@ was built, how the code is organized, how to read and run it, the decisions take
 | 9 · Editor shell | EDT-1, EDT-2, CNT-1, SCENE-1 | Done (17 December 2026) | [slice-09](slice-09-editor-shell.md) |
 | G2 · RunicGame as a project | GAME-1 (RunicGame) | Done (17 December 2026) | [slice-G2](slice-G2-runicgame-as-a-project.md); owner test: [TESTING.md](TESTING.md) |
 | 10 · Physics | PHYS-1, PHYS-2, SIM-8, CLI-2 | Done (17 December 2026) | [slice-10](slice-10-physics.md) |
-| 11 · Physics view | PHYS-3, EDT-3 | Not started | — |
+| 11 · Physics view | PHYS-3, EDT-3 | Done (17 December 2026) | [slice-11](slice-11-physics-view.md) |
 | 12 · Import and first cook | ASSET-1, COOK-1, IMP-1 (CNT-1 moved to 9) | Not started | — |
 | 13 · Worker pool | PHYS-4, SIM-3 | Not started | — |
 | 14 · Spatial index | WORLD-2 | Not started | — |
@@ -67,5 +67,6 @@ Collected here as they come up, and repeated in the slice notes.
 - Slice 7: WORLD-1's preview decisions (cell and sector sizes, the origin, "exact", InstanceId 0) and a
   `Core::kIdentityRotation`, as in the slice note.
 - Slice 10: `Window::KeyName` for showing a key's name in the player's layout (an interface change for Window).
+- Slice 11: Scene, a way to mark a component as made at run time and never saved (the editor's physics bodies).
 - Pushes: `main` in the four repositories (the preview merges of 2026-12-10) and every `phase/a` branch are local
   only; nothing is pushed without your OK.
