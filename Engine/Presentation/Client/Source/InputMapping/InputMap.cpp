@@ -43,24 +43,45 @@ bool MoreSpecific(const InputBinding &wide, const InputBinding &narrow) noexcept
     return wider > narrower;
 }
 
-// The key an event presses or lets go, if it is a key or a mouse button.
-bool KeyOf(const Application::AppEvent &event, InputKey &key, bool &pressed, bool &repeat,
-           std::uint32_t &modifiers) noexcept {
+// What an event presses or lets go: a key (its place and the letter it types) or a mouse button.
+struct Pressing {
+    InputKey place;
+    InputKey letter; // a key's letter; none for a mouse button
+    bool pressed = false;
+    bool repeat = false;
+    std::uint32_t modifiers = Application::kNoModifiers;
+};
+
+bool PressingOf(const Application::AppEvent &event, Pressing &out) noexcept {
     if (const auto *keyEvent = event.As<Application::KeyEvent>()) {
-        key = KeyInput(keyEvent->key);
-        pressed = keyEvent->pressed;
-        repeat = keyEvent->repeat;
-        modifiers = keyEvent->modifiers;
-        return keyEvent->key != Application::kNoKey;
+        out.place = KeyInput(keyEvent->scancode);
+        out.letter = LetterInput(keyEvent->key);
+        out.pressed = keyEvent->pressed;
+        out.repeat = keyEvent->repeat;
+        out.modifiers = keyEvent->modifiers;
+        return keyEvent->scancode != Application::kNoScancode || keyEvent->key != Application::kNoKey;
     }
     if (const auto *button = event.As<Application::MouseButtonEvent>()) {
-        key = MouseInput(button->button);
-        pressed = button->pressed;
-        repeat = false;
-        modifiers = button->modifiers;
+        out.place = MouseInput(button->button);
+        out.letter = LetterInput(Application::kNoKey);
+        out.pressed = button->pressed;
+        out.repeat = false;
+        out.modifiers = button->modifiers;
         return true;
     }
     return false;
+}
+
+void PutDown(std::vector<InputKey> &down, InputKey key) {
+    if (std::find(down.begin(), down.end(), key) == down.end()) {
+        down.push_back(key);
+    }
+}
+
+void LetGo(std::vector<InputKey> &down, InputKey key) {
+    if (const auto at = std::find(down.begin(), down.end(), key); at != down.end()) {
+        down.erase(at);
+    }
 }
 
 } // namespace
@@ -174,25 +195,35 @@ const InputPreset *InputMap::Active() const noexcept {
 }
 
 void InputMap::Feed(const Application::AppEvent &event) {
-    InputKey key;
-    bool pressed = false;
-    bool repeat = false;
-    std::uint32_t modifiers = Application::kNoModifiers;
-    if (!KeyOf(event, key, pressed, repeat, modifiers) || repeat) {
+    Pressing pressing;
+    if (!PressingOf(event, pressing) || pressing.repeat) {
         return;
     }
-    m_Modifiers = modifiers;
-    const auto down = std::find(m_Down.begin(), m_Down.end(), key);
-    if (pressed && down == m_Down.end()) {
-        m_Down.push_back(key);
-    } else if (!pressed && down != m_Down.end()) {
-        m_Down.erase(down);
+    m_Modifiers = pressing.modifiers;
+    const bool isKey = pressing.place.device == InputDevice::Key;
+    const std::uint32_t place = pressing.place.code;
+    const auto typed =
+        std::find_if(m_Letters.begin(), m_Letters.end(), [place](const auto &entry) { return entry.first == place; });
+    if (pressing.pressed) {
+        PutDown(m_Down, pressing.place);
+        if (isKey && pressing.letter.code != Application::kNoKey && typed == m_Letters.end()) {
+            m_Letters.emplace_back(place, pressing.letter.code);
+            PutDown(m_Down, pressing.letter);
+        }
+    } else {
+        LetGo(m_Down, pressing.place);
+        if (isKey && typed != m_Letters.end()) {
+            // The letter it typed when pressed, whatever the layout gives now.
+            LetGo(m_Down, LetterInput(typed->second));
+            m_Letters.erase(typed);
+        }
     }
     Remap();
 }
 
 void InputMap::ReleaseAll() {
     m_Down.clear();
+    m_Letters.clear();
     m_Modifiers = Application::kNoModifiers;
     Remap();
 }
