@@ -13,8 +13,9 @@ and triangles, the cached debug meshes; its first reader is REN-4's debug layer)
 `Source/RenderData/` and their acceptance tests, which pass with GCC and Clang (and under ThreadSanitizer for the frame
 exchange). **CORE-2 implemented** (slice 3, on the preview
 branch `preview/slices-3-11`): the worker pool, the metrics and debug-stream registries, the per-tick arena and the
-per-worker buffers, with their acceptance tests. **CORE-8 implemented** (slice 3, same branch): process
-configuration, with its acceptance tests. **Shape instances added** (slice 5, same branch; an interface addition the
+per-worker buffers, with their acceptance tests. **CORE-8 reworked** (Phase A, slice 6, to RunicDocs v5's
+decision of 8 December 2026: JSON with a schema, `--key=value`, no environment variables; the preview's slice 3 had
+a `key = value` file, `RUNIC_CFG_` variables and `--set`): process configuration, with its acceptance tests. **Shape instances added** (slice 5, same branch; an interface addition the
 plan does not list, awaiting the owner): `RenderInstanceId` and the RenderFrame's shape instances, which GDB-3's
 presenter keeps between frames. Godot's presenter is gone (the standalone engine) and RunicDocs lists no shape
 instances: their only user, the preview's Client, is rewritten by CLI-1 in Phase A's slice 8, which removes them
@@ -38,7 +39,7 @@ not allocate, and RenderData: the plain frame the client extracts and only the R
 geometry and the debug-draw API (CORE-3). CORE-2 adds what a simulation runs on: the worker pool that owns every
 simulation thread, the metrics registry and the debug-stream registry a process records into, and the per-tick arenas
 and per-worker buffers its phases write into. CORE-8 adds process configuration: the typed settings a process reads
-once at start from its defaults, a file, the environment and the command line. Later packages add more RenderData
+once at start from its defaults, each module's JSON settings file and the command line, never the environment. Later packages add more RenderData
 kinds (CORE-4 to CORE-7).
 
 ## Public API
@@ -65,7 +66,7 @@ included by their path under `Public/` (`#include "WorldSpace.hpp"`, `#include "
 | `PerWorker.hpp` | `PerWorker<T>` (one `T` per worker slot, each on its own cache lines), `kCacheLineBytes` | CORE-2 |
 | `TickArena.hpp` | `TickArena` (`Allocate`, `AllocateArray`, `Create`, `Reset`, `UsedBytes`, `ReservedBytes`, `BlockCount`), `kDefaultArenaBlockBytes` | CORE-2 |
 | `MetricsRegistry.hpp` | `MetricKind`, `MetricDescription` (name, clock-domain label, help), `kNoMetricDomain`, `CounterId`, `GaugeId`, `TimingId`, `TimingSnapshot` (`Mean`, `Percentile`), `MetricSnapshot`, `MetricsRegistry` (`AddCounter`, `AddGauge`, `AddTiming`, `Increment`, `Add`, `Set`, `Record`, `Count`, `Capacity`, `Read`), `ScopedTiming`, `kDefaultMetricCapacity`, `kTimingBuckets`, `kFirstTimingBucket`, `TimingBucketLimit` | CORE-2 |
-| `ProcessConfig.hpp` | `ConfigSource`, `ConfigSourceName`, `SettingKind`, `BoolSetting`, `IntSetting`, `TextSetting`, `IntRange`, `ConfigProblem`, `ConfigInputs`, `SettingInfo`, `ProcessConfig` (`DeclareBool`, `DeclareInt`, `DeclareText`, `Load`, `LoadForProcess`, `IsLoaded`, `Problems`, `Get`, `SourceOf`, `Count`, `Describe`, `EnvironmentName`), `kConfigFileFlag` (`--config`), `kConfigSetFlag` (`--set`), `kConfigEnvironmentPrefix` (`RUNIC_CFG_`), `kConfigTrue`, `kConfigFalse` | CORE-8 |
+| `ProcessConfig.hpp` | `ConfigSource`, `ConfigSourceName`, `SettingKind`, `BoolSetting`, `IntSetting`, `TextSetting`, `IntRange`, `ConfigProblem`, `ConfigInputs`, `SettingInfo`, `ProcessConfig` (`DeclareBool`, `DeclareInt`, `DeclareText`, `Load`, `LoadForProcess`, `IsLoaded`, `Problems`, `Get`, `SourceOf`, `Count`, `Describe`, `Modules`), `SettingsFile`, `kSettingsFolderFlag` (`--settings`), `kSettingFlagPrefix` (`--`), `kSettingsFileExtension` (`.json`), `kConfigTrue`, `kConfigFalse` | CORE-8 |
 | `DebugStreamRegistry.hpp` | `DebugStreamSpec`, `DebugStreamId`, `DebugRecordRead`, `DebugStreamInfo`, `DebugStreamRegistry` (`Add`, `SetEnabled`, `IsEnabled`, `Publish`, `Read`, `Count`, `IdAt`, `Find`, `Describe`), `kFirstDebugRecord`, `kDefaultDebugStreamCapacity`, `kDefaultDebugStreamBytes` | CORE-2 |
 
 RenderData (`Public/RenderData/`, namespace `Runic::RenderData`): plain data, no Flecs, Jolt or Godot types, and
@@ -111,10 +112,12 @@ under `kMaxLocalOffsetM` (10 km, where the float step is about 1 mm).
 - The form of a metric (a counter, a gauge or a timing with a histogram, labelled with a clock domain) and of a debug
   stream (records of bytes with a sequence number, kept in a ring), and that recording never allocates.
 - The per-tick arena's promise: `Reset` returns nothing to the system.
-- How a process is configured: the order of precedence (default, file, environment, command line), the file's format
-  (`key = value` lines, `#` comment lines), the environment's names (`RUNIC_CFG_` and the key in upper case with `_`
-  for `.`), the command line's flags (`--set key=value`, `--config <path>`), how a value of each kind is written, and
-  that every problem is reported with its source, all at once.
+- How a process is configured: the order of precedence (default, settings file, command line); the settings files
+  (one JSON object per module, named after the keys' first word, `<module>.json` in the folder `--settings` names; a
+  nested object is a deeper key; bool, whole number and string are JSON's types), checked against the declared
+  settings, which are their schema; the command line's `--key=value` (`--simulation.workers=4`); that nothing comes
+  from environment variables; how a value of each kind is written; and that every problem is reported with its
+  source, all at once.
 
 ## Does not own
 
@@ -137,20 +140,22 @@ under `kMaxLocalOffsetM` (10 km, where the float step is about 1 mm).
   configuration (the Simulation's worker count, SIM-1). What a program does when the configuration has a problem (it
   logs the error and stops) is the program's.
 - The rest of the command line: flags such as `--quit-after` are Runic::Application's `CommandLine`; the configuration
-  reads only `--set` and `--config` and leaves every other argument alone.
+  reads only `--settings` and the arguments `--<module>.<name>=…` (a key always has a dot) and leaves every other
+  argument alone.
 - Everything of the later Core packages: the RenderData kinds of CORE-4 to CORE-7.
 
 ## Allowed dependencies
 
-Catalog row: Runic::Math (PUBLIC: the world-space and RenderData headers use its types). Third parties: none of its own
-(GLM reaches Core only through Math) and the C++ standard library, with
-the platform's thread library where it is a separate one (`Threads::Threads`, PUBLIC, for the worker pool).
+Catalog row: Runic::Math (PUBLIC: the world-space and RenderData headers use its types). Third parties: yyjson
+(PRIVATE, CORE-8: the settings files' JSON; pinned in `cmake/Dependencies.cmake`; no yyjson type in a public header)
+and the C++ standard library, with the platform's thread library where it is a separate one (`Threads::Threads`,
+PUBLIC, for the worker pool). GLM reaches Core only through Math.
 
 ## Forbidden dependencies
 
 Every Runic module (Core is the bottom of the Engine); every other third-party library; Godot and platform SDKs; any
-I/O except the default log sink's writes to stderr and `ProcessConfig::LoadForProcess`, which reads the configuration
-file and the process's environment once, at start.
+I/O except the default log sink's writes to stderr and `ProcessConfig::LoadForProcess`, which reads the settings files
+once, at start. Environment variables are never read.
 
 ## Threading and tick model
 
@@ -249,13 +254,18 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
   header-only.
 - CORE-2's code: `Source/WorkerPool/` (the pool), `Source/Memory/` (`TickArena`), `Source/Metrics/` and
   `Source/DebugStreams/` (the registries). `PerWorker` and the template part of `ParallelFor` are header-only.
-- CORE-8's code: `Source/Config/ProcessConfig.cpp`. `Load` is pure (it reads only its inputs), which is what the
-  tests use; `LoadForProcess` gathers the file's text and the `RUNIC_CFG_` variables and calls it.
-- Formats the tests rely on: a problem is `<source>: <message>`, where the source is `<file>:<line>`,
-  `environment <NAME>` or `command line --set <key>=<value>`; `Load`'s error is `<n> configuration problem(s)` followed
-  by one indented problem per line. A Bool is `true` or `false`; an Int is decimal with an optional sign; a Text is
-  the rest of the line without the blanks around it (in the file) or the value as given (elsewhere). A key set twice
-  in the file is a problem; on the command line the last `--set` wins.
+- CORE-8's code: `Source/Config/ProcessConfig.cpp` (the sources and the checks) and `Source/Config/SettingsJson.cpp`
+  (the one file that includes yyjson: a settings file into its members). `Load` is pure (it reads only its inputs),
+  which is what the tests use; `LoadForProcess` reads `<folder>/<module>.json` for every module that declared a
+  setting and calls it.
+- Formats the tests rely on: a problem is `<source>: <message>`, where the source is `<file> (<path>)` (the member's
+  path in the file, `listen.port`), `<file>:<line>:<column>` for JSON that does not parse, `<file>` for the whole file,
+  or `command line <argument>`; `Load`'s error is `<n> configuration problem(s)` followed by one indented problem per
+  line. In a file a Bool is JSON's `true` or `false`, an Int a JSON number without a fraction, a Text a JSON string; a
+  value of another JSON type is reported as `a string`, `a number`, `a number with a fraction`, `an object`, `an
+  array`, `null`, `a boolean`. On the command line a Bool is `true` or `false`, an Int decimal with an optional
+  sign, a Text everything after the first `=`. A key set twice in one file is a problem; on the command line the last
+  one wins.
 - The pool: one fixed ring of jobs under one mutex and one condition variable, signalled when a job is queued, when a
   group finishes and when the pool stops. `ParallelFor` submits one runner per worker (at most one per chunk); the
   runners claim chunk numbers from one atomic counter, so the chunks depend on the count and the chunk size only.
@@ -284,7 +294,7 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
 | CORE-4 to CORE-7 | RenderData kinds: scene, world state, water and fields, effects | See RunicDocs › Modules, work packages | Not started (slices 22, 25a, 42a, 44+) |
 | (slice 5 addition) | `RenderInstanceId` and shape instances: debug shapes the presenter keeps between frames | Unchanged shapes keep their revision whatever the origin does; a reader that skipped a frame can tell | **Implemented** (slice 5, preview branch): `RunicCoreTests` passes with the 12 tests below (10 where asserts are compiled out). Not in the plan: GDB-3 (slice 5) presents instances by `RenderInstanceId`, which the plan defines with CORE-4 in slice 22; to be removed with their last user by CLI-1 (Phase A, slice 8) |
 | (slice 8 addition) | Cached debug meshes and the physics layer's geometry | A large shape's geometry crosses to the reader once and each frame carries only its instances; the physics geometry travels apart from the debug shapes | **Implemented** (slice 8, preview branch): `RunicCoreTests` passes with the 4 tests below. CORE-3 lists cached debug meshes; slice 2 left them for their first user, GDB-4 (slice 8). `RenderFrame::physics` is not in the plan's RenderFrame (which has one `debug`): the physics layer toggles apart from the debug shapes; awaiting the owner |
-| CORE-8 | Process configuration | A setting resolves from each source in precedence order; an unknown key or a bad value is reported with its source | **Implemented** (slice 3, preview branch): `RunicCoreTests` passes with the 17 CORE-8 tests below (13 where asserts are compiled out); three decisions await the owner (file format, the `RUNIC_CFG_` prefix, `--set`), listed in the slice brief; awaiting the owner's review |
+| CORE-8 | Process configuration: typed settings read once at start from defaults, the module's JSON settings file (checked against its schema) and the command line (--key=value), in that order of precedence; no environment variables | A setting resolves from each source in precedence order; an unknown key or a bad value is reported with its source; an environment variable changes nothing | **Contract** (Phase A, slice 6; the preview's slice 3 version, built before RunicDocs v5 decided the formats, is reworked): `RunicCoreTests` with the 20 CORE-8 tests below |
 
 CORE-1's acceptance tests (`RunicCoreTests`): `PlainIds.*`, `Result.*`, `Assert.*`, `Log.*`, `LogDefaultSink.*`,
 `Time.*`, `WorldSpace.*`, `FixedContainers.*`, and Phase A's `Task.*`, `SpscQueue.*` and `MpscQueue.*` (order across
@@ -315,10 +325,12 @@ clock domain; percentiles; several threads; no allocation; a full registry) and 
 stream keeps nothing; two readers; a full ring; several publishing threads; no allocation).
 
 CORE-8's acceptance tests: `ProcessConfig.*` (defaults; each source wins over the ones before it; every kind from
-every source; the file's format; an unknown key and a bad value reported with their source, all at once; malformed
-lines and flags; `Describe`), `ProcessConfigFile.*` (the running process: the file `--config` names, the environment,
-an unreadable file) and `ProcessConfigDeathTest.*` (declaring twice, after the load, a bad key, a default outside its
-range).
+every source; a nested object is a deeper key; an unknown key and a bad value or JSON type reported with their source,
+all at once; JSON that does not parse, a file that is not an object, a key twice, malformed flags; `Describe` and
+`Modules`), `ProcessConfigFolder.*` (the running process: each module's file in the `--settings` folder, a problem
+names the file, an environment variable changes nothing, a missing folder, an unreadable file, no flag) and
+`ProcessConfigDeathTest.*` (declaring twice, after the load, a bad key, a key without its module, a default outside
+its range).
 
 ## Future extensions
 

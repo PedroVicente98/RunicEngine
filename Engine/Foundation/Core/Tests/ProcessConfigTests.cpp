@@ -14,17 +14,20 @@ using namespace Runic::Core;
 
 namespace {
 
+// CORE-8's acceptance tests (RunicDocs v5): defaults, then each module's JSON settings file checked against the
+// declared settings, then --key=value on the command line; never the environment.
+
 // The settings of an imaginary server, one of each kind and a few more to tell the sources apart.
 struct TestSettings {
     explicit TestSettings(ProcessConfig &config)
         : workers(config.DeclareInt("simulation.workers", 1, IntRange{1, 64}, "Worker threads")),
-          port(
-              config.DeclareInt("network.port", 7777, IntRange{1, 65535}, "The port to listen on")),
+          port(config.DeclareInt("network.port", 7777, IntRange{1, 65535}, "The port to listen on")),
           offset(config.DeclareInt("test.offset", 0, IntRange{-100, 100}, "A signed value")),
           overlay(config.DeclareBool("development.overlay", false, "Show the overlay")),
           strict(config.DeclareBool("development.strict", true, "Stop on a warning")),
           dataPath(config.DeclareText("paths.data", "Data", "Where cooked data is")),
-          name(config.DeclareText("server.name", "engine:test_server", "The server's name")) {}
+          name(config.DeclareText("server.name", "engine:test_server", "The server's name")),
+          listenPort(config.DeclareInt("server.listen.port", 7000, IntRange{1, 65535}, "A nested key")) {}
 
     IntSetting workers;
     IntSetting port;
@@ -33,6 +36,7 @@ struct TestSettings {
     BoolSetting strict;
     TextSetting dataPath;
     TextSetting name;
+    IntSetting listenPort;
 };
 
 std::vector<std::string> ProblemLines(const ProcessConfig &config) {
@@ -67,23 +71,20 @@ TEST(ProcessConfig, EachSourceWinsOverTheOnesBeforeIt) {
     ProcessConfig config;
     const TestSettings settings(config);
 
-    // workers is set by all three, port by the file and the environment, the path by the file
-    // alone, and the name by nothing.
-    const std::vector<std::string> environment = {"RUNIC_CFG_SIMULATION_WORKERS=3",
-                                                  "RUNIC_CFG_NETWORK_PORT=9000"};
-    const std::vector<std::string> arguments = {"RunicServer", "--set", "simulation.workers=4"};
+    // workers is set by the file and the command line, the path by the file alone, the name by nothing.
+    const std::vector<std::string> arguments = {"RunicServer", "--simulation.workers=4"};
+    const std::vector<SettingsFile> files = {
+        {"simulation", "Settings/simulation.json", R"({"workers": 2})"},
+        {"paths", "Settings/paths.json", R"({"data": "/srv/data"})"},
+    };
     ConfigInputs inputs;
-    inputs.fileText = "simulation.workers = 2\nnetwork.port = 8000\npaths.data = /srv/data\n";
-    inputs.fileName = "server.cfg";
-    inputs.environment = environment;
+    inputs.files = files;
     inputs.arguments = arguments;
 
     ASSERT_TRUE(config.Load(inputs));
 
     EXPECT_EQ(config.Get(settings.workers), 4);
     EXPECT_EQ(config.SourceOf(settings.workers), ConfigSource::CommandLine);
-    EXPECT_EQ(config.Get(settings.port), 9000);
-    EXPECT_EQ(config.SourceOf(settings.port), ConfigSource::Environment);
     EXPECT_EQ(config.Get(settings.dataPath), "/srv/data");
     EXPECT_EQ(config.SourceOf(settings.dataPath), ConfigSource::File);
     EXPECT_EQ(config.Get(settings.name), "engine:test_server");
@@ -94,32 +95,24 @@ TEST(ProcessConfig, EverySourceAloneSetsEveryKind) {
     {
         ProcessConfig config;
         const TestSettings settings(config);
+        const std::vector<SettingsFile> files = {
+            {"test", "test.json", R"({"offset": -42})"},
+            {"development", "development.json", R"({"overlay": true, "strict": false})"},
+            {"server", "server.json", R"({"name": "a b \"c\" é"})"},
+        };
         ConfigInputs inputs;
-        inputs.fileText = "test.offset = -42\ndevelopment.overlay = true\nserver.name = a b\n";
+        inputs.files = files;
         ASSERT_TRUE(config.Load(inputs));
         EXPECT_EQ(config.Get(settings.offset), -42);
         EXPECT_TRUE(config.Get(settings.overlay));
-        EXPECT_EQ(config.Get(settings.name), "a b");
-    }
-    {
-        ProcessConfig config;
-        const TestSettings settings(config);
-        const std::vector<std::string> environment = {"RUNIC_CFG_TEST_OFFSET=-42",
-                                                      "RUNIC_CFG_DEVELOPMENT_STRICT=false",
-                                                      "RUNIC_CFG_SERVER_NAME=a=b c"};
-        ConfigInputs inputs;
-        inputs.environment = environment;
-        ASSERT_TRUE(config.Load(inputs));
-        EXPECT_EQ(config.Get(settings.offset), -42);
         EXPECT_FALSE(config.Get(settings.strict));
-        EXPECT_EQ(config.Get(settings.name), "a=b c"); // everything after the first '='
-        EXPECT_EQ(config.SourceOf(settings.name), ConfigSource::Environment);
+        EXPECT_EQ(config.Get(settings.name), "a b \"c\" \xc3\xa9"); // JSON's escapes, UTF-8 kept
     }
     {
         ProcessConfig config;
         const TestSettings settings(config);
-        const std::vector<std::string> arguments = {
-            "--set", "test.offset=7", "--set", "development.overlay=true", "--set", "paths.data="};
+        const std::vector<std::string> arguments = {"--test.offset=7", "--development.overlay=true",
+                                                    "--paths.data=", "--server.name=a=b c"};
         ConfigInputs inputs;
         inputs.arguments = arguments;
         ASSERT_TRUE(config.Load(inputs));
@@ -127,45 +120,42 @@ TEST(ProcessConfig, EverySourceAloneSetsEveryKind) {
         EXPECT_TRUE(config.Get(settings.overlay));
         EXPECT_EQ(config.Get(settings.dataPath), ""); // an empty text is a value
         EXPECT_EQ(config.SourceOf(settings.dataPath), ConfigSource::CommandLine);
+        EXPECT_EQ(config.Get(settings.name), "a=b c"); // everything after the first '='
     }
 }
 
-TEST(ProcessConfig, AFileIsKeyValueLinesWithCommentsAndBlankLines) {
+TEST(ProcessConfig, ANestedObjectIsADeeperKey) {
     ProcessConfig config;
     const TestSettings settings(config);
+    const std::vector<SettingsFile> files = {
+        {"server", "server.json", R"({"name": "engine:test", "listen": {"port": 9000}})"},
+    };
     ConfigInputs inputs;
-    inputs.fileText = "# The test server\r\n"
-                      "\r\n"
-                      "   simulation.workers=8   \r\n"
-                      "\t# indented comment\n"
-                      "server.name =   engine:test # not a comment here  \n"
-                      "paths.data = C:\\Runic Data\\cooked"; // no line end after the last line
+    inputs.files = files;
     ASSERT_TRUE(config.Load(inputs));
-    EXPECT_EQ(config.Get(settings.workers), 8);
-    EXPECT_EQ(config.Get(settings.name), "engine:test # not a comment here");
-    EXPECT_EQ(config.Get(settings.dataPath), "C:\\Runic Data\\cooked");
+    EXPECT_EQ(config.Get(settings.listenPort), 9000);
+    EXPECT_EQ(config.SourceOf(settings.listenPort), ConfigSource::File);
 }
 
 TEST(ProcessConfig, AnUnknownKeyIsReportedWithItsSource) {
     ProcessConfig config;
     const TestSettings settings(config);
-    const std::vector<std::string> environment = {"RUNIC_CFG_SIMULATION_WORKER=2", "PATH=/usr/bin",
-                                                  "RUNIC_ENGINE_DIR=/somewhere"};
-    const std::vector<std::string> arguments = {"--quit-after", "10", "--set", "network.prot=1"};
+    const std::vector<std::string> arguments = {"--quit-after", "10", "--network.prot=1", "--headless"};
+    const std::vector<SettingsFile> files = {
+        {"simulation", "Settings/simulation.json", R"({"workers": 2, "wokers": 3})"},
+        {"server", "Settings/server.json", R"({"listen": {"prot": 1}})"},
+    };
     ConfigInputs inputs;
-    inputs.fileText = "simulation.workers = 2\nsimulation.wokers = 3\n";
-    inputs.fileName = "server.cfg";
-    inputs.environment = environment;
+    inputs.files = files;
     inputs.arguments = arguments;
 
     const Result<void> loaded = config.Load(inputs);
 
     ASSERT_FALSE(loaded);
     EXPECT_EQ(ProblemLines(config),
-              (std::vector<std::string>{
-                  "server.cfg:2: unknown setting 'simulation.wokers'",
-                  "environment RUNIC_CFG_SIMULATION_WORKER: names no setting",
-                  "command line --set network.prot=1: unknown setting 'network.prot'"}));
+              (std::vector<std::string>{"Settings/simulation.json (wokers): unknown setting 'simulation.wokers'",
+                                        "Settings/server.json (listen.prot): unknown setting 'server.listen.prot'",
+                                        "command line --network.prot=1: unknown setting 'network.prot'"}));
     // The error carries the same lines, so a program that only logs it says everything.
     const std::string &message = loaded.GetError().message;
     EXPECT_NE(message.find("3 configuration problem(s)"), std::string::npos);
@@ -179,33 +169,33 @@ TEST(ProcessConfig, AnUnknownKeyIsReportedWithItsSource) {
 TEST(ProcessConfig, ABadValueIsReportedWithItsSource) {
     ProcessConfig config;
     const TestSettings settings(config);
-    const std::vector<std::string> environment = {"RUNIC_CFG_DEVELOPMENT_OVERLAY=yes",
-                                                  "RUNIC_CFG_NETWORK_PORT=70000"};
-    const std::vector<std::string> arguments = {"--set", "test.offset=1.5",
-                                                "--set", "development.strict=TRUE",
-                                                "--set", "network.port=99999999999999999999"};
+    const std::vector<std::string> arguments = {"--test.offset=1.5", "--development.strict=TRUE",
+                                                "--network.port=99999999999999999999"};
+    const std::vector<SettingsFile> files = {
+        {"simulation", "simulation.json", R"({"workers": "many"})"},
+        {"network", "network.json", R"({"port": 70000})"},
+        {"development", "development.json", R"({"overlay": "yes", "strict": 1})"},
+        {"test", "test.json", R"({"offset": 2.5})"},
+        {"paths", "paths.json", R"({"data": {"cooked": "x"}})"},
+    };
     ConfigInputs inputs;
-    inputs.fileText = "simulation.workers = many\nsimulation.workers.count = 2\ntest.offset =\n";
-    inputs.fileName = "server.cfg";
-    inputs.environment = environment;
+    inputs.files = files;
     inputs.arguments = arguments;
 
     ASSERT_FALSE(config.Load(inputs));
 
-    EXPECT_EQ(
-        ProblemLines(config),
-        (std::vector<std::string>{
-            "server.cfg:1: simulation.workers: 'many' is not a whole number",
-            "server.cfg:2: unknown setting 'simulation.workers.count'",
-            "server.cfg:3: test.offset: '' is not a whole number",
-            "environment RUNIC_CFG_DEVELOPMENT_OVERLAY: development.overlay: 'yes' is not true "
-            "or false",
-            "environment RUNIC_CFG_NETWORK_PORT: network.port: 70000 is outside 1 to 65535",
-            "command line --set test.offset=1.5: test.offset: '1.5' is not a whole number",
-            "command line --set development.strict=TRUE: development.strict: 'TRUE' is not true "
-            "or false",
-            "command line --set network.port=99999999999999999999: network.port: "
-            "99999999999999999999 is outside 1 to 65535"}));
+    EXPECT_EQ(ProblemLines(config),
+              (std::vector<std::string>{
+                  "simulation.json (workers): simulation.workers: a string is not a whole number",
+                  "network.json (port): network.port: 70000 is outside 1 to 65535",
+                  "development.json (overlay): development.overlay: a string is not true or false",
+                  "development.json (strict): development.strict: a number is not true or false",
+                  "test.json (offset): test.offset: a number with a fraction is not a whole number",
+                  "paths.json (data): paths.data: an object is not a string",
+                  "command line --test.offset=1.5: test.offset: '1.5' is not a whole number",
+                  "command line --development.strict=TRUE: development.strict: 'TRUE' is not true or false",
+                  "command line --network.port=99999999999999999999: network.port: 99999999999999999999 is "
+                  "outside 1 to 65535"}));
     // A bad value changes nothing: the setting keeps what an earlier source or its default gave.
     EXPECT_EQ(config.Get(settings.workers), 1);
     EXPECT_EQ(config.SourceOf(settings.workers), ConfigSource::Default);
@@ -213,48 +203,47 @@ TEST(ProcessConfig, ABadValueIsReportedWithItsSource) {
     EXPECT_TRUE(config.Get(settings.strict));
 }
 
-TEST(ProcessConfig, MalformedLinesAndFlagsAreReported) {
+TEST(ProcessConfig, MalformedFilesAndFlagsAreReported) {
     {
         ProcessConfig config;
         const TestSettings settings(config);
-        const std::vector<std::string> arguments = {"--set", "simulation.workers", "--set", "=3",
-                                                    "--set"};
+        const std::vector<SettingsFile> files = {
+            {"simulation", "simulation.json", "{\n  \"workers\": 2,\n  \"workers\" 3\n}"},
+            {"network", "network.json", "[1, 2]"},
+            {"test", "test.json", R"({"offset": 1, "offset": 2})"},
+        };
         ConfigInputs inputs;
-        inputs.fileText = "simulation.workers 2\n= 5\nnetwork.port = 1\nnetwork.port = 2\n";
-        inputs.arguments = arguments;
+        inputs.files = files;
         ASSERT_FALSE(config.Load(inputs));
-        EXPECT_EQ(ProblemLines(config),
-                  (std::vector<std::string>{
-                      "configuration file:1: 'simulation.workers 2' is not a 'key = value' line",
-                      "configuration file:2: '= 5' is not a 'key = value' line",
-                      "configuration file:4: network.port is already set on line 3",
-                      "command line --set simulation.workers: is not 'key=value'",
-                      "command line --set =3: is not 'key=value'",
-                      "command line --set: needs 'key=value'"}));
-        EXPECT_EQ(config.Get(settings.port), 1); // the first line stands
+        const std::vector<std::string> lines = ProblemLines(config);
+        ASSERT_EQ(lines.size(), 3u);
+        EXPECT_TRUE(lines[0].starts_with("simulation.json:3:")) << lines[0]; // the line of the error
+        EXPECT_NE(lines[0].find("is not JSON"), std::string::npos) << lines[0];
+        EXPECT_EQ(lines[1], "network.json: the file is not a JSON object");
+        EXPECT_EQ(lines[2], "test.json (offset): test.offset is set twice in the file");
+        EXPECT_EQ(config.Get(settings.workers), 1); // a file that is not JSON sets nothing
+        EXPECT_EQ(config.Get(settings.offset), 1);  // the first stands
     }
     {
         ProcessConfig config;
         const TestSettings settings(config);
-        const std::vector<std::string> arguments = {"--config"};
-        const std::vector<std::string> environment = {"RUNIC_CFG_NETWORK_PORT"};
+        const std::vector<std::string> arguments = {"--simulation.workers", "4", "--=3", "--settings"};
         ConfigInputs inputs;
         inputs.arguments = arguments;
-        inputs.environment = environment;
         ASSERT_FALSE(config.Load(inputs));
         EXPECT_EQ(ProblemLines(config),
-                  (std::vector<std::string>{
-                      "environment RUNIC_CFG_NETWORK_PORT: has no value",
-                      "command line --config: needs the path of a configuration file"}));
+                  (std::vector<std::string>{"command line --simulation.workers: needs --key=value",
+                                            "command line --=3: needs --key=value",
+                                            "command line --settings: needs the folder of the settings files"}));
+        EXPECT_EQ(config.Get(settings.workers), 1);
     }
 }
 
 TEST(ProcessConfig, TheLastSetOnTheCommandLineWins) {
     ProcessConfig config;
     const TestSettings settings(config);
-    const std::vector<std::string> arguments = {"--set",    "simulation.workers=2",
-                                                "--config", "ignored-by-load.cfg",
-                                                "--set",    "simulation.workers=6"};
+    const std::vector<std::string> arguments = {"--simulation.workers=2", "--settings", "ignored-by-load",
+                                                "--simulation.workers=6"};
     ConfigInputs inputs;
     inputs.arguments = arguments;
     ASSERT_TRUE(config.Load(inputs));
@@ -264,13 +253,14 @@ TEST(ProcessConfig, TheLastSetOnTheCommandLineWins) {
 TEST(ProcessConfig, DescribeListsEverySettingWithItsValueAndSource) {
     ProcessConfig config;
     const TestSettings settings(config);
-    const std::vector<std::string> arguments = {"--set", "development.overlay=true"};
+    const std::vector<std::string> arguments = {"--development.overlay=true"};
+    const std::vector<SettingsFile> files = {{"simulation", "simulation.json", R"({"workers": 12})"}};
     ConfigInputs inputs;
-    inputs.fileText = "simulation.workers = 12\n";
+    inputs.files = files;
     inputs.arguments = arguments;
     ASSERT_TRUE(config.Load(inputs));
 
-    ASSERT_EQ(config.Count(), 7u);
+    ASSERT_EQ(config.Count(), 8u);
     const SettingInfo workers = config.Describe(settings.workers.Index());
     EXPECT_EQ(workers.key, "simulation.workers");
     EXPECT_EQ(workers.help, "Worker threads");
@@ -288,12 +278,11 @@ TEST(ProcessConfig, DescribeListsEverySettingWithItsValueAndSource) {
     EXPECT_EQ(name.value, "engine:test_server");
     EXPECT_EQ(name.source, ConfigSource::Default);
 
+    EXPECT_EQ(config.Modules(),
+              (std::vector<std::string>{"simulation", "network", "test", "development", "paths", "server"}));
     EXPECT_EQ(ConfigSourceName(ConfigSource::Default), "default");
     EXPECT_EQ(ConfigSourceName(ConfigSource::File), "file");
-    EXPECT_EQ(ConfigSourceName(ConfigSource::Environment), "environment");
     EXPECT_EQ(ConfigSourceName(ConfigSource::CommandLine), "command line");
-    EXPECT_EQ(ProcessConfig::EnvironmentName("simulation.max_catch_up"),
-              "RUNIC_CFG_SIMULATION_MAX_CATCH_UP");
 }
 
 #if !defined(_WIN32)
@@ -302,72 +291,95 @@ TEST(ProcessConfig, DescribeListsEverySettingWithItsValueAndSource) {
 
 namespace {
 
-// A configuration file in the test's temporary folder, removed with the fixture.
-class ProcessConfigFile : public testing::Test {
+// A settings folder in the test's temporary folder, removed with the fixture.
+class ProcessConfigFolder : public testing::Test {
   protected:
     void SetUp() override {
-        m_Path = std::filesystem::temp_directory_path() /
-                 ("runic_config_test_" + std::to_string(::getpid()) + ".cfg");
+        m_Folder = std::filesystem::temp_directory_path() / ("runic_settings_test_" + std::to_string(::getpid()));
+        std::filesystem::create_directories(m_Folder);
     }
     void TearDown() override {
-        std::filesystem::remove(m_Path);
-        ::unsetenv("RUNIC_CFG_NETWORK_PORT");
-        ::unsetenv("RUNIC_CFG_NO_SUCH_SETTING");
+        std::filesystem::remove_all(m_Folder);
+        ::unsetenv("RUNIC_CFG_SIMULATION_WORKERS");
+        ::unsetenv("SIMULATION_WORKERS");
+        ::unsetenv("simulation.workers");
     }
-    void Write(const std::string &text) const {
-        std::ofstream file(m_Path, std::ios::binary);
+    void Write(const std::string &module, const std::string &text) const {
+        std::ofstream file(m_Folder / (module + ".json"), std::ios::binary);
         file << text;
     }
 
-    std::filesystem::path m_Path;
+    std::filesystem::path m_Folder;
 };
 
 } // namespace
 
-TEST_F(ProcessConfigFile, LoadForProcessReadsTheFileTheEnvironmentAndTheCommandLine) {
-    Write("simulation.workers = 2\nnetwork.port = 8000\npaths.data = /srv/data\n");
-    ::setenv("RUNIC_CFG_NETWORK_PORT", "9000", 1);
+TEST_F(ProcessConfigFolder, LoadForProcessReadsEachModulesFileThenTheCommandLine) {
+    Write("simulation", R"({"workers": 2})");
+    Write("network", R"({"port": 8000})");
+    Write("paths", R"({"data": "/srv/data"})");
+    Write("unrelated", R"({"anything": 1})"); // another process's module: not read
 
     ProcessConfig config;
     const TestSettings settings(config);
-    const std::vector<std::string> arguments = {"RunicServer", "--config", m_Path.string(), "--set",
-                                                "simulation.workers=4"};
+    const std::vector<std::string> arguments = {"RunicServer", "--settings", m_Folder.string(),
+                                                "--simulation.workers=4"};
     const Result<void> loaded = config.LoadForProcess(arguments);
 
     ASSERT_TRUE(loaded) << loaded.GetError().message;
     EXPECT_EQ(config.Get(settings.workers), 4);
-    EXPECT_EQ(config.Get(settings.port), 9000);
+    EXPECT_EQ(config.Get(settings.port), 8000);
     EXPECT_EQ(config.Get(settings.dataPath), "/srv/data");
     EXPECT_EQ(config.SourceOf(settings.dataPath), ConfigSource::File);
+    EXPECT_EQ(config.SourceOf(settings.offset), ConfigSource::Default); // no test.json: its defaults
 }
 
-TEST_F(ProcessConfigFile, AProblemInTheProcessSourcesNamesTheFileAndTheVariable) {
-    Write("simulation.workers = 0\n");
-    ::setenv("RUNIC_CFG_NO_SUCH_SETTING", "1", 1);
-
+TEST_F(ProcessConfigFolder, AProblemInAFileNamesTheFile) {
+    Write("simulation", R"({"workers": 0})");
     ProcessConfig config;
     const TestSettings settings(config);
-    const std::vector<std::string> arguments = {"--config", m_Path.string()};
+    const std::vector<std::string> arguments = {"--settings", m_Folder.string()};
     ASSERT_FALSE(config.LoadForProcess(arguments));
-
-    EXPECT_EQ(
-        ProblemLines(config),
-        (std::vector<std::string>{m_Path.string() + ":1: simulation.workers: 0 is outside 1 to 64",
-                                  "environment RUNIC_CFG_NO_SUCH_SETTING: names no setting"}));
+    EXPECT_EQ(ProblemLines(config), (std::vector<std::string>{(m_Folder / "simulation.json").string() +
+                                                              " (workers): simulation.workers: 0 is outside 1 to 64"}));
 }
 
-TEST_F(ProcessConfigFile, AFileThatCannotBeReadIsReported) {
+// CORE-8's Done when: an environment variable changes nothing.
+TEST_F(ProcessConfigFolder, AnEnvironmentVariableChangesNothing) {
+    ::setenv("RUNIC_CFG_SIMULATION_WORKERS", "9", 1); // version 4's form
+    ::setenv("SIMULATION_WORKERS", "9", 1);
+    ::setenv("simulation.workers", "9", 1);
     ProcessConfig config;
     const TestSettings settings(config);
-    const std::vector<std::string> arguments = {"--config", m_Path.string()}; // never written
+    const std::vector<std::string> arguments = {"RunicServer", "--settings", m_Folder.string()};
+    ASSERT_TRUE(config.LoadForProcess(arguments));
+    EXPECT_EQ(config.Get(settings.workers), 1);
+    EXPECT_EQ(config.SourceOf(settings.workers), ConfigSource::Default);
+}
+
+TEST_F(ProcessConfigFolder, AFolderThatDoesNotExistIsReported) {
+    ProcessConfig config;
+    const TestSettings settings(config);
+    const std::filesystem::path missing = m_Folder / "missing";
+    const std::vector<std::string> arguments = {"--settings", missing.string()};
+    ASSERT_FALSE(config.LoadForProcess(arguments));
+    EXPECT_EQ(ProblemLines(config), (std::vector<std::string>{"command line --settings " + missing.string() +
+                                                              ": the folder does not exist"}));
+}
+
+TEST_F(ProcessConfigFolder, AFileThatCannotBeReadIsReported) {
+    std::filesystem::create_directories(m_Folder / "simulation.json"); // a folder where the file should be
+    ProcessConfig config;
+    const TestSettings settings(config);
+    const std::vector<std::string> arguments = {"--settings", m_Folder.string()};
     ASSERT_FALSE(config.LoadForProcess(arguments));
     EXPECT_EQ(ProblemLines(config),
-              (std::vector<std::string>{"command line --config " + m_Path.string() +
-                                        ": the file cannot be read"}));
+              (std::vector<std::string>{(m_Folder / "simulation.json").string() + ": the file cannot be read"}));
     EXPECT_EQ(config.Get(settings.workers), 1);
 }
 
-TEST_F(ProcessConfigFile, NoFlagMeansNoFile) {
+TEST_F(ProcessConfigFolder, NoFlagMeansNoFiles) {
+    Write("simulation", R"({"workers": 2})");
     ProcessConfig config;
     const TestSettings settings(config);
     const std::vector<std::string> arguments = {"RunicServer", "--quit-after", "60"};
@@ -396,6 +408,11 @@ TEST(ProcessConfigDeathTest, AKeyMustBeLowercaseWordsJoinedByDots) {
     EXPECT_DEATH(config.DeclareBool("Test.Flag", false, ""), "lowercase words");
     EXPECT_DEATH(config.DeclareBool("test..flag", false, ""), "lowercase words");
     EXPECT_DEATH(config.DeclareBool("test.", false, ""), "lowercase words");
+}
+
+TEST(ProcessConfigDeathTest, AKeyNamesItsModuleAndASetting) {
+    ProcessConfig config;
+    EXPECT_DEATH(config.DeclareBool("workers", false, ""), "lowercase words");
 }
 
 TEST(ProcessConfigDeathTest, ADefaultOutsideItsRangeIsAProgrammingError) {
