@@ -19,7 +19,7 @@ was built, how the code is organized, how to read and run it, the decisions take
 | G1 · RunicGame on the Engine | GAME-0 (RunicGame) | Done (10 December 2026) | [slice-G1](slice-G1-runicgame-on-the-engine.md) |
 | 2 · Render device | REN-1 | Done (10 December 2026) | [slice-02](slice-02-render-device.md) |
 | 3 · Shaders | REN-2 | Done (11 December 2026) | [slice-03](slice-03-shaders.md) |
-| 4 · First lit scene | REN-3 | Not started | — |
+| 4 · First lit scene | REN-3 | Done (17 December 2026) | [slice-04](slice-04-first-lit-scene.md) |
 | 5 · Debug drawing and the overlay | CORE-3, REN-4, DEV-1 | Not started | — |
 | 6 · Fixed-step clock | SIM-1, CORE-2, CORE-8, DEV-4 | Not started | — |
 | 7 · ECS and world coordinates | ECS-1, ECS-2, WORLD-1, EVT-1 | Not started | — |
@@ -53,5 +53,9 @@ Collected here as they come up, and repeated in the slice notes.
   threading design's P1, P2 and P4 are adopted provisionally (the artifact "Runic Desenho de threads").
 - Slice 2: look at RunicClient's triangle on your display (not checked visually by me). CI now installs lavapipe and
   the validation layer, and requires them for the GPU tests.
+- Slice 3: whether Godot's tables (built-ins, keywords, render modes) may keep their literal names as data rows under
+  the named-values rule; RunicClient's triangle by eye.
+- Slice 4: the same named-values question for the scene shader's tables (explained simply in the slice note); the
+  first lit scene by eye at the end of the phase, with the test guide.
 - Pushes: `main` in the four repositories (the preview merges of 2026-12-10) and every `phase/a` branch are local
   only; nothing is pushed without your OK.
