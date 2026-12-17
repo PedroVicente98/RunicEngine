@@ -103,7 +103,7 @@ buffer and destroyed when let go.
 
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
-| EVT-1 | Typed tick-safe event buffers and readers, multi-consumer delivery, stable event IDs (SimulationId plus sequence) | Two consumers read the same fact; IDs stay stable on replay | **Implemented** (slice 4, preview branch): `RunicEventsTests` passes with the 16 tests below; awaiting the owner's review |
+| EVT-1 | Typed tick-safe event buffers and readers, multi-consumer delivery, stable event IDs (SimulationId plus sequence) | Two consumers read the same fact; IDs stay stable on replay | **Implemented** (slice 4, preview branch): `RunicEventsTests` passes with the 16 tests below. Reviewed in Phase A's slice 7 against RunicDocs v5 and kept as built; RunicServer's `--ecs-demo` shows one fact read by two consumers with the same ID |
 
 EVT-1's acceptance tests: `EventBuffer.*` (a fact is not readable before the flush; two consumers read the same fact
 with the same ID; each event once, in order; a slower consumer keeps its events across flushes; read events are let
