@@ -65,6 +65,7 @@ class PhysicsPanelTest : public ::testing::Test {
         io.DeltaTime = 1.0f / 60.0f;
         // No renderer backend: say the renderer takes textures, so ImGui builds the font atlas as it needs it.
         io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.IniFilename = nullptr; // no imgui.ini left where the tests run
     }
     void TearDown() override { ImGui::DestroyContext(m_Context); }
 
