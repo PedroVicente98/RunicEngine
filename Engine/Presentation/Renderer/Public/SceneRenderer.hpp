@@ -88,6 +88,12 @@ class SceneRenderer {
     // and draw batched: one draw per batch and primitive, one per cached mesh instance.
     void SetDebugGeometry(const RenderData::DebugGeometry &geometry,
                           const RenderData::DebugMeshLibrary *library = nullptr);
+    // The physics geometry layer's own geometry (slice 11; RunicDocs › Render data › Physics geometry):
+    // collision bodies and shapes as Physics extracts them, drawn as SetDebugGeometry's are (its
+    // Overlay batch over the scene: "see what the server sees") and toggled apart as
+    // DebugLayer::Physics.
+    void SetPhysicsGeometry(const RenderData::DebugGeometry &geometry,
+                            const RenderData::DebugMeshLibrary *library = nullptr);
     void SetDebugLayerVisible(DebugLayer layer, bool visible); // every layer starts visible
     bool IsDebugLayerVisible(DebugLayer layer) const;
     void SetViewMode(ViewMode mode);

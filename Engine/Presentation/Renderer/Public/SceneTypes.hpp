@@ -115,9 +115,11 @@ struct CameraSpec {
 enum class ViewMode : std::uint8_t { Normal, Unshaded, Wireframe, Overdraw };
 
 // The debug layers (REN-4; RunicDocs › Render data › Debug layers): one per kind of render data,
-// each drawn simply and toggled on or off. Stage A has the debug shapes; later rungs add theirs.
-enum class DebugLayer : std::uint8_t { Shapes };
-inline constexpr std::size_t kDebugLayerCount = 1;
+// each drawn simply and toggled on or off. Shapes: the debug geometry of SetDebugGeometry; Physics:
+// the physics geometry of SetPhysicsGeometry (slice 11: collision as Physics draws it). Later rungs
+// add theirs.
+enum class DebugLayer : std::uint8_t { Shapes, Physics };
+inline constexpr std::size_t kDebugLayerCount = 2;
 
 // What one kind of pass drew (Godot's viewport render info): the objects in it, their primitives
 // (triangles, lines) and the draw calls.

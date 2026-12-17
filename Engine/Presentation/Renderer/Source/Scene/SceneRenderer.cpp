@@ -87,7 +87,7 @@ struct SceneRenderer::Impl {
     explicit Impl(RenderDevice &device)
         : device(device), textures(device), materials(device), meshes(device), sceneShader(device),
           forward(device, textures, materials, sceneShader), debugLayers(device, sceneShader, textures, meshes),
-          blit(device) {
+          physicsLayer(device, sceneShader, textures, meshes), blit(device) {
         layersVisible.fill(kLayerVisible);
     }
 
@@ -103,6 +103,7 @@ struct SceneRenderer::Impl {
     SceneShaderForwardClustered sceneShader;
     Detail::RenderForwardClustered forward;
     Detail::DebugLayerRenderer debugLayers;
+    Detail::DebugLayerRenderer physicsLayer; // the physics geometry (slice 11)
     Detail::ScreenBlit blit;
 
     HandlePool<std::shared_ptr<SceneShaderForwardClustered::ShaderData>> shaderData;
@@ -156,6 +157,9 @@ Core::Result<std::unique_ptr<SceneRenderer>> SceneRenderer::Create(RenderDevice 
     }
     if (Core::Result<void> debug = impl->debugLayers.Initialize(); !debug) {
         return Core::Fail("the debug layers: " + debug.GetError().message);
+    }
+    if (Core::Result<void> physics = impl->physicsLayer.Initialize(); !physics) {
+        return Core::Fail("the physics geometry layer: " + physics.GetError().message);
     }
     if (Core::Result<void> blit = impl->blit.Initialize(); !blit) {
         return Core::Fail("the screen blit: " + blit.GetError().message);
@@ -307,6 +311,9 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
     if (d.layersVisible[static_cast<std::size_t>(DebugLayer::Shapes)]) {
         d.debugLayers.AppendElements(camera, renderTarget->size, data.alpha, d.stats);
     }
+    if (d.layersVisible[static_cast<std::size_t>(DebugLayer::Physics)]) {
+        d.physicsLayer.AppendElements(camera, renderTarget->size, data.alpha, d.stats);
+    }
     d.forward.Render(data, *renderTarget, d.viewMode, d.stats);
 }
 
@@ -444,6 +451,11 @@ std::uint32_t SceneRenderer::PresentedShapeCount() const {
 void SceneRenderer::SetDebugGeometry(const RenderData::DebugGeometry &geometry,
                                      const RenderData::DebugMeshLibrary *library) {
     m_Impl->debugLayers.Set(geometry, library);
+}
+
+void SceneRenderer::SetPhysicsGeometry(const RenderData::DebugGeometry &geometry,
+                                       const RenderData::DebugMeshLibrary *library) {
+    m_Impl->physicsLayer.Set(geometry, library);
 }
 
 void SceneRenderer::SetDebugLayerVisible(DebugLayer layer, bool visible) {

@@ -248,6 +248,26 @@ TEST_F(DebugLayerTest, AHiddenLayerDrawsNothing) {
     ExpectValidationClean(*test.device);
 }
 
+TEST_F(DebugLayerTest, ThePhysicsGeometryIsItsOwnLayer) {
+    // Slice 11: the physics geometry draws like the debug shapes, over the scene from its Overlay batch, and hides
+    // apart from them.
+    RUNIC_REQUIRE_RENDERER();
+    DebugGeometry physics;
+    DebugDraw overlay(physics, DebugBatch::Overlay);
+    CenterTriangle(overlay, -5.0f, PackABGR(0, 255, 0));
+    renderer->SetPhysicsGeometry(physics);
+    EXPECT_TRUE(renderer->IsDebugLayerVisible(DebugLayer::Physics));
+    EXPECT_GE(Center(Draw()).g, kOpaque - kTolerance);
+    renderer->SetDebugLayerVisible(DebugLayer::Shapes, false); // the shapes' switch leaves it drawn
+    EXPECT_GE(Center(Draw()).g, kOpaque - kTolerance);
+    renderer->SetDebugLayerVisible(DebugLayer::Physics, false);
+    EXPECT_LE(Center(Draw()).g, kTolerance);
+    EXPECT_EQ(renderer->LastRenderStats().debug.drawCalls, 0u);
+    renderer->SetDebugLayerVisible(DebugLayer::Shapes, true);
+    renderer->SetDebugLayerVisible(DebugLayer::Physics, true);
+    ExpectValidationClean(*test.device);
+}
+
 TEST_F(DebugLayerTest, UnshadedShowsTheAlbedo) {
     RUNIC_REQUIRE_RENDERER();
     Square(-3.0f, 5.0f, Math::Vec3(0.6f)); // sRGB 0.6: 153
