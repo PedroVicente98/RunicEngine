@@ -211,7 +211,7 @@ AboutPanel::AboutPanel(EditorUI::EditorUILayer &shell) : m_Shell(shell) {
     m_Spec.title = kAboutTitle;
     m_Spec.icon = EditorUI::kIconInfo;
     m_Spec.menu = kHelpMenu;
-    m_Spec.slot = EditorUI::DockSlot::Right;
+    m_Spec.slot = EditorUI::DockSlot::Bottom;
 }
 
 void AboutPanel::Draw() {

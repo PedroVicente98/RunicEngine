@@ -42,6 +42,7 @@ constexpr float kBottomDockRatio = 0.25f;
 // The title bar: the window's edges resize it, the buttons are square.
 constexpr float kResizeBorderPx = 6.0f;
 constexpr float kTitleBarButtonScale = 2.0f; // a button is this many font heights wide
+constexpr const char *kImGuiTabIdName = "#TAB"; // ImGui 1.93.1 names a window's tab with it
 constexpr float kTitleBarButtons = 3.0f;     // minimize, maximize, close
 constexpr const char *kTitleGap = " ";
 constexpr char kMenuSeparator = '/';
@@ -108,6 +109,7 @@ struct EditorUILayer::Impl {
     float titleBarHeight = 0.0f;
     float dragMinX = 0.0f;
     float dragMaxX = 0.0f;
+    bool defaultLayoutThisFrame = false; // the default layout was built this frame
 
     Impl(EditorUILayerSpec layerSpec)
         : spec(std::move(layerSpec)),
@@ -213,10 +215,13 @@ struct EditorUILayer::Impl {
         }
         dragMinX = ImGui::GetCursorPosX();
         titleBarHeight = ImGui::GetWindowHeight();
-        dragMaxX = ImGui::GetWindowWidth();
+        // The buttons end at the menu bar's content edge; the spaces between them count too.
+        const float contentEdge = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+        dragMaxX = contentEdge;
         if (customTitleBar) {
             const float button = ImGui::GetFontSize() * kTitleBarButtonScale;
-            dragMaxX -= button * kTitleBarButtons;
+            const float spacing = ImGui::GetStyle().ItemSpacing.x;
+            dragMaxX = contentEdge - button * kTitleBarButtons - spacing * (kTitleBarButtons - 1);
             ImGui::SetCursorPosX(dragMaxX);
             if (ImGui::Button(IconText(kIconMinus).c_str(), ImVec2(button, 0.0f))) {
                 window->Minimize();
@@ -268,9 +273,19 @@ struct EditorUILayer::Impl {
             }
         }
         nodes[DockSlot::Center] = center;
+        std::map<DockSlot, ImGuiID> firstTab;
         for (std::size_t i = 0; i < panels.Count(); ++i) {
             const PanelSpec &panel = panels.At(i).Spec();
-            ImGui::DockBuilderDockWindow(PanelRegistry::WindowName(panel).c_str(), nodes[panel.slot]);
+            const std::string window = PanelRegistry::WindowName(panel);
+            ImGui::DockBuilderDockWindow(window.c_str(), nodes[panel.slot]);
+            // ImGui's tab ID for a window: "#TAB" in the window's ID stack (ImGuiWindow's constructor).
+            firstTab.try_emplace(panel.slot, ImHashStr(kImGuiTabIdName, 0, ImHashStr(window.c_str())));
+        }
+        // Panels sharing a slot open on the first one added (the program's order), not on whichever ImGui picks.
+        for (const auto &[slot, tab] : firstTab) {
+            if (ImGuiDockNode *node = ImGui::DockBuilderGetNode(nodes[slot])) {
+                node->SelectedTabId = tab;
+            }
         }
         ImGui::DockBuilderFinish(dockSpace);
     }
@@ -292,7 +307,11 @@ struct EditorUILayer::Impl {
                 }
             }
             bool open = true;
-            if (ImGui::Begin(PanelRegistry::WindowName(panelSpec).c_str(), &open)) {
+            // On the default layout's first frame no panel takes the focus as it appears, so each slot opens on the
+            // tab the layout chose; later a panel opened from the menu comes to the front.
+            const ImGuiWindowFlags flags =
+                defaultLayoutThisFrame ? ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_None;
+            if (ImGui::Begin(PanelRegistry::WindowName(panelSpec).c_str(), &open, flags)) {
                 panel.Draw();
                 stats.panelsDrawn++;
             }
@@ -593,6 +612,7 @@ void EditorUILayer::OnUpdate(const Application::FrameTime &time) {
     impl.DrawTitleBar();
 
     const ImGuiID dockSpace = ImGui::GetID(kDockSpaceName);
+    impl.defaultLayoutThisFrame = impl.defaultLayoutWanted;
     if (impl.defaultLayoutWanted) {
         impl.BuildDefaultLayout(dockSpace);
         impl.defaultLayoutWanted = false;
