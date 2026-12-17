@@ -21,11 +21,16 @@ inline constexpr std::uint32_t kScancodeF1 = 58;
 inline constexpr std::uint32_t kScancodeF2 = 59;
 inline constexpr std::uint32_t kScancodeF3 = 60;
 
+// The UI's size when it has no screen (a texture, or no device).
+inline constexpr std::uint32_t kDefaultWidth = 1280;
+inline constexpr std::uint32_t kDefaultHeight = 720;
+
 struct DevOverlaySpec {
     // Where Record draws, and the screen whose size the UI takes. Without a device the overlay
     // still builds its UI each frame (tests), and Record draws nothing.
     Renderer::RenderDevice *device = nullptr;
     Renderer::ScreenId screen;
+    Renderer::Extent size{kDefaultWidth, kDefaultHeight}; // the UI's size in pixels without a screen
     // Whose debug layers, view mode and render info the page shows; none hides that part.
     Renderer::SceneRenderer *scene = nullptr;
     std::uint32_t toggleKey = kScancodeF1;      // shows and hides the overlay
@@ -56,6 +61,9 @@ class DevOverlayLayer final : public Application::Layer {
     // Draws the UI the last OnUpdate built into a draw list open on the spec's screen this frame
     // (DrawListBeginForScreen), over what is already there; nothing while hidden.
     void Record(Renderer::DrawListId list);
+    // The same into a draw list on a framebuffer of that format (a texture: tests, captures), at
+    // the spec's size.
+    void Record(Renderer::DrawListId list, const Renderer::FramebufferFormat &format);
     // The screen to draw on, when it is created after the overlay (or rebuilt).
     void SetScreen(Renderer::ScreenId screen);
 

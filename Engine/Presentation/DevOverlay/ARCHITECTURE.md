@@ -7,7 +7,7 @@ Source: RunicDocs › Architecture › Repositories, build targets and processes
 Application and LayerStack (Engine) (`OnDevUI`, the overlays of a client); Debug drawing (Engine) (the debug layers
 and the overlay, step 10); Render data, extraction and world UI (Debug layers come first); Tools (Engine) (Debug
 layers, Renderer view modes); Client runtime (Development builds); Modules, work packages and the implementation
-contract (DEV-1). Status: **DEV-1 contract** (Phase A, slice 5). The folder map is [README.md](README.md); the package
+contract (DEV-1). Status: **DEV-1 implemented** (Phase A, slice 5). The folder map is [README.md](README.md); the package
 is [RunicEngine#208](https://github.com/PedroVicente98/RunicEngine/issues/208).
 
 ## Purpose
@@ -23,7 +23,7 @@ Namespace `Runic::DevOverlay`. No ImGui type appears in a public header.
 
 | Header | Holds |
 | --- | --- |
-| `DevOverlayLayer.hpp` | `kScancodeF1`, `kScancodeF2`, `kScancodeF3`; `DevOverlaySpec` (device, screen, SceneRenderer, the toggle, debug-shapes and view-mode keys, visible); `DevOverlayFrame` (layers whose OnDevUI ran, draw commands, vertices); `DevOverlayLayer` (`OnAttach`, `OnDetach`, `OnEvent`, `OnUpdate`, `Record`, `SetScreen`, `SetVisible`, `IsVisible`, `ToggleDebugLayer`, `NextViewMode`, `LastFrame`) |
+| `DevOverlayLayer.hpp` | `kScancodeF1`, `kScancodeF2`, `kScancodeF3`; `kDefaultWidth`, `kDefaultHeight`; `DevOverlaySpec` (device, screen, size without a screen, SceneRenderer, the toggle, debug-shapes and view-mode keys, visible); `DevOverlayFrame` (layers whose OnDevUI ran, draw commands, vertices); `DevOverlayLayer` (`OnAttach`, `OnDetach`, `OnEvent`, `OnUpdate`, `Record` (on the screen, or on a framebuffer of a given format), `SetScreen`, `SetVisible`, `IsVisible`, `ToggleDebugLayer`, `NextViewMode`, `LastFrame`) |
 
 A program pushes the layer with `PushOverlay`, above every layer, so its `OnUpdate` runs last: it opens the ImGui
 frame, draws its page, calls `OnDevUI` on every layer bottom to top (`LayerContext::ForEachLayer`, DEV-1's addition to
@@ -36,8 +36,8 @@ it, `SceneRenderer::BlitRenderTargetToScreen`) and calls `Record`, which draws t
 - **Input**: every input event reaches ImGui; one ImGui wants (the mouse over its window, the keyboard while a field
   has focus, text while a field takes it) is handled and stops at the overlay. ImGui decides at the start of a frame,
   so the event after the one that moved the mouse over its window is the first it takes. Hidden, it takes nothing.
-- **Size**: the UI takes the spec's screen's size in pixels; mouse positions are window pixels (AppEvents). No
-  device or screen: 1280 by 720 (tests).
+- **Size**: the UI takes the spec's screen's size in pixels; mouse positions are window pixels (AppEvents). Without a
+  screen (a texture, or no device): the spec's size, 1280 by 720 unless set.
 - **The page** ("Runic"): the frame time, the debug layer toggles, the view mode, and the SceneRenderer's last render
   info (visible, culled, shadow casters; objects, primitives and draw calls of the visible, shadow and debug passes;
   debug vertices). Without a SceneRenderer, the frame time only.
@@ -95,7 +95,7 @@ and keeps alive longer than the overlay.
 
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
-| DEV-1 | Development overlay: ImGui as an overlay layer in development builds, with an OnDevUI hook on every layer; debug-layer toggles | The overlay toggles debug layers; a shipping build links no ImGui | **Contract** (Phase A, slice 5): `RunicDevOverlayTests` (5 tests: `DevOverlay.*` without a GPU; `DevOverlayOnScreen.*` on SDL's offscreen window with the validation layer), `build.shipping_executable` and `build.shipping_executable_clean` |
+| DEV-1 | Development overlay: ImGui as an overlay layer in development builds, with an OnDevUI hook on every layer; debug-layer toggles | The overlay toggles debug layers; a shipping build links no ImGui | **Implemented** (Phase A, slice 5): `RunicDevOverlayTests` (6 tests: `DevOverlay.*` without a GPU; `DevOverlayOnScreen.*` on SDL's offscreen window and into a texture whose pixels are checked, with the validation layer, synchronization included, clean on Intel (Mesa), NVIDIA and lavapipe), `build.shipping_executable` and `build.shipping_executable_clean` |
 
 ## Future extensions
 

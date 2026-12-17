@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -245,6 +246,58 @@ TEST_F(DevOverlayOnScreen, DrawsItsPageWithTheValidationLayerSilent) {
         overlay.OnDetach();
     }
     scene.Value().reset();
+    ExpectValidationClean();
+}
+
+// The page drawn into a texture: its pixels cover the top left, and the rest stays as cleared.
+TEST_F(DevOverlayOnScreen, ItsPageCoversTheTopLeftOfATexture) {
+    if (Skip()) {
+        GTEST_SKIP() << skipReason;
+    }
+    constexpr Renderer::Extent kSize{640, 400};
+    constexpr std::size_t kRgba = 4;
+    const Renderer::TextureId color = device->CreateTexture(
+        {Renderer::DataFormat::R8G8B8A8Unorm, kSize,
+         Renderer::TextureUsage::ColorAttachment | Renderer::TextureUsage::CanCopyFrom, "engine:test_overlay"});
+    const Renderer::FramebufferId framebuffer = device->CreateFramebuffer({{color}, "engine:test_overlay_fb"});
+    ASSERT_TRUE(framebuffer);
+    DevOverlaySpec spec;
+    spec.device = device.get();
+    spec.size = kSize;
+    std::vector<std::byte> pixels;
+    {
+        DevOverlayLayer overlay(spec);
+        ListContext context;
+        ASSERT_TRUE(overlay.OnAttach(context));
+        overlay.OnUpdate(FrameTime{}); // ImGui sizes the page in its first frame and shows it in the next
+        overlay.OnUpdate(FrameTime{});
+        const Renderer::ClearColor black{0.0f, 0.0f, 0.0f, 1.0f};
+        const Renderer::DrawListId list =
+            device->DrawListBegin(framebuffer, Renderer::AttachmentLoad::Clear, {&black, 1});
+        ASSERT_TRUE(list);
+        overlay.Record(list, device->GetFramebufferFormat(framebuffer));
+        device->DrawListEnd();
+        device->Flush();
+        pixels = device->GetTextureData(color);
+        EXPECT_GT(overlay.LastFrame().drawCommands, 0u);
+        overlay.OnDetach();
+    }
+    ASSERT_EQ(pixels.size(), std::size_t(kSize.width) * kSize.height * kRgba);
+    const auto lit = [&](std::uint32_t x, std::uint32_t y) {
+        const std::size_t i = (std::size_t(y) * kSize.width + x) * kRgba;
+        return std::to_integer<int>(pixels[i]) + std::to_integer<int>(pixels[i + 1]) +
+               std::to_integer<int>(pixels[i + 2]);
+    };
+    // The page spans x 10 to 350 from y 10; its first line of text is near y 44.
+    EXPECT_GT(lit(340, 60), 0) << "the page's background";
+    EXPECT_EQ(lit(600, 380), 0) << "far from the page";
+    int brightest = 0;
+    for (std::uint32_t x = 15; x < 300; x++) {
+        brightest = std::max(brightest, lit(x, 44));
+    }
+    EXPECT_GT(brightest, lit(340, 44) + 200) << "the font draws";
+    device->Free(framebuffer);
+    device->Free(color);
     ExpectValidationClean();
 }
 
