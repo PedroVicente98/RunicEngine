@@ -20,7 +20,7 @@ modules with code came from the preview of version 4 and are adjusted in their s
 | Networking | — | Network · Online · DistributedSimulation |
 | [Presentation](Presentation/README.md) | Window 1 · Renderer 2 · DevOverlay 5 · Client 8 | Text · UI · Camera · Animation · Audio |
 | [Tools](Tools/README.md) | Cooker 12 | Importer 12 · PCG |
-| [Editor](Editor/README.md) | EditorUI 9 | ProjectManager 9 · Viewport · Inspector · AssetBrowser · Play · WorldTools · DataTools · AITools · AnimationTools · AttachDocks |
+| [Editor](Editor/README.md) | EditorUI 9 · ProjectManager 9 | Viewport · Inspector · AssetBrowser · Play · WorldTools · DataTools · AITools · AnimationTools · AttachDocks |
 | Plugins | — | RunicPlatform |
 | [Programs](Programs/README.md) | RunicServer · RunicClient · RunicEditor 9 | runic-cook 12 · RunicBot — executables, not modules |
 
