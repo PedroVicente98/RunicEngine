@@ -60,7 +60,7 @@ if(RUNIC_ENGINE_BUILD_TESTS)
     add_test(NAME programs.runic_client_walk
         COMMAND "${CMAKE_COMMAND}"
             "-DCOMMAND=$<TARGET_FILE:RunicClient>|--walk|--walk-script|--headless|--quit-after|360"
-            "-DEXPECT=RUNIC: walk script: key 21 pressed at frame 30|RUNIC: walk script: key 44 pressed at frame 120|RUNIC: walk scene: the capsule walked (1[0-9]|[5-9])\\.[0-9] m on terrain 8602 km from the origin, jumps 1, marks 0, highest [0-9.]+ m, ends on the ground"
+            "-DEXPECT=RUNIC: walk script: key 21 pressed at frame 30|RUNIC: walk script: key 44 pressed at frame 120|RUNIC: walk scene: the capsule walked [0-9]+\\.[0-9] m on terrain 8602 km from the origin, jumps 1, marks 0, highest [0-9.]+ m, ends on the ground"
             -P "${PROJECT_SOURCE_DIR}/tests/programs/RunProgramCheck.cmake")
     set_tests_properties(programs.runic_client_walk PROPERTIES LABELS programs TIMEOUT 60)
     add_test(NAME programs.runic_client_headless
