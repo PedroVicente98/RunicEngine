@@ -40,8 +40,8 @@
 // The debug view and inspection (PHYS-3; RunicDocs › Debug drawing › Physics debug view, Path B):
 // Jolt's own debug interface, implemented inside Physics, draws the bodies and characters near a
 // point into a Core DebugGeometry as plain camera-relative lines and triangles; a shape too big to
-// redraw every frame becomes a cached debug mesh drawn by instances. Physics never sees Godot, and
-// The Renderer never sees Jolt. Tools describe bodies and shapes through plain structs.
+// redraw every frame becomes a cached debug mesh drawn by instances. Physics never sees the renderer,
+// and the renderer never sees Jolt. Tools describe bodies and shapes through plain structs.
 
 namespace Runic::Physics {
 

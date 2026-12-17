@@ -15,7 +15,7 @@ PHYS-1 and PHYS-2 implemented (slice 7), PHYS-3 implemented (slice 8), PHYS-4 im
 | [`Source/PhysicsWorld/`](Source/PhysicsWorld/README.md) | PhysicsWorld, bodies and shapes on Jolt 5.6 in double precision, behind Runic types. | PHYS-1 (slice 7) |
 | [`Source/CollisionLayers/`](Source/CollisionLayers/README.md) | Collision layers and filters. | PHYS-1 (slice 7) |
 | [`Source/Characters/`](Source/Characters/README.md) | CharacterVirtual integration and ground movement. | PHYS-2 (slice 7) |
-| [`Source/DebugExtraction/`](Source/DebugExtraction/README.md) | Jolt's debug interface implemented here and written into Core DebugGeometry buffers, so Physics and GodotBridge never link each other. | PHYS-3 (slice 8) |
+| [`Source/DebugExtraction/`](Source/DebugExtraction/README.md) | Jolt's debug interface implemented here and written into Core DebugGeometry buffers, so Physics and the renderer never link each other. | PHYS-3 (slice 8) |
 | [`Source/JobSystem/`](Source/JobSystem/README.md) | A Jolt JobSystem adapter on the Core worker pool, so Jolt never owns threads. | PHYS-4 (slice 10) |
 | `Tests/` | GoogleTest tests, registered with CTest; one test executable per module. | every package |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The module contract: purpose, public API, ownership, allowed and forbidden dependencies, threading, work packages and their status. | exists (PHYS-1 to PHYS-4) |

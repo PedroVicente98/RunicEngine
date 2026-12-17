@@ -1,6 +1,6 @@
 // PHYS-3: Jolt's debug interface inside Physics. Bodies, shapes and characters come out as plain
 // camera-relative lines and triangles in a Core DebugGeometry; large shapes become cached debug
-// meshes; tools describe bodies and shapes. Physics links no GodotBridge (the module catalog's
+// meshes; tools describe bodies and shapes. Physics links no renderer (the module catalog's
 // ceiling enforces it at configure time).
 
 #include "PhysicsWorld.hpp"
