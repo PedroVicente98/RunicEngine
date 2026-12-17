@@ -8,12 +8,12 @@ the module groups but are not modules: no catalog row, no `Public/` folder. Each
 | --- | --- | --- |
 | [RunicServer](RunicServer/README.md) | The development server: the Engine's server layers on the fixed 60 Hz loop; loads a game's Shared and Server modules, or none for Engine slices; never shipped | APP-1 |
 | [RunicClient](RunicClient/README.md) | The development client: loads a game's Shared and Client modules, or none for Engine slices; `--local` runs single-player; never shipped | Slice 0 (no window), WIN-1 (slice 1), the debug scene and the overlay (slice 5) |
+| [RunicEditor](RunicEditor/README.md) | The editor in ImGui: the EditorUI shell with its panels; later every game module loaded, Play, the attach and the Platform area; never shipped | EDT-1 (slice 9) |
 
 ## Planned programs
 
 | Program | What | Since |
 | --- | --- | --- |
-| RunicEditor | The editor in ImGui, with every game module loaded; Play, the attach and the Platform area; never shipped | EDT-1 (slice 9) |
 | runic-cook | Headless cooking on build machines | COOK-1, IMP-1 (slice 12) |
 | RunicBot | The client runtime without presentation, many bot sessions per process, for scale tests; never shipped | CLI-9 |
 

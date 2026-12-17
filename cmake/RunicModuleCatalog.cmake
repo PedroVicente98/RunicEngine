@@ -194,6 +194,7 @@ runic_catalog_module(PCG
 runic_catalog_module(EditorUI
     GROUP Editor
     ALLOWS_ANY_MODULE
+    THIRD_PARTY imgui imgui_sdl3 sdl3 yyjson lucide
     HEADLESS never-shipped)
 runic_catalog_module(ProjectManager
     GROUP Editor

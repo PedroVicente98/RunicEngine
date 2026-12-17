@@ -1,0 +1,142 @@
+// RunicEditor: the Engine's editor (RunicDocs › Standalone runtime and editor › The editor), an ImGui application on
+// the Engine's entry point. Never shipped.
+//
+// Slice 9 (EDT-1): the window layer (borderless, X11 first so panels can leave the main window on XWayland) and the
+// EditorUI shell above it, with the Viewport, Log and About panels docked in the user's saved layout.
+//
+//   RunicEditor                          opens the editor; close it to exit with code 0
+//   RunicEditor --quit-after 120         runs 120 frames and exits (the CTest programs.runic_editor)
+//   RunicEditor --theme theme.json       starts with a theme file's tokens (RunicDocs › The editor: Shell and styling)
+//   RunicEditor --light                  starts with the light theme
+//   RunicEditor --system-title-bar       keeps the window system's title bar
+//   RunicEditor --layouts <folder>       keeps the layouts in <folder> instead of the user's (the CTests)
+//   RunicEditor --float-panel            moves the About panel past the window's right edge, where it becomes its own
+//                                        window (the CTest programs.runic_editor_viewports, on X11)
+
+#include "Application.hpp"
+#include "EditorPanels.hpp"
+#include "EditorUILayer.hpp"
+#include "EntryPoint.hpp"
+#include "Layer.hpp"
+#include "Log.hpp"
+#include "WindowLayer.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace {
+
+using namespace Runic::Application;
+namespace EditorUI = Runic::EditorUI;
+using Runic::Window::WindowLayer;
+using Runic::Window::WindowLayerSpec;
+
+constexpr const char *kProgramName = "RunicEditor";
+constexpr std::uint32_t kWindowWidth = 1600;
+constexpr std::uint32_t kWindowHeight = 900;
+constexpr std::string_view kThemeFlag = "--theme";
+constexpr std::string_view kLightFlag = "--light";
+constexpr std::string_view kSystemTitleBarFlag = "--system-title-bar";
+constexpr std::string_view kLayoutsFlag = "--layouts";
+constexpr std::string_view kFloatPanelFlag = "--float-panel";
+constexpr std::string_view kFloatedPanel = "engine:about";
+// Where --float-panel puts the panel: past the main window's right edge, after the layout has settled.
+constexpr std::uint64_t kFloatAfterFrames = 10;
+constexpr float kFloatGapPx = 40.0f;
+constexpr float kFloatWidthPx = 360.0f;
+constexpr float kFloatHeightPx = 240.0f;
+constexpr std::uint32_t kFramesPerSecond = 60;
+
+// Reads what the shell did each frame, floats a panel when asked, and writes the summary the CTests check.
+class EditorCheckLayer final : public Layer {
+  public:
+    EditorCheckLayer(EditorUI::EditorUILayer &shell, RunicEditor::ViewportPanel &viewport, bool floatPanel)
+        : Layer("EditorCheck"), m_Shell(shell), m_Viewport(viewport), m_FloatPanel(floatPanel) {}
+
+    void OnUpdate(const FrameTime &time) override {
+        const EditorUI::EditorFrameStats &frame = m_Shell.LastFrame();
+        m_Frames++;
+        m_PanelsDrawn = std::max(m_PanelsDrawn, frame.panelsDrawn);
+        if (frame.ownWindows > m_OwnWindows) {
+            m_OwnWindows = frame.ownWindows;
+            RUNIC_LOG_INFO("RUNIC: editor: {} panel window(s) of their own", m_OwnWindows);
+        }
+        if (m_FloatPanel && time.frame == kFloatAfterFrames) {
+            const float x = static_cast<float>(kWindowWidth) + kFloatGapPx;
+            m_Shell.FloatPanel(kFloatedPanel, x, kFloatGapPx, kFloatWidthPx, kFloatHeightPx);
+            RUNIC_LOG_INFO("RUNIC: editor: {} moved past the window's edge", kFloatedPanel);
+        }
+    }
+
+    void OnDetach() override {
+        RUNIC_LOG_INFO("RUNIC: editor: {} frames, up to {} panels drawn, {} panel window(s) of their own, {} viewport "
+                       "frames rendered",
+                       m_Frames, m_PanelsDrawn, m_OwnWindows, m_Viewport.FramesRendered());
+    }
+
+  private:
+    EditorUI::EditorUILayer &m_Shell;
+    RunicEditor::ViewportPanel &m_Viewport;
+    bool m_FloatPanel = false;
+    std::uint64_t m_Frames = 0;
+    std::uint32_t m_PanelsDrawn = 0;
+    std::uint32_t m_OwnWindows = 0;
+};
+
+} // namespace
+
+std::unique_ptr<Application> Runic::Application::CreateApplication(const CommandLine &command) {
+    ApplicationSpec spec{kProgramName, LoopPolicy::Fixed(kFramesPerSecond),
+                         command.QuitAfterFrames().value_or(ApplicationSpec::kRunUntilStopped)};
+    auto application = std::make_unique<Application>(std::move(spec));
+
+    const bool systemTitleBar = command.Has(kSystemTitleBarFlag);
+    WindowLayerSpec windowSpec;
+    windowSpec.window.title = kProgramName;
+    windowSpec.window.width = kWindowWidth;
+    windowSpec.window.height = kWindowHeight;
+    windowSpec.window.borderless = !systemTitleBar;
+    windowSpec.window.driver = Runic::Window::VideoDriverPreference::X11First;
+    auto window = std::make_unique<WindowLayer>(std::move(windowSpec));
+
+    EditorUI::EditorUILayerSpec shellSpec;
+    shellSpec.window = window.get();
+    shellSpec.applicationName = kProgramName;
+    shellSpec.customTitleBar = !systemTitleBar;
+    if (command.Has(kLightFlag)) {
+        shellSpec.theme = EditorUI::LightTheme();
+    }
+    if (const auto file = command.ValueOf(kThemeFlag); file && !file->empty()) {
+        Runic::Core::Result<EditorUI::Theme> theme = EditorUI::LoadTheme(std::string(*file));
+        if (!theme) {
+            RUNIC_LOG_ERROR("RUNIC: editor: {}", theme.GetError().message);
+            return nullptr;
+        }
+        shellSpec.theme = std::move(theme).Value();
+        RUNIC_LOG_INFO("RUNIC: editor: theme {}", shellSpec.theme.name);
+    }
+    if (const auto folder = command.ValueOf(kLayoutsFlag); folder && !folder->empty()) {
+        shellSpec.layoutFolder = std::string(*folder);
+    }
+    auto shell = std::make_unique<EditorUI::EditorUILayer>(std::move(shellSpec));
+    auto viewport = std::make_unique<RunicEditor::ViewportPanel>(*shell);
+    RunicEditor::ViewportPanel &viewportPanel = *viewport;
+    const bool added = shell->Panels().Add(std::move(viewport)) && shell->Panels().Emplace<RunicEditor::LogPanel>() &&
+                       shell->Panels().Emplace<RunicEditor::AboutPanel>(*shell);
+    if (!added) {
+        RUNIC_LOG_ERROR("RUNIC: editor: the panels could not be added");
+        return nullptr;
+    }
+    auto check = std::make_unique<EditorCheckLayer>(*shell, viewportPanel, command.Has(kFloatPanelFlag));
+    application->PushLayer(std::move(window));
+    application->PushLayer(std::move(shell));
+    application->PushLayer(std::move(check));
+    RUNIC_LOG_INFO("RUNIC: {} started", kProgramName);
+    return application;
+}
+
+RUNIC_ENTRY_POINT()

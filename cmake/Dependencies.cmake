@@ -257,3 +257,44 @@ function(_runic_recipe_imgui)
     add_library(imgui::imgui ALIAS runic_imgui)
 endfunction()
 runic_third_party_recipe(imgui TARGETS imgui::imgui FETCH _runic_recipe_imgui PRESENTATION DEVELOPMENT)
+
+# ImGui's SDL3 platform backend (EDT-1): the RunicEditor's windows, input and multi-viewport (each panel dragged out
+# becomes an SDL window). Compiled from the pinned ImGui release above, against the pinned SDL3; the editor draws
+# through the RenderDevice, so no ImGui renderer backend is compiled.
+function(_runic_recipe_imgui_sdl3)
+    runic_require_third_party(imgui sdl3)
+    FetchContent_GetProperties(imgui SOURCE_DIR source)
+    add_library(runic_imgui_sdl3 STATIC "${source}/backends/imgui_impl_sdl3.cpp")
+    target_include_directories(runic_imgui_sdl3 SYSTEM PUBLIC "${source}/backends")
+    target_link_libraries(runic_imgui_sdl3 PUBLIC imgui::imgui SDL3::SDL3-static)
+    set_target_properties(runic_imgui_sdl3 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(imgui::sdl3 ALIAS runic_imgui_sdl3)
+endfunction()
+runic_third_party_recipe(imgui_sdl3 TARGETS imgui::sdl3 FETCH _runic_recipe_imgui_sdl3 PRESENTATION DEVELOPMENT)
+
+# ---- Lucide 1.94.0 (ISC): the RunicEditor's icon font (EDT-1) ----
+# The font release's lucide.ttf, merged into the editor's text font. It is compiled into a static library as a byte
+# array (the editor finds it without a file beside the program); codepoints.json names each icon's codepoint.
+function(_runic_recipe_lucide)
+    runic_fetch_archive(lucide FOLDER lucide-font-1.94.0
+        URL https://github.com/lucide-icons/lucide/releases/download/1.94.0/lucide-font-1.94.0.zip
+        SHA256 e389c505a888c9ef8efdf674a9012c6eaca6e73b44f3d03ad41bb8ce26121cf6)
+    FetchContent_GetProperties(lucide SOURCE_DIR source)
+    set(font "${source}/lucide.ttf")
+    set(generated "${CMAKE_BINARY_DIR}/generated/lucide/LucideFont.cpp")
+    if(NOT EXISTS "${generated}" OR "${font}" IS_NEWER_THAN "${generated}")
+        file(READ "${font}" bytes HEX)
+        string(LENGTH "${bytes}" digits)
+        math(EXPR size "${digits} / 2")
+        string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${bytes}")
+        file(WRITE "${generated}"
+            "// Generated from lucide.ttf (Lucide 1.94.0, ISC) by cmake/Dependencies.cmake.\n"
+            "#include <cstddef>\n"
+            "extern const unsigned char kRunicLucideFont[] = {${bytes}};\n"
+            "extern const std::size_t kRunicLucideFontSize = ${size};\n")
+    endif()
+    add_library(runic_lucide STATIC "${generated}")
+    set_target_properties(runic_lucide PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(lucide::font ALIAS runic_lucide)
+endfunction()
+runic_third_party_recipe(lucide TARGETS lucide::font FETCH _runic_recipe_lucide PRESENTATION DEVELOPMENT)

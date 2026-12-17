@@ -103,7 +103,9 @@ Uint16 ToRumble(float intensity) {
 struct Window::Impl {
     SDL_Window *window = nullptr;
     SDL_WindowID id = 0;
+    bool adopted = false; // another library's window: never closed here
     HitTest hitTest;
+    NativeEventHook nativeHook;
     std::array<SDL_Cursor *, kCursorShapeCount> cursors{};
     std::unordered_map<SDL_JoystickID, SDL_Gamepad *> gamepads;
 
@@ -153,9 +155,24 @@ Core::Result<std::unique_ptr<Window>> Window::Create(const WindowSpec &spec) {
     return std::unique_ptr<Window>(new Window(std::move(impl)));
 }
 
+std::unique_ptr<Window> Window::Adopt(NativeWindowHandle native) {
+    auto impl = std::make_unique<Impl>();
+    impl->window = static_cast<SDL_Window *>(native);
+    impl->id = SDL_GetWindowID(impl->window);
+    impl->adopted = true;
+    return std::unique_ptr<Window>(new Window(std::move(impl)));
+}
+
+void Window::SetNativeEventHook(NativeEventHook hook) { m_Impl->nativeHook = std::move(hook); }
+
+NativeWindowHandle Window::NativeHandle() const { return m_Impl->window; }
+
 Window::Window(std::unique_ptr<Impl> impl) : m_Impl(std::move(impl)) {}
 
 Window::~Window() {
+    if (m_Impl->adopted) {
+        return; // its owner closes it
+    }
     for (auto &[id, gamepad] : m_Impl->gamepads) {
         SDL_CloseGamepad(gamepad);
     }
@@ -175,6 +192,9 @@ Window::~Window() {
 void Window::PollEvents(EventSink &sink) {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+        if (m_Impl->nativeHook) {
+            m_Impl->nativeHook(&event);
+        }
         if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
             SDL_Gamepad *gamepad = SDL_OpenGamepad(event.gdevice.which);
             if (gamepad == nullptr) {
@@ -253,6 +273,18 @@ Core::Result<void> Window::SetHitTest(HitTest hitTest) {
     }
     return {};
 }
+
+void Window::Minimize() { SDL_MinimizeWindow(m_Impl->window); }
+
+void Window::ToggleMaximized() {
+    if (IsMaximized()) {
+        SDL_RestoreWindow(m_Impl->window);
+    } else {
+        SDL_MaximizeWindow(m_Impl->window);
+    }
+}
+
+bool Window::IsMaximized() const { return (SDL_GetWindowFlags(m_Impl->window) & SDL_WINDOW_MAXIMIZED) != 0; }
 
 bool Window::RumbleGamepad(std::uint32_t device, float lowFrequency, float highFrequency, std::uint32_t milliseconds) {
     const auto found = m_Impl->gamepads.find(device);
