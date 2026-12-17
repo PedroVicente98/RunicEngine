@@ -35,6 +35,23 @@ function(_runic_recipe_glm)
 endfunction()
 runic_third_party_recipe(glm TARGETS glm::glm FETCH _runic_recipe_glm)
 
+# ---- yyjson 0.12.0 (MIT): the JSON reader of the settings files (private to Runic::Core, CORE-8) ----
+# RunicDocs decides JSON with a schema for every file written by hand or by the editor (8 December 2026) and names no
+# library; yyjson is one C file with exact error positions and no exceptions. The recipe builds that file itself, so
+# the library's own CMake project and its options stay out (SOURCE_SUBDIR points past it).
+function(_runic_recipe_yyjson)
+    runic_fetch_archive(yyjson FOLDER yyjson-0.12.0
+        URL https://codeload.github.com/ibireme/yyjson/tar.gz/refs/tags/0.12.0
+        SHA256 b16246f617b2a136c78d73e5e2647c6f1de1313e46678062985bdcf1f40bb75d
+        SOURCE_SUBDIR src) # a folder without a CMakeLists.txt: only the sources are fetched
+    FetchContent_GetProperties(yyjson SOURCE_DIR source)
+    add_library(runic_yyjson STATIC "${source}/src/yyjson.c")
+    target_include_directories(runic_yyjson SYSTEM PUBLIC "${source}/src")
+    set_target_properties(runic_yyjson PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(yyjson::yyjson ALIAS runic_yyjson)
+endfunction()
+runic_third_party_recipe(yyjson TARGETS yyjson::yyjson FETCH _runic_recipe_yyjson)
+
 # ---- Jolt 5.6.0: headless static library in double precision (private to Runic::Physics) ----
 # The architecture's pin (RunicDocs › Simulation core › Jolt rules), from PHYS-1 (slice 7): v5.6.0 with
 # JPH_DOUBLE_PRECISION, so bodies sit at 64-bit world positions, and with RTTI. Jolt's asserts, floating-point

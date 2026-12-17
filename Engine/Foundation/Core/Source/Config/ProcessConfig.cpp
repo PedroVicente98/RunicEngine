@@ -1,77 +1,66 @@
-// Process configuration (ProcessConfig.hpp): the declared settings, the three parsers (file,
-// environment, command line) and the problems they report.
+// Process configuration (ProcessConfig.hpp): the declared settings, which are the settings files' schema, the two
+// sources (each module's JSON file, the command line) and the problems they report. Nothing reads the environment.
 
 #include "ProcessConfig.hpp"
 
 #include <algorithm>
 #include <charconv>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
 #include <system_error>
 #include <vector>
 
-#if defined(_WIN32)
-#include <stdlib.h> // _environ
-#else
-extern char **environ; // POSIX: the process's "NAME=value" entries
-#endif
-
 #include "Assert.hpp"
+#include "SettingsJson.hpp"
 
 namespace Runic::Core {
 
 namespace {
 
+using Detail::JsonType;
+using Detail::JsonValue;
+
 constexpr std::string_view kDefaultName = "default";
 constexpr std::string_view kFileName = "file";
-constexpr std::string_view kEnvironmentName = "environment";
 constexpr std::string_view kCommandLineName = "command line";
 
-constexpr char kAssign = '=';      // between a key and its value, in every source
-constexpr char kCommentMark = '#'; // starts a comment line in the file
+constexpr char kAssign = '=';       // between a key and its value on the command line
+constexpr char kKeySeparator = '.'; // between the words of a key, and of a member's path in a file
+constexpr char kWordJoiner = '_';   // may join the parts of one word
 constexpr char kLineEnd = '\n';
-constexpr char kKeySeparator = '.';         // between the words of a key
-constexpr char kEnvironmentSeparator = '_'; // what the separator becomes in a variable's name
-constexpr std::string_view kBlanks = " \t\r";
-constexpr std::string_view kUnnamedFile = "configuration file";
-constexpr std::uint32_t kFirstLine = 1;
-constexpr std::uint32_t kNotInFile = 0; // the line of a setting the file has not set
 constexpr int kDecimal = 10;
-
-std::string_view Trim(std::string_view text) noexcept {
-    const std::size_t first = text.find_first_not_of(kBlanks);
-    if (first == std::string_view::npos) {
-        return {};
-    }
-    return text.substr(first, text.find_last_not_of(kBlanks) - first + 1);
-}
+constexpr std::size_t kModuleAndName = 2; // the fewest words of a key
 
 bool IsLower(char character) noexcept { return character >= 'a' && character <= 'z'; }
 bool IsDigit(char character) noexcept { return character >= '0' && character <= '9'; }
 
-// A key is lowercase words joined by dots; a word starts with a letter and may hold digits and
-// underscores.
+// A key is lowercase words joined by dots, at least the module's and the setting's; a word starts with a letter and
+// may hold digits and underscores.
 bool IsKey(std::string_view key) noexcept {
     bool wordStart = true;
+    std::size_t words = 0;
     for (const char character : key) {
         if (wordStart) {
             if (!IsLower(character)) {
                 return false;
             }
             wordStart = false;
+            ++words;
         } else if (character == kKeySeparator) {
             wordStart = true;
-        } else if (!IsLower(character) && !IsDigit(character) &&
-                   character != kEnvironmentSeparator) {
+        } else if (!IsLower(character) && !IsDigit(character) && character != kWordJoiner) {
             return false;
         }
     }
-    return !key.empty() && !wordStart;
+    return !wordStart && words >= kModuleAndName;
 }
 
-char ToUpper(char character) noexcept {
-    return IsLower(character) ? static_cast<char>(character - 'a' + 'A') : character;
+std::string_view ModuleOf(std::string_view key) noexcept { return key.substr(0, key.find(kKeySeparator)); }
+
+std::string Join(std::string_view prefix, std::string_view word) {
+    return prefix.empty() ? std::string(word) : std::format("{}{}{}", prefix, kKeySeparator, word);
 }
 
 } // namespace
@@ -82,8 +71,6 @@ std::string_view ConfigSourceName(ConfigSource source) noexcept {
         return kDefaultName;
     case ConfigSource::File:
         return kFileName;
-    case ConfigSource::Environment:
-        return kEnvironmentName;
     case ConfigSource::CommandLine:
         return kCommandLineName;
     }
@@ -94,9 +81,8 @@ struct ProcessConfig::Entry {
     SettingKind kind = SettingKind::Bool;
     std::string key;
     std::string help;
-    std::string environmentName;
     ConfigSource source = ConfigSource::Default;
-    std::uint32_t fileLine = kNotInFile;
+    bool setByFile = false; // a key twice in one file is a problem
 
     bool boolValue = false;
     bool boolDefault = false;
@@ -117,23 +103,68 @@ struct ProcessConfig::State {
         return found != entries.end() ? &*found : nullptr;
     }
 
-    Entry *FindByEnvironmentName(std::string_view name) noexcept {
-        const auto found = std::ranges::find(entries, name, &Entry::environmentName);
-        return found != entries.end() ? &*found : nullptr;
+    // Whether a declared key lies under this path ("server.listen" holds "server.listen.port").
+    bool HoldsKeys(std::string_view path) const noexcept {
+        return std::ranges::any_of(entries, [path](const Entry &entry) {
+            return entry.key.size() > path.size() && entry.key.starts_with(path) &&
+                   entry.key[path.size()] == kKeySeparator;
+        });
     }
 
     void Report(std::string source, std::string message) {
         problems.push_back(ConfigProblem{std::move(source), std::move(message)});
     }
 
-    // Gives a setting the value a source wrote, or reports why the text is not one.
-    void Assign(Entry &entry, std::string_view text, ConfigSource source,
-                const std::string &sourceText) {
+    void RangeProblem(const Entry &entry, std::string_view written, const std::string &where) {
+        Report(where, std::format("{}: {} is outside {} to {}", entry.key, written, entry.range.min, entry.range.max));
+    }
+
+    void TypeProblem(const Entry &entry, JsonType type, std::string_view expected, const std::string &where) {
+        Report(where, std::format("{}: {} is not {}", entry.key, Detail::JsonTypeName(type), expected));
+    }
+
+    // A file's value for a setting: JSON's own type must be the setting's.
+    void AssignJson(Entry &entry, const JsonValue &value, const std::string &where) {
+        switch (entry.kind) {
+        case SettingKind::Bool:
+            if (value.type != JsonType::Boolean) {
+                TypeProblem(entry, value.type, std::format("{} or {}", kConfigTrue, kConfigFalse), where);
+                return;
+            }
+            entry.boolValue = value.boolean;
+            break;
+        case SettingKind::Int:
+            if (value.type == JsonType::LargeNumber) {
+                RangeProblem(entry, value.text, where);
+                return;
+            }
+            if (value.type != JsonType::WholeNumber) {
+                TypeProblem(entry, value.type, "a whole number", where);
+                return;
+            }
+            if (value.wholeNumber < entry.range.min || value.wholeNumber > entry.range.max) {
+                RangeProblem(entry, std::to_string(value.wholeNumber), where);
+                return;
+            }
+            entry.intValue = value.wholeNumber;
+            break;
+        case SettingKind::Text:
+            if (value.type != JsonType::String) {
+                TypeProblem(entry, value.type, "a string", where);
+                return;
+            }
+            entry.textValue = value.text;
+            break;
+        }
+        entry.source = ConfigSource::File;
+    }
+
+    // A command line's value for a setting, as text.
+    void AssignText(Entry &entry, std::string_view text, const std::string &where) {
         switch (entry.kind) {
         case SettingKind::Bool:
             if (text != kConfigTrue && text != kConfigFalse) {
-                Report(sourceText, std::format("{}: '{}' is not {} or {}", entry.key, text,
-                                               kConfigTrue, kConfigFalse));
+                Report(where, std::format("{}: '{}' is not {} or {}", entry.key, text, kConfigTrue, kConfigFalse));
                 return;
             }
             entry.boolValue = text == kConfigTrue;
@@ -143,13 +174,11 @@ struct ProcessConfig::State {
             const char *end = text.data() + text.size();
             const auto parsed = std::from_chars(text.data(), end, value, kDecimal);
             if (text.empty() || parsed.ptr != end || parsed.ec == std::errc::invalid_argument) {
-                Report(sourceText, std::format("{}: '{}' is not a whole number", entry.key, text));
+                Report(where, std::format("{}: '{}' is not a whole number", entry.key, text));
                 return;
             }
-            if (parsed.ec == std::errc::result_out_of_range || value < entry.range.min ||
-                value > entry.range.max) {
-                Report(sourceText, std::format("{}: {} is outside {} to {}", entry.key, text,
-                                               entry.range.min, entry.range.max));
+            if (parsed.ec == std::errc::result_out_of_range || value < entry.range.min || value > entry.range.max) {
+                RangeProblem(entry, text, where);
                 return;
             }
             entry.intValue = value;
@@ -159,88 +188,69 @@ struct ProcessConfig::State {
             entry.textValue = text;
             break;
         }
-        entry.source = source;
+        entry.source = ConfigSource::CommandLine;
     }
 
-    void LoadFile(std::string_view text, std::string_view fileName) {
-        const std::string_view name = fileName.empty() ? kUnnamedFile : fileName;
-        std::uint32_t lineNumber = kFirstLine;
-        for (std::size_t start = 0; start < text.size(); ++lineNumber) {
-            const std::size_t end = std::min(text.find(kLineEnd, start), text.size());
-            const std::string_view line = Trim(text.substr(start, end - start));
-            start = end + 1;
-            if (line.empty() || line.front() == kCommentMark) {
-                continue;
-            }
-            const std::string where = std::format("{}:{}", name, lineNumber);
-            const std::size_t assign = line.find(kAssign);
-            const std::string_view key = Trim(line.substr(0, assign));
-            if (assign == std::string_view::npos || key.empty()) {
-                Report(where, std::format("'{}' is not a 'key {} value' line", line, kAssign));
-                continue;
-            }
-            Entry *entry = Find(key);
-            if (entry == nullptr) {
+    // An object's members: a member whose key is declared is that setting's value; an object that holds declared keys
+    // is read deeper; anything else is unknown.
+    void LoadMembers(const JsonValue &object, std::string_view keyPrefix, std::string_view pathPrefix,
+                     std::string_view fileName) {
+        for (const auto &[name, value] : object.members) {
+            const std::string key = Join(keyPrefix, name);
+            const std::string path = Join(pathPrefix, name);
+            const std::string where = std::format("{} ({})", fileName, path);
+            if (Entry *entry = Find(key)) {
+                if (entry->setByFile) {
+                    Report(where, std::format("{} is set twice in the file", key));
+                    continue;
+                }
+                entry->setByFile = true;
+                AssignJson(*entry, value, where);
+            } else if (value.type == JsonType::Object && HoldsKeys(key)) {
+                LoadMembers(value, key, path, fileName);
+            } else {
                 Report(where, std::format("unknown setting '{}'", key));
-                continue;
             }
-            if (entry->fileLine != kNotInFile) {
-                Report(where, std::format("{} is already set on line {}", key, entry->fileLine));
-                continue;
-            }
-            entry->fileLine = lineNumber;
-            Assign(*entry, Trim(line.substr(assign + 1)), ConfigSource::File, where);
         }
     }
 
-    void LoadEnvironment(std::span<const std::string> environment) {
-        for (const std::string &variable : environment) {
-            const std::string_view text = variable;
-            if (!text.starts_with(kConfigEnvironmentPrefix)) {
-                continue;
-            }
-            const std::size_t assign = text.find(kAssign);
-            const std::string_view name = text.substr(0, assign);
-            const std::string where = std::format("{} {}", kEnvironmentName, name);
-            if (assign == std::string_view::npos) {
-                Report(where, "has no value");
-                continue;
-            }
-            Entry *entry = FindByEnvironmentName(name);
-            if (entry == nullptr) {
-                Report(where, "names no setting");
-                continue;
-            }
-            Assign(*entry, text.substr(assign + 1), ConfigSource::Environment, where);
+    void LoadFile(const SettingsFile &file) {
+        const Detail::JsonDocument document = Detail::ReadJson(file.text);
+        if (!document.parsed) {
+            Report(std::format("{}:{}:{}", file.name, document.error.line, document.error.column),
+                   std::format("is not JSON: {}", document.error.reason));
+            return;
         }
+        if (document.root.type != JsonType::Object) {
+            Report(std::string(file.name), "the file is not a JSON object");
+            return;
+        }
+        LoadMembers(document.root, file.module, {}, file.name);
     }
 
+    // Reads --key=value arguments (a key always has a dot); every other argument is another part of the program's.
     void LoadCommandLine(std::span<const std::string> arguments) {
         for (std::size_t index = 0; index < arguments.size(); ++index) {
             const std::string_view argument = arguments[index];
-            if (argument == kConfigFileFlag) {
+            if (argument == kSettingsFolderFlag) {
                 if (index + 1 == arguments.size()) {
-                    Report(std::format("{} {}", kCommandLineName, kConfigFileFlag),
-                           "needs the path of a configuration file");
+                    Report(std::format("{} {}", kCommandLineName, argument), "needs the folder of the settings files");
                 }
-                ++index; // the path was read by whoever gave the file's text
+                ++index; // the folder was read by whoever gave the files
                 continue;
             }
-            if (argument != kConfigSetFlag) {
-                continue; // another part of the program reads it
-            }
-            if (index + 1 == arguments.size()) {
-                Report(std::format("{} {}", kCommandLineName, kConfigSetFlag),
-                       std::format("needs 'key{}value'", kAssign));
+            if (!argument.starts_with(kSettingFlagPrefix)) {
                 continue;
             }
-            const std::string_view pair = arguments[++index];
-            const std::string where =
-                std::format("{} {} {}", kCommandLineName, kConfigSetFlag, pair);
-            const std::size_t assign = pair.find(kAssign);
-            const std::string_view key = pair.substr(0, assign);
+            const std::string_view body = argument.substr(kSettingFlagPrefix.size());
+            const std::size_t assign = body.find(kAssign);
+            const std::string_view key = body.substr(0, assign);
+            if (!key.empty() && key.find(kKeySeparator) == std::string_view::npos) {
+                continue; // a flag such as --quit-after
+            }
+            const std::string where = std::format("{} {}", kCommandLineName, argument);
             if (assign == std::string_view::npos || key.empty()) {
-                Report(where, std::format("is not 'key{}value'", kAssign));
+                Report(where, std::format("needs {}key{}value", kSettingFlagPrefix, kAssign));
                 continue;
             }
             Entry *entry = Find(key);
@@ -248,7 +258,7 @@ struct ProcessConfig::State {
                 Report(where, std::format("unknown setting '{}'", key));
                 continue;
             }
-            Assign(*entry, pair.substr(assign + 1), ConfigSource::CommandLine, where);
+            AssignText(*entry, body.substr(assign + 1), where);
         }
     }
 };
@@ -257,26 +267,15 @@ ProcessConfig::ProcessConfig() : m_State(std::make_unique<State>()) {}
 
 ProcessConfig::~ProcessConfig() = default;
 
-std::string ProcessConfig::EnvironmentName(std::string_view key) {
-    std::string name(kConfigEnvironmentPrefix);
-    for (const char character : key) {
-        name.push_back(character == kKeySeparator ? kEnvironmentSeparator : ToUpper(character));
-    }
-    return name;
-}
-
 std::uint32_t ProcessConfig::Declare(SettingKind kind, std::string_view key,
                                      std::string_view help) {
     RUNIC_ASSERT_MSG(!m_State->loaded, "a setting was declared after the configuration was loaded");
-    RUNIC_ASSERT_MSG(IsKey(key), "a setting's key is lowercase words joined by dots");
+    RUNIC_ASSERT_MSG(IsKey(key), "a setting's key is lowercase words joined by dots, the first naming its module");
     RUNIC_ASSERT_MSG(m_State->Find(key) == nullptr, "a setting was declared twice");
     Entry entry;
     entry.kind = kind;
     entry.key = key;
     entry.help = help;
-    entry.environmentName = EnvironmentName(key);
-    RUNIC_ASSERT_MSG(m_State->FindByEnvironmentName(entry.environmentName) == nullptr,
-                     "two settings share one environment variable");
     m_State->entries.push_back(std::move(entry));
     return static_cast<std::uint32_t>(m_State->entries.size() - 1);
 }
@@ -308,9 +307,10 @@ TextSetting ProcessConfig::DeclareText(std::string_view key, std::string_view de
 Result<void> ProcessConfig::Load(const ConfigInputs &inputs) {
     RUNIC_ASSERT_MSG(!m_State->loaded, "a configuration is loaded once");
     m_State->loaded = true;
-    // In the order of precedence: each source overwrites what the ones before it set.
-    m_State->LoadFile(inputs.fileText, inputs.fileName);
-    m_State->LoadEnvironment(inputs.environment);
+    // In the order of precedence: the command line overwrites what the files set.
+    for (const SettingsFile &file : inputs.files) {
+        m_State->LoadFile(file);
+    }
     m_State->LoadCommandLine(inputs.arguments);
     if (m_State->problems.empty()) {
         return {};
@@ -323,42 +323,61 @@ Result<void> ProcessConfig::Load(const ConfigInputs &inputs) {
 }
 
 Result<void> ProcessConfig::LoadForProcess(std::span<const std::string> arguments) {
-    std::string fileText;
-    std::string fileName;
-    bool fileUnreadable = false;
-    const auto flag = std::ranges::find(arguments, kConfigFileFlag);
+    // Each file's name and text, kept alive for Load's views.
+    struct ReadFile {
+        std::string module;
+        std::string name;
+        std::string text;
+    };
+    std::vector<ReadFile> read;
+    const auto flag = std::ranges::find(arguments, kSettingsFolderFlag);
     if (flag != arguments.end() && std::next(flag) != arguments.end()) {
-        fileName = *std::next(flag);
-        std::ifstream file(fileName, std::ios::binary);
-        if (file) {
-            fileText.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        const std::filesystem::path folder = *std::next(flag);
+        std::error_code error;
+        if (!std::filesystem::is_directory(folder, error)) {
+            m_State->Report(std::format("{} {} {}", kCommandLineName, kSettingsFolderFlag, folder.string()),
+                            "the folder does not exist");
+        } else {
+            for (const std::string &module : Modules()) {
+                const std::filesystem::path path = folder / (module + std::string(kSettingsFileExtension));
+                if (!std::filesystem::exists(path, error)) {
+                    continue; // the module keeps its defaults
+                }
+                std::ifstream file(path, std::ios::binary);
+                if (!std::filesystem::is_regular_file(path, error) || !file) {
+                    m_State->Report(path.string(), "the file cannot be read");
+                    continue;
+                }
+                ReadFile entry{module, path.string(), {}};
+                entry.text.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+                if (file.bad()) {
+                    m_State->Report(path.string(), "the file cannot be read");
+                    continue;
+                }
+                read.push_back(std::move(entry));
+            }
         }
-        fileUnreadable = !file || file.bad();
     }
-
-    std::vector<std::string> environment;
-#if defined(_WIN32)
-    char **entries = _environ;
-#else
-    char **entries = environ;
-#endif
-    for (; entries != nullptr && *entries != nullptr; ++entries) {
-        const std::string_view entry = *entries;
-        if (entry.starts_with(kConfigEnvironmentPrefix)) {
-            environment.emplace_back(entry);
-        }
-    }
-
-    if (fileUnreadable) {
-        m_State->Report(std::format("{} {} {}", kCommandLineName, kConfigFileFlag, fileName),
-                        "the file cannot be read");
+    std::vector<SettingsFile> files;
+    files.reserve(read.size());
+    for (const ReadFile &file : read) {
+        files.push_back(SettingsFile{file.module, file.name, file.text});
     }
     ConfigInputs inputs;
-    inputs.fileText = fileText;
-    inputs.fileName = fileName;
-    inputs.environment = environment;
+    inputs.files = files;
     inputs.arguments = arguments;
     return Load(inputs);
+}
+
+std::vector<std::string> ProcessConfig::Modules() const {
+    std::vector<std::string> modules;
+    for (const Entry &entry : m_State->entries) {
+        const std::string_view module = ModuleOf(entry.key);
+        if (std::ranges::find(modules, module) == modules.end()) {
+            modules.emplace_back(module);
+        }
+    }
+    return modules;
 }
 
 bool ProcessConfig::IsLoaded() const noexcept { return m_State->loaded; }

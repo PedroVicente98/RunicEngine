@@ -230,10 +230,11 @@ TEST(SimulationSettings, AreDeclaredWithTheirDefaults) {
 TEST(SimulationSettings, ComeFromTheConfiguration) {
     Core::ProcessConfig config;
     const SimulationSettings settings = DeclareSimulationSettings(config);
-    const std::vector<std::string> environment = {"RUNIC_CFG_SIMULATION_MAX_TICKS_PER_UPDATE=12"};
-    const std::vector<std::string> arguments = {"--set", "simulation.workers=4"};
+    const std::vector<Core::SettingsFile> files = {
+        {"simulation", "simulation.json", R"({"max_ticks_per_update": 12, "workers": 2})"}};
+    const std::vector<std::string> arguments = {"--simulation.workers=4"};
     Core::ConfigInputs inputs;
-    inputs.environment = environment;
+    inputs.files = files;
     inputs.arguments = arguments;
     ASSERT_TRUE(config.Load(inputs));
 
@@ -247,8 +248,7 @@ TEST(SimulationSettings, ComeFromTheConfiguration) {
 TEST(SimulationSettings, AWorkerCountThePoolCannotHaveIsReported) {
     Core::ProcessConfig config;
     const SimulationSettings settings = DeclareSimulationSettings(config);
-    const std::vector<std::string> arguments = {"--set", "simulation.workers=0", "--set",
-                                                "simulation.max_ticks_per_update=61"};
+    const std::vector<std::string> arguments = {"--simulation.workers=0", "--simulation.max_ticks_per_update=61"};
     Core::ConfigInputs inputs;
     inputs.arguments = arguments;
     const Core::Result<void> loaded = config.Load(inputs);

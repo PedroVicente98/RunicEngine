@@ -14,7 +14,7 @@ set(first_hash "")
 set(failures "")
 foreach(workers IN LISTS worker_counts)
     execute_process(
-        COMMAND "${SERVER}" --quit-after 150 --parallel-demo --set "simulation.workers=${workers}"
+        COMMAND "${SERVER}" --quit-after 150 --parallel-demo "--simulation.workers=${workers}"
         RESULT_VARIABLE result
         OUTPUT_VARIABLE out
         ERROR_VARIABLE err

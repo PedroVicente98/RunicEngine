@@ -10,19 +10,20 @@
 //   RunicServer --quit-after 120 --layer-demo
 //       slice 1: neutral probe layers show a push, a replacement and a pop, each applied at a
 //       frame's EndOfFrame (the CTest programs.runic_server)
-//   RunicServer --quit-after 120 --clock-demo --set simulation.workers=2
+//   RunicServer --quit-after 120 --clock-demo --simulation.workers=2
 //       slice 3: a neutral probe system in every slot of the scheduler says when it first runs,
 //       which shows the order of a master step (the CTest programs.runic_server_clock)
 //   RunicServer --quit-after 300 --cooked <folder> [--cooked-spawn -12,0,0]
 //       slice 9: loads a cooked folder's cells into physics and walks a character on them from
 //       the spawn point (relative to the first cell's origin), reporting where it ended
-//   RunicServer --quit-after 150 --parallel-demo --set simulation.workers=4
+//   RunicServer --quit-after 150 --parallel-demo --simulation.workers=4
 //       slice 10: thousands of movers and a physics pile whose every step splits its work across
 //       the workers; at realtime tick 60 it logs a hash of the whole scene, the same for any
 //       worker count (the CTest programs.runic_server_parallel)
-//   RunicServer --config server.cfg
-//       settings come from their defaults, then the file, then RUNIC_CFG_* environment variables,
-//       then --set key=value; a problem in any of them stops the server with exit code 1
+//   RunicServer --settings <folder>
+//       settings come from their defaults, then each module's JSON file in the folder
+//       (simulation.json: {"workers": 4}), then --key=value; nothing comes from environment
+//       variables; a problem in any of them stops the server with exit code 1
 //
 // The Engine's server layers so far: Simulation (slice 3). Network and Diagnostics arrive in
 // later slices.

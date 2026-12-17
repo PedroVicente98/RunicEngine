@@ -22,16 +22,16 @@ if(RUNIC_ENGINE_BUILD_TESTS)
     # several lines); the worker count comes from the command line.
     add_test(NAME programs.runic_server_clock
         COMMAND "${CMAKE_COMMAND}"
-            "-DCOMMAND=$<TARGET_FILE:RunicServer>|--quit-after|120|--clock-demo|--set|simulation.workers=2"
+            "-DCOMMAND=$<TARGET_FILE:RunicServer>|--quit-after|120|--clock-demo|--simulation.workers=2"
             "-DEXPECT=RUNIC: setting simulation.workers = 2 \\(command line\\)|RUNIC: setting simulation.max_ticks_per_update = 5 \\(default\\)|RUNIC: Simulation layer attached: simulation 1, 2 worker\\(s\\)|ran in hz20 producers \\(master tick 0, hz20 tick 0, dt 0.0500 s\\).*ran in hz10 producers \\(master tick 0, hz10 tick 0, dt 0.1000 s\\).*ran in hz30 realtime \\(master tick 0, hz30 tick 0, dt 0.0333 s\\).*ran in hz20 consumers.*ran in hz10 consumers.*ran in hz60 hook \\(master tick 0, hz60 tick 0, dt 0.0167 s\\)|RUNIC: Simulation layer ran 120 master ticks \\(hz60 120, hz30 60, hz20 40, hz10 20\\), 0 owed|RUNIC: clock domain hz60: 120 ticks, mean|RUNIC: clock domain hz30: 60 ticks, mean|RUNIC: clock domain hz20: 40 ticks, mean|RUNIC: clock domain hz10: 20 ticks, mean|RUNIC: RunicServer stopped cleanly after 120 frames in 2\\.0 s"
             -P "${PROJECT_SOURCE_DIR}/tests/programs/RunProgramCheck.cmake")
     set_tests_properties(programs.runic_server_clock PROPERTIES LABELS programs TIMEOUT 60)
 
     # Slice 3: a bad setting is reported with its source and stops the server with exit code 1, before any frame.
     add_test(NAME programs.runic_server_bad_setting
-        COMMAND RunicServer --quit-after 120 --set simulation.workers=0 --set simulation.wokers=2)
+        COMMAND RunicServer --quit-after 120 --simulation.workers=0 --simulation.wokers=2)
     set_tests_properties(programs.runic_server_bad_setting PROPERTIES LABELS programs TIMEOUT 60
-        PASS_REGULAR_EXPRESSION "command line --set simulation.workers=0: simulation.workers: 0 is outside 1 to 64.*command line --set simulation.wokers=2: unknown setting 'simulation.wokers'.*Configuration failed to attach: 2 problem\\(s\\) in the settings.*RunicServer stopped with exit code 1 after 0 frames")
+        PASS_REGULAR_EXPRESSION "command line --simulation.workers=0: simulation.workers: 0 is outside 1 to 64.*command line --simulation.wokers=2: unknown setting 'simulation.wokers'.*Configuration failed to attach: 2 problem\\(s\\) in the settings.*RunicServer stopped with exit code 1 after 0 frames")
 
     # Slice 10: the parallel demo on one, two and four workers logs the same hash of its whole scene.
     add_test(NAME programs.runic_server_parallel

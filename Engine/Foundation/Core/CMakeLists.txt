@@ -3,6 +3,7 @@
 runic_add_module(Core
     GROUP Foundation
     PUBLIC_DEPS Runic::Math
+    PRIVATE_DEPS yyjson::yyjson # CORE-8: the settings files' JSON, read only in Source/Config/SettingsJson.cpp
     HEADLESS)
 
 # The worker pool's threads (CORE-2). A system library, not a third party: PUBLIC, so every target that links Core

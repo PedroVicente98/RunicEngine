@@ -18,6 +18,7 @@ runic_catalog_module(Math
 runic_catalog_module(Core
     GROUP Foundation
     ALLOWS Runic::Math
+    THIRD_PARTY yyjson
     HEADLESS yes)
 runic_catalog_module(Application
     GROUP Foundation

@@ -8,7 +8,7 @@
 // a mover whose health runs out is destroyed and now and then one spawns another; beside them
 // crates fall on a floor and characters walk among them, the physics step on the same pool. At
 // realtime tick 60 the server logs a hash of every entity's values and every fact, with the
-// worker count: run it with --set simulation.workers=1 and =4 and the hash is the same.
+// worker count: run it with --simulation.workers=1 and =4 and the hash is the same.
 
 namespace Runic::Programs {
 
