@@ -76,6 +76,13 @@ class EventSink {
     virtual void Post(const Application::AppEvent &event) = 0;
 };
 
+// The window system's own window (SDL_Window *) and event (const SDL_Event *), as opaque values: for the
+// RunicEditor's ImGui platform backend (EDT-1), which needs SDL's own and creates the windows of its viewports.
+using NativeWindowHandle = void *;
+using NativeEvent = const void *;
+// Sees every event a poll takes, before the window turns its own into AppEvents.
+using NativeEventHook = std::function<void(NativeEvent event)>;
+
 // A Vulkan instance (VkInstance) and surface (VkSurfaceKHR), as opaque values.
 using VulkanInstanceHandle = void *;
 using VulkanSurfaceHandle = std::uint64_t;
@@ -84,6 +91,9 @@ class Window {
   public:
     // Starts SDL's video and gamepad subsystems for the first window, and opens the window.
     static Core::Result<std::unique_ptr<Window>> Create(const WindowSpec &spec);
+    // A window another library opened on the window system (an ImGui viewport's, EDT-1), seen through this API so a
+    // renderer can present to it. The result never closes it; it must not outlive it. Its events are not polled.
+    static std::unique_ptr<Window> Adopt(NativeWindowHandle native);
     ~Window(); // closes the window; the last window shuts SDL down
     Window(const Window &) = delete;
     Window &operator=(const Window &) = delete;
@@ -92,6 +102,9 @@ class Window {
     // order: input, text, the window's own resize, focus and close (a QuitRequestEvent), gamepads.
     // Connected gamepads are opened here. Never blocks.
     void PollEvents(EventSink &sink);
+    // Every event PollEvents takes goes to hook first, other windows' included; an empty function removes it.
+    void SetNativeEventHook(NativeEventHook hook);
+    NativeWindowHandle NativeHandle() const;
 
     PixelSize DrawableSize() const;      // pixels, what a swapchain uses
     const char *VideoDriverName() const; // "wayland", "x11", "offscreen"...
@@ -110,6 +123,10 @@ class Window {
 
     // A borderless window's hit test (the editor's title bar); an empty function removes it.
     Core::Result<void> SetHitTest(HitTest hitTest);
+    // The buttons of a title bar the application draws (EDT-1); closing is a QuitRequestEvent the application posts.
+    void Minimize();
+    void ToggleMaximized();
+    bool IsMaximized() const;
 
     // Rumbles a gamepad, intensities from 0 to 1; false when the device does not rumble.
     bool RumbleGamepad(std::uint32_t device, float lowFrequency, float highFrequency, std::uint32_t milliseconds);

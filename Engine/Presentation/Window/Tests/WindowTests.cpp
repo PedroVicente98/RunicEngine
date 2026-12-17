@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include <cstdlib>
 #include <memory>
 #include <vector>
@@ -114,6 +116,54 @@ TEST_F(OffscreenWindow, TheLastWindowShutsSdlDown) {
         EXPECT_NE(SDL_WasInit(SDL_INIT_VIDEO), 0u);
     }
     EXPECT_EQ(SDL_WasInit(SDL_INIT_VIDEO), 0u);
+}
+
+TEST_F(OffscreenWindow, AnAdoptedWindowIsSeenButNeverClosed) {
+    // EDT-1: ImGui's platform backend opens its viewports' windows itself; the renderer sees them as Windows.
+    auto owner = Window::Create(Spec());
+    ASSERT_TRUE(owner) << owner.GetError().message;
+    SDL_Window *native = SDL_CreateWindow("engine:test_viewport", 160, 120, SDL_WINDOW_VULKAN);
+    ASSERT_NE(native, nullptr) << SDL_GetError();
+    {
+        const std::unique_ptr<Window> adopted = Window::Adopt(native);
+        EXPECT_EQ(adopted->NativeHandle(), native);
+        EXPECT_EQ(adopted->DrawableSize().width, 160u);
+    }
+    EXPECT_NE(SDL_GetWindowID(native), 0u); // still open
+    SDL_DestroyWindow(native);
+    EXPECT_NE(owner.Value()->NativeHandle(), nullptr);
+}
+
+TEST_F(OffscreenWindow, TheNativeHookSeesEveryEventFirst) {
+    auto window = Window::Create(Spec());
+    ASSERT_TRUE(window) << window.GetError().message;
+    std::vector<Uint32> seen;
+    window.Value()->SetNativeEventHook(
+        [&](NativeEvent event) { seen.push_back(static_cast<const SDL_Event *>(event)->type); });
+    SDL_Event user{};
+    user.type = SDL_EVENT_USER;
+    ASSERT_TRUE(SDL_PushEvent(&user));
+    struct Ignore final : EventSink {
+        void Post(const AppEvent &) override {}
+    } sink;
+    window.Value()->PollEvents(sink);
+    EXPECT_NE(std::find(seen.begin(), seen.end(), static_cast<Uint32>(SDL_EVENT_USER)), seen.end());
+    window.Value()->SetNativeEventHook({});
+    seen.clear();
+    ASSERT_TRUE(SDL_PushEvent(&user));
+    window.Value()->PollEvents(sink);
+    EXPECT_TRUE(seen.empty());
+}
+
+TEST_F(OffscreenWindow, TheTitleBarButtonsReachTheWindowSystem) {
+    // EDT-1: the editor's own title bar minimizes and maximizes through the window.
+    auto window = Window::Create(Spec());
+    ASSERT_TRUE(window) << window.GetError().message;
+    const bool before = window.Value()->IsMaximized();
+    window.Value()->ToggleMaximized();
+    window.Value()->ToggleMaximized();
+    EXPECT_EQ(window.Value()->IsMaximized(), before);
+    window.Value()->Minimize();
 }
 
 TEST_F(OffscreenWindow, AnUnknownGamepadDoesNotRumble) {

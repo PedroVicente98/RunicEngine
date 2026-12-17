@@ -20,11 +20,13 @@ client's stack and turns the window system's events into AppEvents at the start 
 
 Namespace `Runic::Window`. No SDL type appears in a public header: the Vulkan instance and surface cross as opaque
 handles (`VulkanInstanceHandle`, a pointer; `VulkanSurfaceHandle`, 64 bits), gamepads as the device IDs of the gamepad
-events, keys as SDL's scancode and keycode values in `AppEvent`'s plain integers.
+events, keys as SDL's scancode and keycode values in `AppEvent`'s plain integers. The editor's addition (EDT-1, Phase
+A's slice 9) crosses SDL's own window and event the same way, as opaque values (`NativeWindowHandle`, `NativeEvent`),
+for the RunicEditor's ImGui platform backend, which needs SDL's and opens its viewports' windows itself.
 
 | Header | Holds |
 | --- | --- |
-| `Window.hpp` | `WindowSpec` (title, size, resizable, borderless, Vulkan, `VideoDriverPreference`), `kDefaultWidth`, `kDefaultHeight`, `PixelSize`, `TextInputArea`, `CursorShape`, `HitTestResult` and `HitTest`, `EventSink`, `VulkanInstanceHandle`, `VulkanSurfaceHandle`, and `Window`: `Create`, `PollEvents`, `DrawableSize`, `VideoDriverName`, `SetTitle`, `StartTextInput`, `SetTextInputArea`, `StopTextInput`, `IsTextInputActive`, `SetCursor`, `SetCursorVisible`, `SetHitTest`, `RumbleGamepad`, `RequiredVulkanInstanceExtensions`, `CreateVulkanSurface` |
+| `Window.hpp` | `WindowSpec` (title, size, resizable, borderless, Vulkan, `VideoDriverPreference`), `kDefaultWidth`, `kDefaultHeight`, `PixelSize`, `TextInputArea`, `CursorShape`, `HitTestResult` and `HitTest`, `EventSink`, `VulkanInstanceHandle`, `VulkanSurfaceHandle`, `NativeWindowHandle`, `NativeEvent`, `NativeEventHook` (EDT-1), and `Window`: `Create`, `Adopt` (EDT-1: another library's window, never closed here), `PollEvents`, `SetNativeEventHook` and `NativeHandle` (EDT-1), `DrawableSize`, `VideoDriverName`, `SetTitle`, `StartTextInput`, `SetTextInputArea`, `StopTextInput`, `IsTextInputActive`, `SetCursor`, `SetCursorVisible`, `SetHitTest`, `Minimize`, `ToggleMaximized` and `IsMaximized` (EDT-1: the editor's title bar buttons), `RumbleGamepad`, `RequiredVulkanInstanceExtensions`, `CreateVulkanSurface` |
 | `WindowLayer.hpp` | `WindowLayerSpec` (the window, headless), `kHeadlessFlag` (`--headless`) and `WindowLayer` (`GetWindow`, `IsHeadless`) |
 
 ## Owns
