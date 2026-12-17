@@ -7,11 +7,14 @@
 // to come closer. With no window (--headless) the layer draws nothing; with no Vulkan GPU it logs why and the client
 // runs on. --screenshot <file.ppm> writes the scene's last frame (without the overlay) when the client stops.
 // Slice 6 (DEV-4): in development builds the main thread joins a CPU timeline whose frames the overlay's trace window
-// shows.
+// shows. Slice 8 (REN-5): given a RenderFrameExchange, the layer draws the frames instead of its own scene: each frame
+// it reads the newest, hands its shape instances to the renderer's presenter, its debug geometry to the debug layer,
+// and draws it through its camera from its 64-bit origin (the moving-entities scene, --moving-entities).
 
 #include "CpuTimeline.hpp"
 #include "Layer.hpp"
 #include "RenderData/DebugGeometry.hpp"
+#include "RenderData/RenderFrameExchange.hpp"
 #include "RenderDevice.hpp"
 #include "SceneRenderer.hpp"
 #include "WindowLayer.hpp"
@@ -28,7 +31,9 @@ namespace RunicClient {
 
 class DebugSceneLayer final : public Runic::Application::Layer {
   public:
-    explicit DebugSceneLayer(Runic::Window::WindowLayer &window);
+    // frames: nullptr draws the layer's own scene; otherwise the layer draws the frames, and frames outlives it.
+    explicit DebugSceneLayer(Runic::Window::WindowLayer &window,
+                             Runic::RenderData::RenderFrameExchange *frames = nullptr);
     ~DebugSceneLayer() override;
 
     Runic::Core::Result<void> OnAttach(Runic::Application::LayerContext &context) override;
@@ -40,8 +45,10 @@ class DebugSceneLayer final : public Runic::Application::Layer {
 
   private:
     Runic::Core::Result<void> CreateScene();
+    Runic::Core::Result<void> CreateOwnScene();
     void EnsureTargetSize();
     void BuildDebugGeometry(float seconds);
+    void PresentNewestFrame();
     Runic::Renderer::CameraSpec Camera() const;
     void WriteScreenshot();
 
@@ -52,6 +59,12 @@ class DebugSceneLayer final : public Runic::Application::Layer {
     Runic::Renderer::RenderTargetId m_Target;
     Runic::Renderer::Extent m_TargetSize;
     Runic::RenderData::DebugGeometry m_Debug;
+    Runic::RenderData::RenderFrameExchange *m_Frames = nullptr; // slice 8: the frames drawn instead of the scene
+    Runic::Renderer::CameraSpec m_FrameCamera;                  // the newest frame's
+    Runic::Renderer::ShapePresentStats m_LastPresent;
+    std::uint64_t m_ShapesCreated = 0;
+    std::uint64_t m_ShapesUpdated = 0;
+    std::uint64_t m_FramesPresented = 0;
     Runic::DevOverlay::DevOverlayLayer *m_Overlay = nullptr; // owned by the stack; development builds only
     Runic::Core::CpuTimeline m_Timeline;                     // the trace window's zones (DEV-4)
     std::optional<Runic::Core::CpuTimeline::ThreadScope> m_MainThread;

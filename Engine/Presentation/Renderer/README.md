@@ -26,6 +26,8 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
    GLSL they compile.
 9. `Source/Scene/DebugLayerRenderer.cpp` (Core's debug geometry as alpha elements) and `ScreenBlit.cpp` (a target on
    a screen) — REN-4.
+10. `Source/Scene/CellOffsets.cpp` (one camera-relative offset per cell), `ShapeMeshes.cpp` (the presenter's meshes)
+    and the presenter in `SceneRenderer.cpp` (`PresentShapes`) — REN-5.
 
 ## Folders
 

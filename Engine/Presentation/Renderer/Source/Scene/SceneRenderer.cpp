@@ -2,31 +2,82 @@
 // behind them (Godot's RenderingServer front of its storage and scene). Contract: ARCHITECTURE.md.
 #include "SceneRenderer.hpp"
 
+#include "Assert.hpp"
 #include "Device/HandlePool.hpp"
+#include "Log.hpp"
+#include "Scene/CellOffsets.hpp"
 #include "Scene/DebugLayerRenderer.hpp"
 #include "Scene/RenderForwardClustered.hpp"
 #include "Scene/SceneCull.hpp"
 #include "Scene/SceneShaderForwardClustered.hpp"
 #include "Scene/ScreenBlit.hpp"
+#include "Scene/ShapeMeshes.hpp"
 #include "Storage/MaterialStorage.hpp"
 #include "Storage/MeshStorage.hpp"
 #include "Storage/TextureStorage.hpp"
 
 #include <array>
+#include <bit>
+#include <cmath>
 #include <format>
 #include <memory>
 #include <string>
+#include <unordered_map>
 
 namespace Runic::Renderer {
 
 using Detail::HandlePool;
 using Detail::SceneShaderForwardClustered;
 
+namespace {
+
+// The presenter's material (REN-5): Godot's standard lit model with the shape's color, as RunicClient's scene uses.
+constexpr const char *kShapeShaderPath = "engine:presenter_shape.gdshader";
+constexpr const char *kShapeShaderCode = R"(shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform vec4 albedo : source_color = vec4(1.0);
+uniform float roughness : hint_range(0.0, 1.0) = 0.8;
+
+void fragment() {
+	ALBEDO = albedo.rgb;
+	ROUGHNESS = roughness;
+}
+)";
+constexpr const char *kShapeAlbedo = "albedo";
+constexpr float kChannelScale = 1.0f / 255.0f;
+constexpr float kOpaque = 1.0f; // shapes draw opaque, whatever their color's alpha
+constexpr int kHighWordShift = 32;
+
+// A render cell's diagonal is shorter than two cells: what an instance near a cell's edge can reach past it.
+constexpr double kCellReachMarginM = 2.0 * RenderData::kRenderCellSizeM;
+
+Math::Vec4 ColorOf(RenderData::PackedColor color) {
+    return {static_cast<float>(RenderData::RedOf(color)) * kChannelScale,
+            static_cast<float>(RenderData::GreenOf(color)) * kChannelScale,
+            static_cast<float>(RenderData::BlueOf(color)) * kChannelScale, kOpaque};
+}
+
+// A capsule's mesh is made per diameter and height: their bits are its key.
+std::uint64_t CapsuleKey(Math::Vec3 size) {
+    return (static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(size.x)) << kHighWordShift) |
+           std::bit_cast<std::uint32_t>(size.y);
+}
+
+} // namespace
+
 struct SceneRenderer::Impl {
     struct Instance {
         MeshId mesh;
-        Math::Mat4 transform{1.0f};
+        Math::Mat4 transform{1.0f}; // inside its cell
         MaterialId materialOverride;
+        RenderData::RenderCell cell; // CreateInstance's: (0, 0, 0)
+    };
+    // A shape the presenter made an instance for, as it was last applied (REN-5).
+    struct PresentedShape {
+        std::uint64_t instance = 0; // the handle in instances
+        RenderData::ShapeInstance shape;
+        std::uint64_t seen = 0; // the last whole comparison that found it
     };
     struct Light {
         DirectionalLightSpec spec;
@@ -63,6 +114,17 @@ struct SceneRenderer::Impl {
     RenderStats stats;
     std::array<bool, kDebugLayerCount> layersVisible{};
     ViewMode viewMode = ViewMode::Normal;
+
+    // The presenter (REN-5).
+    std::unordered_map<std::uint64_t, PresentedShape> presented; // by RenderInstanceId
+    std::uint64_t presentedRevision = 0;                         // 0: the empty list
+    std::uint64_t comparison = 0;                                // counts whole comparisons
+    MaterialShaderId shapeShader;
+    std::array<MeshId, RenderData::kShapeKindCount> unitMeshes{};
+    std::unordered_map<std::uint64_t, MeshId> capsuleMeshes;
+    std::unordered_map<RenderData::PackedColor, MaterialId> shapeMaterials;
+    Detail::CellOffsets cellOffsets;
+    std::vector<Detail::SceneCull::Instance> visible; // Render's, kept between frames
 
     static constexpr bool kLayerVisible = true; // every debug layer starts visible
 
@@ -160,7 +222,7 @@ InstanceId SceneRenderer::CreateInstance(MeshId mesh, const Math::Mat4 &transfor
     if (m_Impl->meshes.GetMesh(mesh) == nullptr) {
         return {};
     }
-    return InstanceId{m_Impl->instances.Insert({mesh, transform, {}})};
+    return InstanceId{m_Impl->instances.Insert({mesh, transform, {}, {}})};
 }
 
 void SceneRenderer::SetInstanceTransform(InstanceId instance, const Math::Mat4 &transform) {
@@ -215,16 +277,29 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
     if (renderTarget == nullptr) {
         return;
     }
-    std::vector<Detail::SceneCull::Instance> instances;
+    // REN-5: one offset per cell within the camera's reach, worked out in 64 bits from its origin; an instance is
+    // its cell's offset plus its transform inside the cell. Instances in cells out of reach are culled here.
+    d.cellOffsets.Begin(camera.origin, static_cast<double>(camera.zFar) + kCellReachMarginM);
+    std::vector<Detail::SceneCull::Instance> &instances = d.visible;
+    instances.clear();
+    std::uint32_t outOfReach = 0;
     d.instances.ForEach([&](std::uint64_t, const Impl::Instance &instance) {
-        instances.push_back({d.meshes.GetMesh(instance.mesh), instance.transform, instance.materialOverride});
+        const Math::Vec3 *offset = d.cellOffsets.Offset(instance.cell);
+        if (offset == nullptr) {
+            ++outOfReach;
+            return;
+        }
+        Math::Mat4 transform = instance.transform;
+        transform[3] += Math::Vec4(*offset, 0.0f);
+        instances.push_back({d.meshes.GetMesh(instance.mesh), transform, instance.materialOverride});
     });
     std::vector<Detail::SceneCull::Light> lights;
     d.lights.ForEach([&](std::uint64_t, const Impl::Light &light) { lights.push_back({light.spec, light.transform}); });
     Detail::RenderData data = Detail::SceneCull::Cull(instances, lights, camera, renderTarget->size, d.environment,
                                                       [&](MaterialId id) { return d.Material(id); });
     d.stats.visibleInstances = data.visibleInstances;
-    d.stats.culledInstances = data.culledInstances;
+    d.stats.culledInstances = data.culledInstances + outOfReach;
+    d.stats.cellOffsets = d.cellOffsets.Count();
     // RendererSceneRenderRD::render_scene: the unshaded and overdraw modes draw with no light.
     if (d.viewMode == ViewMode::Unshaded || d.viewMode == ViewMode::Overdraw) {
         data.lights.clear();
@@ -233,6 +308,135 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
         d.debugLayers.AppendElements(camera, renderTarget->size, data.alpha, d.stats);
     }
     d.forward.Render(data, *renderTarget, d.viewMode, d.stats);
+}
+
+// ---- the presenter (REN-5) ------------------------------------------------------------------------
+
+namespace {
+
+bool SameShape(const RenderData::ShapeInstance &a, const RenderData::ShapeInstance &b) {
+    return a.shape == b.shape && a.color == b.color && a.cell == b.cell && a.position == b.position &&
+           a.rotation == b.rotation && a.size == b.size;
+}
+
+} // namespace
+
+struct ShapePresenterAccess {
+    using Impl = SceneRenderer::Impl;
+
+    static MeshId MeshFor(SceneRenderer &renderer, SceneRenderer::Impl &d, const RenderData::ShapeInstance &shape) {
+        if (shape.shape == RenderData::ShapeKind::Capsule) {
+            const std::uint64_t key = CapsuleKey(shape.size);
+            if (auto found = d.capsuleMeshes.find(key); found != d.capsuleMeshes.end()) {
+                return found->second;
+            }
+            return d.capsuleMeshes[key] = Make(renderer, Detail::CapsuleMesh(shape.size.x, shape.size.y));
+        }
+        MeshId &unit = d.unitMeshes[static_cast<std::size_t>(shape.shape)];
+        if (!unit) {
+            unit = Make(renderer, Detail::UnitShapeMesh(shape.shape));
+        }
+        return unit;
+    }
+
+    static MaterialId MaterialFor(SceneRenderer &renderer, SceneRenderer::Impl &d, RenderData::PackedColor color) {
+        if (auto found = d.shapeMaterials.find(color); found != d.shapeMaterials.end()) {
+            return found->second;
+        }
+        if (!d.shapeShader) {
+            Core::Result<MaterialShaderId> shader = renderer.CreateMaterialShader({kShapeShaderPath, kShapeShaderCode});
+            if (!shader) {
+                RUNIC_LOG_ERROR("RUNIC: renderer: the presenter's shape shader: {}", shader.GetError().message);
+                return {}; // the default material
+            }
+            d.shapeShader = shader.Value();
+        }
+        const MaterialId material = renderer.CreateMaterial(d.shapeShader);
+        if (const Core::Result<void> set = renderer.SetMaterialParameter(material, kShapeAlbedo, ColorOf(color));
+            !set) {
+            RUNIC_LOG_ERROR("RUNIC: renderer: the presenter's shape color: {}", set.GetError().message);
+        }
+        return d.shapeMaterials[color] = material;
+    }
+
+    static MeshId Make(SceneRenderer &renderer, const Detail::ShapeMeshArrays &arrays) {
+        const MeshSurfaceData surface{arrays.positions, arrays.normals, {}, {}, arrays.indices, {}};
+        return renderer.CreateMesh({&surface, 1});
+    }
+
+    // Writes a shape into its instance: only what changed since before (nullptr: everything).
+    static void Apply(SceneRenderer &renderer, SceneRenderer::Impl &d, Impl::Instance &instance,
+                      const RenderData::ShapeInstance &shape, const RenderData::ShapeInstance *before) {
+        instance.cell = shape.cell;
+        instance.transform = Detail::ShapeTransform(shape);
+        if (before == nullptr || before->shape != shape.shape ||
+            (shape.shape == RenderData::ShapeKind::Capsule && before->size != shape.size)) {
+            instance.mesh = MeshFor(renderer, d, shape);
+        }
+        if (before == nullptr || before->color != shape.color) {
+            instance.materialOverride = MaterialFor(renderer, d, shape.color);
+        }
+    }
+};
+
+ShapePresentStats SceneRenderer::PresentShapes(const RenderData::ShapeInstanceList &shapes) {
+    Impl &d = *m_Impl;
+    ShapePresentStats stats;
+    if (shapes.Revision() == d.presentedRevision) {
+        return stats; // already applied: nothing to read
+    }
+    stats.applied = true;
+    const std::span<const RenderData::ShapeInstance> list = shapes.Instances();
+    if (!shapes.LayoutChanged() && shapes.BaseRevision() == d.presentedRevision) {
+        // Only the changed indices: every other shape is as it was.
+        for (const std::uint32_t index : shapes.Changed()) {
+            const RenderData::ShapeInstance &shape = list[index];
+            const auto found = d.presented.find(shape.id.Value());
+            RUNIC_ASSERT_MSG(found != d.presented.end(), "a changed shape the presenter never made");
+            if (found == d.presented.end()) {
+                continue;
+            }
+            Impl::Instance *instance = d.instances.Get(found->second.instance);
+            ShapePresenterAccess::Apply(*this, d, *instance, shape, &found->second.shape);
+            found->second.shape = shape;
+            ++stats.updated;
+        }
+    } else {
+        // A new layout, or a base this renderer did not apply: compare the whole list by ID.
+        stats.comparedAll = true;
+        const std::uint64_t comparison = ++d.comparison;
+        for (const RenderData::ShapeInstance &shape : list) {
+            auto [found, added] = d.presented.try_emplace(shape.id.Value());
+            Impl::PresentedShape &presented = found->second;
+            presented.seen = comparison;
+            if (added) {
+                Impl::Instance instance;
+                ShapePresenterAccess::Apply(*this, d, instance, shape, nullptr);
+                presented.instance = d.instances.Insert(instance);
+                presented.shape = shape;
+                ++stats.created;
+            } else if (!SameShape(presented.shape, shape)) {
+                ShapePresenterAccess::Apply(*this, d, *d.instances.Get(presented.instance), shape, &presented.shape);
+                presented.shape = shape;
+                ++stats.updated;
+            }
+        }
+        for (auto it = d.presented.begin(); it != d.presented.end();) {
+            if (it->second.seen != comparison) {
+                d.instances.Remove(it->second.instance);
+                it = d.presented.erase(it);
+                ++stats.freed;
+            } else {
+                ++it;
+            }
+        }
+    }
+    d.presentedRevision = shapes.Revision();
+    return stats;
+}
+
+std::uint32_t SceneRenderer::PresentedShapeCount() const {
+    return static_cast<std::uint32_t>(m_Impl->presented.size());
 }
 
 // ---- debug layers and view modes ----------------------------------------------------------------

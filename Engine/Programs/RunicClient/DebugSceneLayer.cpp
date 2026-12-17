@@ -91,6 +91,7 @@ constexpr float kMaxDistance = 40.0f;
 constexpr float kMinPitch = -0.2f;
 constexpr float kMaxPitch = 1.45f;
 constexpr float kCameraFovDegrees = 60.0f;
+constexpr Vec3 kNoScale{1.0f, 1.0f, 1.0f}; // a camera's transform
 
 // The debug shapes (RunicDocs › Debug drawing: the palette means the same in every system).
 constexpr float kGridHalf = 6.0f;
@@ -208,8 +209,9 @@ Mat4 Translation(Vec3 offset) {
 
 } // namespace
 
-DebugSceneLayer::DebugSceneLayer(Runic::Window::WindowLayer &window)
-    : Layer("DebugScene"), m_Window(window), m_Yaw(kStartYaw), m_Pitch(kStartPitch), m_Distance(kStartDistance) {}
+DebugSceneLayer::DebugSceneLayer(Runic::Window::WindowLayer &window, Runic::RenderData::RenderFrameExchange *frames)
+    : Layer("DebugScene"), m_Window(window), m_Frames(frames), m_Yaw(kStartYaw), m_Pitch(kStartPitch),
+      m_Distance(kStartDistance) {}
 
 DebugSceneLayer::~DebugSceneLayer() = default;
 
@@ -266,7 +268,24 @@ Runic::Core::Result<void> DebugSceneLayer::CreateScene() {
         return scene.GetError();
     }
     m_Scene = std::move(scene).Value();
+    if (m_Frames == nullptr) {
+        if (auto built = CreateOwnScene(); !built) {
+            return built;
+        }
+    }
 
+    DirectionalLightSpec sun;
+    sun.energy = kSunEnergy;
+    sun.shadow = true;
+    sun.shadowMaxDistance = kShadowDistance;
+    const Vec3 toSun = Direction(kSunYawRadians, kSunElevationRadians);
+    m_Scene->CreateDirectionalLight(sun, LookFrom(toSun, Runic::Math::kZero3));
+    m_Scene->SetEnvironment(kEnvironment);
+    EnsureTargetSize();
+    return m_Target ? Runic::Core::Result<void>{} : Runic::Core::Fail("the scene's render target");
+}
+
+Runic::Core::Result<void> DebugSceneLayer::CreateOwnScene() {
     auto shader = m_Scene->CreateMaterialShader({kMaterialPath, kMaterialCode});
     if (!shader) {
         return shader.GetError();
@@ -290,16 +309,7 @@ Runic::Core::Result<void> DebugSceneLayer::CreateScene() {
     }
     m_Scene->CreateInstance(cubeMesh, Translation(kCubeCenter));
     m_Scene->CreateInstance(groundMesh, Mat4(1.0f));
-
-    DirectionalLightSpec sun;
-    sun.energy = kSunEnergy;
-    sun.shadow = true;
-    sun.shadowMaxDistance = kShadowDistance;
-    const Vec3 toSun = Direction(kSunYawRadians, kSunElevationRadians);
-    m_Scene->CreateDirectionalLight(sun, LookFrom(toSun, Runic::Math::kZero3));
-    m_Scene->SetEnvironment(kEnvironment);
-    EnsureTargetSize();
-    return m_Target ? Runic::Core::Result<void>{} : Runic::Core::Fail("the scene's render target");
+    return {};
 }
 
 void DebugSceneLayer::EnsureTargetSize() {
@@ -316,6 +326,9 @@ void DebugSceneLayer::EnsureTargetSize() {
 }
 
 CameraSpec DebugSceneLayer::Camera() const {
+    if (m_Frames != nullptr) {
+        return m_FrameCamera;
+    }
     CameraSpec camera;
     camera.fovDegrees = kCameraFovDegrees;
     camera.transform = LookFrom(kOrbitTarget + Direction(m_Yaw, m_Pitch) * m_Distance, kOrbitTarget);
@@ -350,6 +363,26 @@ void DebugSceneLayer::BuildDebugGeometry(float seconds) {
     title.DrawText(kTitlePosition, kTitleText, Runic::RenderData::kDebugText);
 }
 
+void DebugSceneLayer::PresentNewestFrame() {
+    const Runic::RenderData::RenderFrame *frame = m_Frames->ReadNewest();
+    if (frame == nullptr) {
+        return;
+    }
+    RUNIC_ZONE("Client.DebugScene.Present");
+    m_LastPresent = m_Scene->PresentShapes(frame->shapes);
+    m_ShapesCreated += m_LastPresent.created;
+    m_ShapesUpdated += m_LastPresent.updated;
+    ++m_FramesPresented;
+    m_Scene->SetDebugGeometry(frame->debug, &m_Frames->Meshes());
+    // The frame's camera, relative to its 64-bit origin: the scene's space starts there (REN-5).
+    const Runic::RenderData::Camera &view = frame->camera;
+    m_FrameCamera.transform = Runic::Math::ComposeTransform(view.position, view.rotation, kNoScale);
+    m_FrameCamera.fovDegrees = view.verticalFovRadians / Runic::Math::kRadiansPerDegree;
+    m_FrameCamera.zNear = view.nearPlaneM;
+    m_FrameCamera.zFar = view.farPlaneM;
+    m_FrameCamera.origin = frame->origin;
+}
+
 void DebugSceneLayer::WriteScreenshot() {
     m_Scene->Render(m_Target, Camera());
     m_Device->Flush();
@@ -370,6 +403,10 @@ void DebugSceneLayer::WriteScreenshot() {
 void DebugSceneLayer::OnDetach() {
     if (m_Device && m_Target && !m_ScreenshotPath.empty()) {
         WriteScreenshot();
+    }
+    if (m_Device && m_Frames != nullptr) {
+        RUNIC_LOG_INFO("RUNIC: presenter: {} frames presented, {} shapes held, {} made, {} updated", m_FramesPresented,
+                       m_Scene->PresentedShapeCount(), m_ShapesCreated, m_ShapesUpdated);
     }
     if (m_Device) {
         RUNIC_LOG_INFO("RUNIC: renderer: {} frames drawn", m_Device->FramesDrawn());
@@ -404,6 +441,9 @@ void DebugSceneLayer::OnUpdate(const Runic::Application::FrameTime &time) {
     if (!m_Scene) {
         return;
     }
+    if (m_Frames != nullptr) {
+        return; // the frames bring their own debug geometry
+    }
     RUNIC_ZONE("Client.DebugScene.Update");
     BuildDebugGeometry(std::chrono::duration<float>(time.sinceStart).count());
     m_Scene->SetDebugGeometry(m_Debug);
@@ -417,6 +457,9 @@ void DebugSceneLayer::OnRender() {
     // A minimized window has no area: skip drawing until it has one again.
     if (auto prepared = m_Device->PrepareScreen(m_Screen); prepared) {
         EnsureTargetSize();
+        if (m_Frames != nullptr) {
+            PresentNewestFrame();
+        }
         m_Device->BeginLabel(kSceneLabel, kSceneLabelColor);
         m_Scene->Render(m_Target, Camera());
         const DrawListId list = m_Device->DrawListBeginForScreen(m_Screen, kBackground);
@@ -446,6 +489,17 @@ void DebugSceneLayer::OnDevUI() {
     constexpr const char *kWindowTitle = "Debug scene";
     ImGui::SetNextWindowPos(kWindowPosition, ImGuiCond_FirstUseEver);
     if (ImGui::Begin(kWindowTitle)) {
+        if (m_Frames != nullptr) {
+            const RenderStats &stats = m_Scene->LastRenderStats();
+            ImGui::Text("Frames from the RenderFrame: %llu", static_cast<unsigned long long>(m_FramesPresented));
+            ImGui::Text("Shapes held %u; last frame: %u made, %u updated, %u freed%s", m_Scene->PresentedShapeCount(),
+                        m_LastPresent.created, m_LastPresent.updated, m_LastPresent.freed,
+                        m_LastPresent.applied ? "" : " (nothing changed)");
+            ImGui::Text("Origin (%.2f, %.2f, %.2f); %u cell offsets", m_FrameCamera.origin.x, m_FrameCamera.origin.y,
+                        m_FrameCamera.origin.z, stats.cellOffsets);
+            ImGui::End();
+            return;
+        }
         ImGui::Text("Camera yaw %.2f pitch %.2f distance %.1f", m_Yaw, m_Pitch, m_Distance);
         ImGui::TextDisabled("Right mouse button: turn. Wheel: zoom.");
         ImGui::Checkbox("Title always on top", &m_TextOnTop);

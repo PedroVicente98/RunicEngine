@@ -3,21 +3,9 @@
 
 #include "RenderData/ShapeInstances.hpp"
 
-#include <cmath>
-
 #include "Assert.hpp"
 
 namespace Runic::RenderData {
-
-namespace {
-
-// Whether an offset fits a 32-bit position: ToLocal's limit, checked here instead of asserted.
-bool FitsLocal(Core::WorldDelta delta) noexcept {
-    return std::abs(delta.x) < Core::kMaxLocalOffsetM &&
-           std::abs(delta.y) < Core::kMaxLocalOffsetM && std::abs(delta.z) < Core::kMaxLocalOffsetM;
-}
-
-} // namespace
 
 ShapeInstanceList::ShapeInstanceList(std::uint32_t capacity) : m_Capacity(capacity) {
     m_Instances.reserve(capacity);
@@ -43,10 +31,9 @@ ShapeInstanceWriter::ShapeInstanceWriter(std::uint32_t capacity) : m_Capacity(ca
     m_Current.reserve(capacity);
 }
 
-void ShapeInstanceWriter::Begin(ShapeInstanceList &list, Core::WorldPosition origin) noexcept {
+void ShapeInstanceWriter::Begin(ShapeInstanceList &list) noexcept {
     RUNIC_ASSERT_MSG(m_List == nullptr, "a shape list was begun before the last one ended");
     m_List = &list;
-    m_Origin = origin;
     m_LayoutChanged = false;
     m_Current.clear();
     list.m_Instances.clear();
@@ -60,9 +47,8 @@ bool ShapeInstanceWriter::Add(Core::RenderInstanceId id, ShapeKind shape,
     RUNIC_ASSERT_MSG(m_List != nullptr, "a shape was added outside Begin and End");
     RUNIC_ASSERT_MSG(id.IsValid(), "a shape instance needs a valid RenderInstanceId");
     ShapeInstanceList &list = *m_List;
-    const Core::WorldDelta offset = position - m_Origin;
     const std::uint32_t capacity = m_Capacity < list.m_Capacity ? m_Capacity : list.m_Capacity;
-    if (m_Current.size() >= capacity || !FitsLocal(offset)) {
+    if (m_Current.size() >= capacity) {
         ++list.m_Dropped;
         return false;
     }
@@ -70,7 +56,8 @@ bool ShapeInstanceWriter::Add(Core::RenderInstanceId id, ShapeKind shape,
     const auto index = static_cast<std::uint32_t>(m_Current.size());
     const Kept kept{id, shape, color, position, rotation, size};
     m_Current.push_back(kept);
-    list.m_Instances.push_back({id, shape, color, Core::ToLocal(offset), rotation, size});
+    const RenderCell cell = CellOf(position);
+    list.m_Instances.push_back({id, shape, color, cell, OffsetInCell(position, cell), rotation, size});
 
     if (index >= m_Previous.size() || m_Previous[index].id != id) {
         m_LayoutChanged = true; // a new shape, or another one at this index

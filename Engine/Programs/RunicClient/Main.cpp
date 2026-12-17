@@ -16,17 +16,27 @@
 //                                    method's composition and committed text are logged
 //   RunicClient --tracy              development builds: starts Tracy, so the Tracy profiler can
 //                                    connect on localhost and capture the CPU timeline's zones (DEV-4)
+//   RunicClient --moving-entities    slice 8: walkers steered by commands in a local simulation 20 km
+//                                    from the world's origin, extracted into the RenderFrame (CLI-1) and
+//                                    drawn from it alone through the renderer's presenter (REN-5)
 
 #include "Application.hpp"
 #include "CpuTimeline.hpp"
 #include "DebugSceneLayer.hpp"
+#include "DebugShapes.hpp"
 #include "EntryPoint.hpp"
 #include "Layer.hpp"
 #include "Log.hpp"
+#include "MovingEntities.hpp"
+#include "PresentationLayer.hpp"
+#include "RenderData/RenderFrameExchange.hpp"
+#include "SimulationLayer.hpp"
+#include "SimulationRuntime.hpp"
 #include "WindowLayer.hpp"
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -41,6 +51,7 @@ constexpr const char *kProgramName = "RunicClient";
 constexpr const char *kWindowTitle = "RunicClient";
 constexpr std::string_view kTextInputFlag = "--text-input";
 constexpr std::string_view kTracyFlag = "--tracy";
+constexpr std::string_view kMovingEntitiesFlag = "--moving-entities";
 // The swapchain presents with vsync; the loop's own rate is the ceiling when it does not (no GPU).
 constexpr std::uint32_t kFramesPerSecond = 60;
 
@@ -93,7 +104,24 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
     auto window = std::make_unique<WindowLayer>(std::move(windowSpec));
     WindowLayer &windowLayer = *window;
     application->PushLayer(std::move(window));
-    application->PushLayer(std::make_unique<RunicClient::DebugSceneLayer>(windowLayer));
+    if (command.Has(kMovingEntitiesFlag)) {
+        // Slice 8: the world's layers, the Presentation layer that extracts it into frames, and the scene layer that
+        // draws the frames alone. The exchange outlives the application, which owns every layer.
+        static Runic::RenderData::RenderFrameExchange frames;
+        auto runtime = std::make_unique<Runic::Simulation::SimulationRuntime>(Runic::Simulation::SimulationSpec{});
+        Runic::Simulation::SimulationRuntime &simulation = *runtime;
+        auto presentation = std::make_unique<Runic::Client::PresentationLayer>(
+            Runic::Client::PresentationLayerSpec{&frames, &simulation.Entities(), nullptr});
+        Runic::Client::PresentationLayer &present = *presentation;
+        application->PushLayer(std::make_unique<Runic::Simulation::SimulationLayer>(std::move(runtime)));
+        application->PushLayer(std::make_unique<RunicClient::MovingEntitiesLayer>(simulation, present.Camera()));
+        present.Extractors().Emplace<Runic::Client::DebugShapeExtractor>(
+            std::string(Runic::Client::kDebugShapeExtractorName), simulation.Entities());
+        application->PushLayer(std::move(presentation));
+        application->PushLayer(std::make_unique<RunicClient::DebugSceneLayer>(windowLayer, &frames));
+    } else {
+        application->PushLayer(std::make_unique<RunicClient::DebugSceneLayer>(windowLayer));
+    }
     application->PushLayer(std::make_unique<EventLogLayer>(windowLayer, command.Has(kTextInputFlag)));
     if (command.Has(kTracyFlag)) {
         if (Runic::Core::CpuTimeline::StartTracy()) {

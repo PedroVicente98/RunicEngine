@@ -42,7 +42,7 @@ void DebugShapeExtractor::Extract(const ExtractionView &view, RenderData::Render
     const double drawDistanceSq =
         static_cast<double>(view.drawDistanceM) * static_cast<double>(view.drawDistanceM);
     DebugShapeStats stats;
-    m_Writer.Begin(frame.shapes, view.origin);
+    m_Writer.Begin(frame.shapes);
     m_Shapes.Each([&](ECS::Entity, const Spatial::WorldTransform &transform, const DebugShape &shape,
                       const RenderIdentity &identity) {
         const Core::WorldPosition center = transform.position + transform.rotation * shape.offset;

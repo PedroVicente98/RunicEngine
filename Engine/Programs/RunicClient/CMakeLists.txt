@@ -1,8 +1,10 @@
 # RunicClient: the Engine's own game-agnostic client, on the Engine's entry point. A composition root, not a module.
 # Never shipped. Slice 1 puts the window layer (Runic::Window, SDL3) at the bottom of its stack; slice 5 draws a lit
 # scene with debug shapes on it through Runic::Renderer, and the development overlay above it in development builds.
-add_executable(RunicClient Main.cpp DebugSceneLayer.cpp)
-target_link_libraries(RunicClient PRIVATE Runic::Application Runic::Window Runic::Renderer)
+add_executable(RunicClient Main.cpp DebugSceneLayer.cpp MovingEntities.cpp)
+# Slice 8 adds the moving-entities scene: a local simulation (Runic::Simulation) extracted by Runic::Client.
+target_link_libraries(RunicClient PRIVATE Runic::Application Runic::Window Runic::Renderer Runic::Simulation
+    Runic::Client)
 runic_apply_toolchain(RunicClient)
 # The development overlay (DEV-1) and the layer's OnDevUI exist in development builds only (RUNIC_ENGINE_DEVELOPMENT).
 if(TARGET Runic::DevOverlay)
@@ -36,6 +38,20 @@ if(RUNIC_ENGINE_BUILD_TESTS)
         ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
     if(NOT DEFINED ENV{RUNIC_TEST_REQUIRE_GPU})
         set_tests_properties(programs.runic_client_draws PROPERTIES
+            SKIP_REGULAR_EXPRESSION "RUNIC: renderer: no Vulkan device")
+    endif()
+    # Slice 8: the moving entities drawn from the RenderFrame alone, 20 km from the world's origin: the walkers move
+    # through commands, the presenter made the 21 shapes once and moves only the walkers, and validation stays clean.
+    add_test(NAME programs.runic_client_moving
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMMAND=$<TARGET_FILE:RunicClient>|--moving-entities|--quit-after|120"
+            "-DEXPECT=RUNIC: moving entities: 16 walkers and 4 crates at \\(20000, 0, -15000\\)|RUNIC: presenter: [0-9]+ frames presented, 21 shapes held, 21 made, [1-9][0-9]* updated|RUNIC: moving entities: 16 walkers steered by [1-9][0-9]* commands"
+            "-DFORBID=RUNIC: renderer: validation reported|RUNIC: vulkan: "
+            -P "${PROJECT_SOURCE_DIR}/tests/programs/RunProgramCheck.cmake")
+    set_tests_properties(programs.runic_client_moving PROPERTIES LABELS programs TIMEOUT 60
+        ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
+    if(NOT DEFINED ENV{RUNIC_TEST_REQUIRE_GPU})
+        set_tests_properties(programs.runic_client_moving PROPERTIES
             SKIP_REGULAR_EXPRESSION "RUNIC: renderer: no Vulkan device")
     endif()
     add_test(NAME programs.runic_client_headless
