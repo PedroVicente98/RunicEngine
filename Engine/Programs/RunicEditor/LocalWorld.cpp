@@ -6,6 +6,7 @@
 #include "EditorIcons.hpp"
 #include "Log.hpp"
 #include "Math.hpp"
+#include "PhysicsBridge.hpp"
 #include "SceneFile.hpp"
 #include "SimulationRuntime.hpp"
 #include "WorldComponents.hpp"
@@ -29,6 +30,7 @@ namespace {
 namespace ECS = Runic::ECS;
 namespace EditorUI = Runic::EditorUI;
 namespace Scene = Runic::Scene;
+namespace Physics = Runic::Physics;
 namespace Simulation = Runic::Simulation;
 namespace Spatial = Runic::Spatial;
 namespace Client = Runic::Client;
@@ -219,8 +221,22 @@ Scene::SceneComponentCodecs EditorCodecs() {
     return codecs;
 }
 
+constexpr std::string_view kComponentNameEnd = ":"; // a scene problem names its component, then says what
+
+// Slice 11: the physics bodies are made from the shapes when the world is made (AddCollision), so a scene never holds
+// them, and the scene's "no codec saves it" for them is expected. Until Scene can be told which components are made at
+// run time (an interface change reported for SCENE), the editor says so once in place of the warning.
+bool IsMadeAtRunTime(std::string_view message) {
+    return message.find(std::string(Simulation::kPhysicsBodyName) + std::string(kComponentNameEnd)) !=
+           std::string_view::npos;
+}
+
 void LogProblems(const std::vector<Scene::SceneProblem> &problems) {
     for (const Scene::SceneProblem &problem : problems) {
+        if (IsMadeAtRunTime(problem.message)) {
+            RUNIC_LOG_INFO("RUNIC: editor: the physics bodies are not saved: they are made from the shapes");
+            continue;
+        }
         RUNIC_LOG_WARNING("RUNIC: scene: {}", problem.message);
     }
 }
@@ -283,6 +299,71 @@ void LocalWorldScene::OnDetach() {
     }
 }
 
+namespace {
+
+// Slice 11: physics in the local world. Each entity drawn as a debug shape gets a body of that shape at its place, so
+// the collision the server view draws lines up with what the viewport shows. Shapes of the same kind and size share
+// one registered shape. A debug shape's offset is not carried over (the built-in world has none).
+constexpr std::string_view kCollisionShapeFormat = "engine:editor_{}_{:.3f}_{:.3f}_{:.3f}";
+constexpr std::string_view kBoxShapeKind = "box";
+constexpr std::string_view kSphereShapeKind = "sphere";
+constexpr std::string_view kCapsuleShapeKind = "capsule";
+constexpr float kHalfSize = 0.5f;
+constexpr std::string_view kCollisionQueryName = "engine:editor_collision";
+
+void AddCollision(Simulation::SimulationRuntime &runtime) {
+    ECS::EntityWorld &world = runtime.Entities();
+    Simulation::PhysicsBridge &bridge = runtime.EnablePhysics();
+    Physics::PhysicsWorld &physics = bridge.World();
+    std::vector<ECS::Entity> drawn;
+    world.MakeQuery<Spatial::WorldTransform, Client::DebugShape>(kCollisionQueryName)
+        .Each([&](ECS::Entity entity, const Spatial::WorldTransform &, const Client::DebugShape &) {
+            drawn.push_back(entity);
+        });
+    std::uint32_t bodies = 0;
+    for (const ECS::Entity entity : drawn) {
+        const Client::DebugShape &shape = world.Get<Client::DebugShape>(entity);
+        const Runic::Math::Vec3 half = shape.size * kHalfSize;
+        std::string_view kind;
+        Physics::ShapeDesc desc;
+        switch (shape.shape) {
+        case RenderData::ShapeKind::Box:
+            kind = kBoxShapeKind;
+            desc = Physics::BoxShape(half);
+            break;
+        case RenderData::ShapeKind::Sphere:
+            kind = kSphereShapeKind;
+            desc = Physics::SphereShape(half.x);
+            break;
+        case RenderData::ShapeKind::Capsule:
+            kind = kCapsuleShapeKind;
+            desc = Physics::CapsuleShape(half.y - half.x, half.x);
+            break;
+        case RenderData::ShapeKind::Cylinder:
+            continue; // no cylinder shape in Physics yet
+        }
+        const std::string name = std::format(kCollisionShapeFormat, kind, shape.size.x, shape.size.y, shape.size.z);
+        Physics::BodyDesc body;
+        body.shape = physics.FindShape(name);
+        if (!body.shape.IsValid()) {
+            Runic::Core::Result<Physics::ShapeId> added = physics.AddShape(name, desc);
+            if (!added) {
+                RUNIC_LOG_WARNING("RUNIC: editor: no collision for {}: {}", name, added.GetError().message);
+                continue;
+            }
+            body.shape = added.Value();
+        }
+        const bool spins = world.Has<EditorSpin>(entity);
+        body.motion = spins ? Physics::MotionType::Kinematic : Physics::MotionType::Static;
+        body.layer = physics.Layers().Find(spins ? Physics::kMovingLayerName : Physics::kStaticLayerName);
+        bridge.AddBody(entity, body);
+        ++bodies;
+    }
+    RUNIC_LOG_INFO("RUNIC: editor: the local world runs physics: {} bodies", bodies);
+}
+
+} // namespace
+
 Runic::Core::Result<LocalWorld> MakeLocalWorld(const LocalWorldSpec &spec) {
     auto runtime = std::make_unique<Simulation::SimulationRuntime>(Simulation::SimulationSpec{});
     ECS::EntityWorld &world = runtime->Entities();
@@ -330,6 +411,7 @@ Runic::Core::Result<LocalWorld> MakeLocalWorld(const LocalWorldSpec &spec) {
             }
         }
     }
+    AddCollision(*runtime);
     // The Movement phase turns the spinners: the Inspector shows their angle change.
     const auto spinning = world.MakeQuery<Spatial::WorldTransform, EditorSpin>(kSpinQueryName);
     runtime->AddSystem({kSpinSystemName, Simulation::ScheduleSlot::Hz30Realtime,

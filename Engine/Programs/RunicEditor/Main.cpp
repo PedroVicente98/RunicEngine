@@ -28,6 +28,7 @@
 #include "Layer.hpp"
 #include "LocalWorld.hpp"
 #include "Log.hpp"
+#include "PhysicsPanel.hpp"
 #include "PresentationLayer.hpp"
 #include "ProjectPanel.hpp"
 #include "SceneFile.hpp"
@@ -76,8 +77,10 @@ constexpr std::uint32_t kFramesPerSecond = 60;
 class EditorCheckLayer final : public Layer {
   public:
     EditorCheckLayer(EditorUI::EditorUILayer &shell, RunicEditor::ViewportPanel &viewport,
-                     const RunicEditor::OutlinerPanel &outliner, bool floatPanel)
-        : Layer("EditorCheck"), m_Shell(shell), m_Viewport(viewport), m_Outliner(outliner), m_FloatPanel(floatPanel) {}
+                     const RunicEditor::OutlinerPanel &outliner, const Runic::Inspector::PhysicsPanel &physics,
+                     bool floatPanel)
+        : Layer("EditorCheck"), m_Shell(shell), m_Viewport(viewport), m_Outliner(outliner), m_Physics(physics),
+          m_FloatPanel(floatPanel) {}
 
     void OnUpdate(const FrameTime &time) override {
         const EditorUI::EditorFrameStats &frame = m_Shell.LastFrame();
@@ -99,12 +102,15 @@ class EditorCheckLayer final : public Layer {
                        "frames rendered",
                        m_Frames, m_PanelsDrawn, m_OwnWindows, m_Viewport.FramesRendered());
         RUNIC_LOG_INFO("RUNIC: editor: the Outliner listed {} entities", m_Outliner.EntitiesListed());
+        RUNIC_LOG_INFO("RUNIC: editor: the Physics Panel listed {} bodies; the server view drew up to {} line vertices",
+                       m_Physics.ListedBodies(), m_Viewport.MostPhysicsLineVertices());
     }
 
   private:
     EditorUI::EditorUILayer &m_Shell;
     RunicEditor::ViewportPanel &m_Viewport;
     const RunicEditor::OutlinerPanel &m_Outliner;
+    const Runic::Inspector::PhysicsPanel &m_Physics;
     bool m_FloatPanel = false;
     std::uint64_t m_Frames = 0;
     std::uint32_t m_PanelsDrawn = 0;
@@ -188,10 +194,18 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
         std::string(Runic::Client::kDebugShapeExtractorName), world->Runtime().Entities());
     auto viewport = std::make_unique<RunicEditor::ViewportPanel>(*shell, &scene.Frames());
     RunicEditor::ViewportPanel &viewportPanel = *viewport;
+    // Slice 11 (EDT-3): the Physics Panel over the local world's physics, listing the bodies near the viewport's
+    // camera.
+    auto physicsModel = std::make_unique<Runic::Inspector::PhysicsPanelModel>(world->Runtime());
+    auto physics = std::make_unique<Runic::Inspector::PhysicsPanel>(
+        *physicsModel, [&viewportPanel] { return viewportPanel.CameraPosition(); });
+    Runic::Inspector::PhysicsPanel &physicsPanel = *physics;
+    viewportPanel.SetPhysics(std::move(physicsModel), &physicsPanel);
     const bool added = shell->Panels().Add(std::move(viewport)) && shell->Panels().Emplace<RunicEditor::LogPanel>() &&
                        shell->Panels().Emplace<RunicEditor::AboutPanel>(*shell) &&
                        shell->Panels().Emplace<RunicEditor::InspectorPanel>(world->Runtime().Entities(), *outliner) &&
-                       shell->Panels().Add(std::move(outliner)) && shell->Panels().Add(std::move(project));
+                       shell->Panels().Add(std::move(outliner)) && shell->Panels().Add(std::move(project)) &&
+                       shell->Panels().Add(std::move(physics));
     if (!added) {
         RUNIC_LOG_ERROR("RUNIC: editor: the panels could not be added");
         return nullptr;
@@ -204,7 +218,8 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
             return nullptr;
         }
     }
-    auto check = std::make_unique<EditorCheckLayer>(*shell, viewportPanel, outlinerPanel, command.Has(kFloatPanelFlag));
+    auto check = std::make_unique<EditorCheckLayer>(*shell, viewportPanel, outlinerPanel, physicsPanel,
+                                                    command.Has(kFloatPanelFlag));
     application->PushLayer(std::move(window));
     application->PushLayer(std::move(world)); // the world steps before the panels draw it
     application->PushLayer(std::move(localWorld.scene)); // above the world: it saves before the world goes

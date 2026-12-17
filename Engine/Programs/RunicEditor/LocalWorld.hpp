@@ -56,7 +56,9 @@ struct LocalWorld {
     std::unique_ptr<LocalWorldScene> scene;
 };
 
-// The world, its scene and the system that turns the spinners; nothing when the scene file cannot be read.
+// The world, its scene and the system that turns the spinners; nothing when the scene file cannot be read. Since slice
+// 11 the world runs physics: each entity with a debug shape gets a body of the same shape and size at its place
+// (kinematic when it spins, static otherwise), the collision the Physics Panel inspects.
 Runic::Core::Result<LocalWorld> MakeLocalWorld(const LocalWorldSpec &spec);
 
 class OutlinerPanel final : public Runic::EditorUI::Panel {

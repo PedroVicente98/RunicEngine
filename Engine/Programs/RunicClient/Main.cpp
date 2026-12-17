@@ -60,6 +60,7 @@ constexpr std::string_view kTracyFlag = "--tracy";
 constexpr std::string_view kMovingEntitiesFlag = "--moving-entities";
 constexpr std::string_view kWalkFlag = "--walk";
 constexpr std::string_view kWalkScriptFlag = "--walk-script";
+constexpr std::string_view kServerViewFlag = "--server-view";
 // The swapchain presents with vsync; the loop's own rate is the ceiling when it does not (no GPU).
 constexpr std::uint32_t kFramesPerSecond = 60;
 
@@ -141,7 +142,8 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
         Runic::Client::PresentationLayer &present = *presentation;
         application->PushLayer(std::make_unique<Runic::Simulation::SimulationLayer>(std::move(runtime)));
         auto walk = std::make_unique<RunicClient::WalkSceneLayer>(simulation, present.Camera(), inputLayer);
-        walk->RegisterExtractors(present.Extractors());
+        walk->RegisterExtractors(present.Extractors(), frames.Meshes());
+        walk->SetServerView(command.Has(kServerViewFlag));
         present.Extractors().Emplace<Runic::Client::DebugShapeExtractor>(
             std::string(Runic::Client::kDebugShapeExtractorName), simulation.Entities());
         application->PushLayer(std::move(walk));

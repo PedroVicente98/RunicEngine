@@ -7,6 +7,10 @@
 #include "EditorPanel.hpp"
 #include "EditorUILayer.hpp"
 #include "Log.hpp"
+#include "PhysicsPanel.hpp"
+#include "PhysicsPanelModel.hpp"
+#include "RenderData/DebugGeometry.hpp"
+#include "RenderData/DebugMeshes.hpp"
 #include "RenderData/RenderFrameExchange.hpp"
 #include "RenderData/ShapeInstances.hpp"
 #include "SceneRenderer.hpp"
@@ -29,8 +33,20 @@ class ViewportPanel final : public Runic::EditorUI::Panel {
     void ReleaseDeviceResources() override;
     std::uint64_t FramesRendered() const noexcept { return m_Frames; }
 
+    // Slice 11 (EDT-3): the viewport owns the Physics Panel's model over the local world and draws its server view
+    // while the Physics Panel asks; a click while the panel picks becomes a ray from the camera.
+    void SetPhysics(std::unique_ptr<Runic::Inspector::PhysicsPanelModel> inspector,
+                    Runic::Inspector::PhysicsPanel *panel);
+    Runic::Inspector::PhysicsPanelModel *Physics() noexcept { return m_PhysicsModel.get(); }
+    // Where the camera is in the world: the Physics Panel lists the bodies near it.
+    Runic::Core::WorldPosition CameraPosition() const noexcept;
+    std::size_t MostPhysicsLineVertices() const noexcept { return m_MostPhysicsLines; }
+
   private:
     bool EnsureScene();
+    void DrawServerView(const Runic::Renderer::CameraSpec &camera);
+    // across and down: where the click is in the image, from 0 to 1.
+    void Pick(const Runic::Renderer::CameraSpec &camera, float across, float down, float aspect);
     void EnsureTarget(std::uint32_t width, std::uint32_t height);
 
     Runic::EditorUI::EditorUILayer &m_Shell;
@@ -44,6 +60,11 @@ class ViewportPanel final : public Runic::EditorUI::Panel {
     std::uint64_t m_Frames = 0;
     float m_Orbit = 0.0f;
     bool m_SceneFailed = false;
+    std::unique_ptr<Runic::Inspector::PhysicsPanelModel> m_PhysicsModel;
+    Runic::Inspector::PhysicsPanel *m_PhysicsPanel = nullptr;
+    Runic::RenderData::DebugGeometry m_PhysicsGeometry;
+    Runic::RenderData::DebugMeshLibrary m_PhysicsMeshes;
+    std::size_t m_MostPhysicsLines = 0;
 };
 
 // The log's last lines, kept while it is open (it is the log's sink; every line still goes to stderr as the default

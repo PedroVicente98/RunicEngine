@@ -374,6 +374,8 @@ void DebugSceneLayer::PresentNewestFrame() {
     m_ShapesUpdated += m_LastPresent.updated;
     ++m_FramesPresented;
     m_Scene->SetDebugGeometry(frame->debug, &m_Frames->Meshes());
+    // Slice 11: the frame's physics geometry, in its own layer (EDT-3's physics geometry layer).
+    m_Scene->SetPhysicsGeometry(frame->physics, &m_Frames->Meshes());
     // The frame's camera, relative to its 64-bit origin: the scene's space starts there (REN-5).
     const Runic::RenderData::Camera &view = frame->camera;
     m_FrameCamera.transform = Runic::Math::ComposeTransform(view.position, view.rotation, kNoScale);

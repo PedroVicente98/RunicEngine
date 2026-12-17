@@ -28,7 +28,9 @@ scenes. Never shipped.
   layer. A capsule (a Jolt CharacterVirtual, PHYS-2) walks on a 64 m terrain mesh 8,600 km from the world's origin: flat
   in its middle with hills around, a 0.3 m step it climbs, a 0.6 m ledge it does not, a wall, three crates it pushes.
   W A S D walk relative to the camera behind it (keys by place: Z Q S D on AZERTY), Shift+W runs, Space jumps, R walks
-  on its own, a click marks. `--walk-script` presses R, Space and R by itself.
+  on its own, a click marks. `--walk-script` presses R, Space and R by itself. Slice 11 (PHYS-3, EDT-3): the physics geometry
+  Physics extracts near the camera is drawn by the renderer's physics layer (the overlay's "Physics geometry" switch);
+  the walk window's "See what the server sees", or `--server-view`, draws it over everything.
 - **Flags:** `--quit-after <frames>` stops it; `--headless` opens no window and draws nothing; `--screenshot
   <file.ppm>` writes the scene's last frame (without the overlay) when it stops; `--text-input` logs an input
   method's text; `--moving-entities` draws slice 8's scene; `--walk` slice 10's; `--tracy` (development builds) starts Tracy so the Tracy profiler can connect on localhost. With no Vulkan GPU it logs why and runs on. `RUNIC_GPU=<index>` picks the GPU.

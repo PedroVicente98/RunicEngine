@@ -24,6 +24,10 @@
 #include "WorldComponents.hpp"
 #include "WorldSpace.hpp"
 
+#if RUNIC_CLIENT_DEV_OVERLAY
+#include <imgui.h>
+#endif
+
 namespace RunicClient {
 
 namespace {
@@ -242,6 +246,42 @@ class TerrainExtractor final : public Client::Extractor {
     ECS::Entity m_Capsule;
 };
 
+// The simulation's physics near the camera, into the frame's physics geometry (PHYS-3's debug view, drawn by the
+// renderer's physics layer). It is the physics geometry's one writer: it empties it first. Until CLI-11's reusable
+// extractor (slice 24), the program holds it.
+class PhysicsGeometryExtractor final : public Client::Extractor {
+  public:
+    PhysicsGeometryExtractor(Simulation::PhysicsBridge &physics, RenderData::DebugMeshLibrary &meshes,
+                             const bool &overVisuals)
+        : m_Physics(physics), m_Meshes(meshes), m_OverVisuals(overVisuals) {
+        m_Settings.radiusM = kPhysicsViewRadiusM;
+    }
+
+    void Extract(const Client::ExtractionView &view, RenderData::RenderFrame &frame) override {
+        frame.physics.Clear();
+        m_Settings.batch = m_OverVisuals ? RenderData::DebugBatch::Overlay : RenderData::DebugBatch::WorldDepth;
+        m_Last = m_Physics.World().ExtractDebugGeometry(view.origin, m_Settings, frame.physics, &m_Meshes);
+        m_MostLineVertices = std::max<std::size_t>(
+            m_MostLineVertices, frame.physics.VertexCount(m_Settings.batch, RenderData::DebugPrimitive::Lines));
+        m_MostMeshInstances = std::max<std::size_t>(m_MostMeshInstances, frame.physics.MeshInstances().size());
+    }
+
+    const Physics::PhysicsDebugStats &Last() const noexcept { return m_Last; }
+    std::size_t MostLineVertices() const noexcept { return m_MostLineVertices; }
+    std::size_t MostMeshInstances() const noexcept { return m_MostMeshInstances; }
+
+  private:
+    static constexpr double kPhysicsViewRadiusM = 100.0;
+
+    Simulation::PhysicsBridge &m_Physics;
+    RenderData::DebugMeshLibrary &m_Meshes;
+    const bool &m_OverVisuals;
+    Physics::PhysicsDebugSettings m_Settings;
+    Physics::PhysicsDebugStats m_Last;
+    std::size_t m_MostLineVertices = 0;
+    std::size_t m_MostMeshInstances = 0;
+};
+
 } // namespace
 
 struct WalkSceneLayer::State {
@@ -274,6 +314,11 @@ struct WalkSceneLayer::State {
     std::uint32_t jumps = 0;
     std::uint32_t marks = 0;
     WorldPosition last;
+
+    // Slice 11: the physics geometry and its switch.
+    bool serverView = false;
+    PhysicsGeometryExtractor *physicsGeometry = nullptr;
+    RenderData::DebugMeshLibrary *meshes = nullptr;
 };
 
 WalkSceneLayer::WalkSceneLayer(Simulation::SimulationRuntime &runtime, Client::ClientCamera &camera,
@@ -433,9 +478,32 @@ WalkSceneLayer::WalkSceneLayer(Simulation::SimulationRuntime &runtime, Client::C
 
 WalkSceneLayer::~WalkSceneLayer() = default;
 
-void WalkSceneLayer::RegisterExtractors(Client::ExtractorRegistry &registry) {
+void WalkSceneLayer::RegisterExtractors(Client::ExtractorRegistry &registry, RenderData::DebugMeshLibrary &meshes) {
     registry.Emplace<TerrainExtractor>(std::string(kTerrainExtractorName), m_State->terrain,
                                        m_State->runtime.Entities(), m_State->capsule);
+    auto physics =
+        std::make_unique<PhysicsGeometryExtractor>(*m_State->runtime.FindPhysicsBridge(), meshes, m_State->serverView);
+    m_State->physicsGeometry = physics.get();
+    m_State->meshes = &meshes;
+    registry.Register(std::string(kPhysicsGeometryExtractorName), std::move(physics));
+}
+
+void WalkSceneLayer::SetServerView(bool on) noexcept { m_State->serverView = on; }
+
+void WalkSceneLayer::OnDevUI() {
+#if RUNIC_CLIENT_DEV_OVERLAY
+    constexpr ImVec2 kWindowPosition{10.0f, 600.0f};
+    constexpr const char *kWindowTitle = "Walk";
+    ImGui::SetNextWindowPos(kWindowPosition, ImGuiCond_FirstUseEver);
+    if (ImGui::Begin(kWindowTitle)) {
+        ImGui::Checkbox("See what the server sees", &m_State->serverView);
+        if (const PhysicsGeometryExtractor *physics = m_State->physicsGeometry) {
+            ImGui::Text("Physics view: %u bodies, %u characters, %u mesh instances", physics->Last().bodies,
+                        physics->Last().characters, physics->Last().meshInstances);
+        }
+    }
+    ImGui::End();
+#endif
 }
 
 void WalkSceneLayer::OnDetach() {
@@ -450,6 +518,12 @@ void WalkSceneLayer::OnDetach() {
                    "marks {}, highest {:.2f} m, ends {}",
                    state.walkedM, std::hypot(kTerrainOrigin.x, kTerrainOrigin.z) / kMetresPerKilometre, state.jumps,
                    state.marks, state.highestM, ground);
+    if (const PhysicsGeometryExtractor *physics = state.physicsGeometry) {
+        RUNIC_LOG_INFO("RUNIC: walk scene: physics geometry up to {} line vertices and {} mesh instances of {} cached "
+                       "meshes",
+                       physics->MostLineVertices(), physics->MostMeshInstances(),
+                       state.meshes != nullptr ? state.meshes->Count() : 0);
+    }
 }
 
 WalkScriptLayer::WalkScriptLayer() : Layer(std::string(kWalkScriptLayerName)) {}

@@ -20,6 +20,7 @@
 #include "FrameTime.hpp"
 #include "InputLayer.hpp"
 #include "Layer.hpp"
+#include "RenderData/DebugMeshes.hpp"
 #include "SimulationRuntime.hpp"
 
 namespace RunicClient {
@@ -27,6 +28,7 @@ namespace RunicClient {
 inline constexpr std::string_view kWalkSceneLayerName = "engine:walk_scene";
 inline constexpr std::string_view kWalkScriptLayerName = "engine:walk_script";
 inline constexpr std::string_view kTerrainExtractorName = "engine:demo_terrain";
+inline constexpr std::string_view kPhysicsGeometryExtractorName = "engine:demo_physics_geometry";
 
 class WalkSceneLayer final : public Runic::Application::Layer {
   public:
@@ -37,9 +39,14 @@ class WalkSceneLayer final : public Runic::Application::Layer {
                    Runic::Client::InputLayer &input);
     ~WalkSceneLayer() override;
 
-    // Registers the terrain extractor (the terrain's triangles and the controls above the capsule) on the
-    // Presentation layer's registry.
-    void RegisterExtractors(Runic::Client::ExtractorRegistry &registry);
+    // Registers the terrain extractor (the terrain's triangles and the controls above the capsule) and, slice 11, the
+    // physics geometry extractor (Physics' own view of the bodies and the capsule near the camera, the terrain as a
+    // cached mesh in meshes, the frame exchange's library) on the Presentation layer's registry.
+    void RegisterExtractors(Runic::Client::ExtractorRegistry &registry, Runic::RenderData::DebugMeshLibrary &meshes);
+
+    // Slice 11: "See what the server sees" (the collision over everything, not depth-tested), a switch in the overlay.
+    void SetServerView(bool on) noexcept;
+    void OnDevUI() override;
 
     // Logs what the capsule did.
     void OnDetach() override;

@@ -52,6 +52,14 @@ constexpr float kScrollToBottom = 1.0f;
 // The log keeps this many lines.
 constexpr std::size_t kLogLines = 500;
 
+constexpr float kHalf = 0.5f;
+constexpr float kOne = 1.0f;
+constexpr float kTwo = 2.0f;
+
+Vec3 CameraEye(float orbit) {
+    return Vec3(std::cos(orbit) * kOrbitRadiusM, kCameraHeightM, std::sin(orbit) * kOrbitRadiusM);
+}
+
 Mat4 LookFrom(Vec3 eye, Vec3 target) {
     const Vec3 back = Runic::Math::Normalize(eye - target);
     const Vec3 right = Runic::Math::Normalize(Runic::Math::Cross(Runic::Math::kUp, back));
@@ -171,11 +179,58 @@ void ViewportPanel::Draw() {
     }
     m_Orbit += kOrbitRadiansPerFrame;
     Renderer::CameraSpec camera;
-    camera.transform =
-        LookFrom(Vec3(std::cos(m_Orbit) * kOrbitRadiusM, kCameraHeightM, std::sin(m_Orbit) * kOrbitRadiusM), kTarget);
+    camera.transform = LookFrom(CameraEye(m_Orbit), kTarget);
+    DrawServerView(camera);
     m_Scene->Render(m_Target, camera);
+    const ImVec2 corner = ImGui::GetCursorScreenPos();
     ImGui::Image(ImTextureRef(static_cast<ImTextureID>(m_Shown)), area);
+    if (m_PhysicsPanel != nullptr && m_PhysicsPanel->IsPicking() && ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+        const ImVec2 mouse = ImGui::GetMousePos();
+        Pick(camera, (mouse.x - corner.x) / area.x, (mouse.y - corner.y) / area.y, area.x / area.y);
+    }
     m_Frames++;
+}
+
+void ViewportPanel::SetPhysics(std::unique_ptr<Runic::Inspector::PhysicsPanelModel> inspector,
+                               Runic::Inspector::PhysicsPanel *panel) {
+    m_PhysicsModel = std::move(inspector);
+    m_PhysicsPanel = panel;
+}
+
+Runic::Core::WorldPosition ViewportPanel::CameraPosition() const noexcept {
+    const Vec3 eye = CameraEye(m_Orbit);
+    return {eye.x, eye.y, eye.z};
+}
+
+void ViewportPanel::DrawServerView(const Renderer::CameraSpec &camera) {
+    m_PhysicsGeometry.Clear();
+    if (m_PhysicsModel != nullptr && m_PhysicsPanel != nullptr && m_PhysicsPanel->ServerViewOn()) {
+        m_PhysicsModel->DrawServerView(camera.origin, m_PhysicsPanel->ServerView(), m_PhysicsGeometry,
+                                       &m_PhysicsMeshes);
+        const RenderData::DebugBatch batch = m_PhysicsPanel->ServerView().overVisuals
+                                                 ? RenderData::DebugBatch::Overlay
+                                                 : RenderData::DebugBatch::WorldDepth;
+        m_MostPhysicsLines = std::max<std::size_t>(
+            m_MostPhysicsLines, m_PhysicsGeometry.VertexCount(batch, RenderData::DebugPrimitive::Lines));
+    }
+    m_Scene->SetPhysicsGeometry(m_PhysicsGeometry, &m_PhysicsMeshes);
+}
+
+void ViewportPanel::Pick(const Renderer::CameraSpec &camera, float across, float down, float aspect) {
+    // The click's ray: from the eye through the point of the image clicked, in the camera's frame (+X right, +Y up,
+    // looking down -Z).
+    const float tanHalf = std::tan(camera.fovDegrees * Runic::Math::kRadiansPerDegree * kHalf);
+    const float x = (across * kTwo - kOne) * tanHalf * aspect;
+    const float y = (kOne - down * kTwo) * tanHalf;
+    const Vec3 right(camera.transform[0]);
+    const Vec3 up(camera.transform[1]);
+    const Vec3 back(camera.transform[2]);
+    const Vec3 eye(camera.transform[3]);
+    const Runic::Core::WorldPosition from = camera.origin + Runic::Core::WorldDelta{eye.x, eye.y, eye.z};
+    const Runic::Physics::BodyHandle picked = m_PhysicsModel->Pick(from, right * x + up * y - back);
+    m_PhysicsPanel->FinishPick(picked);
+    RUNIC_LOG_INFO("RUNIC: editor: the viewport picked {}",
+                   picked.IsValid() ? "body " + std::to_string(picked.Value()) : std::string("nothing"));
 }
 
 // ---- the Log -----------------------------------------------------------------------------------------------------

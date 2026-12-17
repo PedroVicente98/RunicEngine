@@ -5,9 +5,9 @@ entry point. A composition root, not a module; never shipped.
 
 | File | Holds | Since |
 | --- | --- | --- |
-| `Main.cpp` | The stack: the window layer (borderless, X11 first), the local world's simulation layer, its scene layer (the file and the frames), the presentation layer with the debug-shape extractor, the EditorUI shell with its panels (the project manager's among them), the check layer the CTests read; the flags | EDT-1, EDT-2 (slice 9) |
-| `EditorPanels.hpp/.cpp` | The Viewport (the local world drawn into a render target the panel shows: the shapes of the newest RenderFrame, as RunicClient presents them), Log (the log's last lines) and About (the GPU, what the window system allowed, the layouts' folder) panels | EDT-1 (slice 9) |
-| `LocalWorld.hpp/.cpp` | The local world (a simulation in the editor: eight named entities, three of them turned by a system), opened from and saved to a .runicscene with codecs for `WorldTransform` and the spin component, and its first docks, the Outliner and the Inspector (each component's name, description and text, as the ECS describes it for tools) | EDT-2, SCENE-1 (slice 9) |
+| `Main.cpp` | The stack: the window layer (borderless, X11 first), the local world's simulation layer, its scene layer (the file and the frames), the presentation layer with the debug-shape extractor, the EditorUI shell with its panels (the project manager's among them), the check layer the CTests read; the flags; since slice 11 the Physics Panel (Runic::Inspector) | EDT-1, EDT-2 (slice 9), EDT-3 (slice 11) |
+| `EditorPanels.hpp/.cpp` | The Viewport (the local world drawn into a render target the panel shows: the shapes of the newest RenderFrame, as RunicClient presents them), Log (the log's last lines) and About (the GPU, what the window system allowed, the layouts' folder) panels; since slice 11 the Viewport draws the local world's physics as the server sees it while the Physics Panel asks, and turns a click into a pick ray | EDT-1 (slice 9), EDT-3 (slice 11) |
+| `LocalWorld.hpp/.cpp` | The local world (a simulation in the editor: eight named entities, three of them turned by a system), opened from and saved to a .runicscene with codecs for `WorldTransform` and the spin component, and its first docks, the Outliner and the Inspector (each component's name, description and text, as the ECS describes it for tools); since slice 11 the world runs physics, a body of each entity's shape at its place (kinematic for the spinners) | EDT-2, SCENE-1 (slice 9), EDT-3 (slice 11) |
 | `TestProject/` | A project file the CTest opens; it asks for another Engine version on purpose | EDT-2 (slice 9) |
 | `CMakeLists.txt` | The executable and its CTests: `programs.runic_editor` (SDL's offscreen driver), `programs.runic_editor_project` (a project opened at start), `programs.runic_editor_scene_save` and `_scene_open` (a scene written at exit, then opened) and `programs.runic_editor_viewports` (X11: a panel in its own OS window) | EDT-1, EDT-2 (slice 9) |
 
@@ -25,6 +25,8 @@ entry point. A composition root, not a module; never shipped.
 The Project panel makes a new project from the runic-mmo template (a name such as `MyGame`, a namespace such as
 `game`, a parent folder) and opens it; the recent projects are listed there. The Outliner lists the local world's
 entities; select one to see its components in the Inspector (the spinners' angle changes as the world runs).
+Inspect › Physics lists the bodies near the Viewport's camera with their properties; Pick, then a click in the
+Viewport, selects the body under it; "See what the server sees" draws the cooked collision over the world.
 File › Save scene writes the world to the `--scene` file, or to `World/Local.runicscene` in the open project.
 
 Drag a panel's tab out of the window to give it its own OS window (X11, XWayland included). The layout is saved as
