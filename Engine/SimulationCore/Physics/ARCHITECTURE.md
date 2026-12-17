@@ -9,7 +9,7 @@ Threading model. Status: **PHYS-1 and PHYS-2 implemented**
 (slice 7, on the preview branch `preview/slices-3-11`): the PhysicsWorld, bodies, shapes and collision layers on Jolt
 v5.6 in double precision (PHYS-1), and characters on Jolt's CharacterVirtual with ground movement (PHYS-2). **PHYS-3
 implemented** (slice 8, same branch): the debug view through Jolt's debug interface, cached meshes for large shapes,
-and the descriptions tools read. **PHYS-4 implemented** (slice 10, same branch): Jolt's job system on the Core worker
+and the descriptions tools read. **PHYS-4 implemented** (slice 10 of the preview, slice 13 in Phase A, reviewed and kept): Jolt's job system on the Core worker
 pool, and contact facts that come out the same on any number of workers. Each with its acceptance tests. **PHYS-1 and PHYS-2
 reviewed** (Phase A, slice 10): kept as they were; RunicClient's `--walk` shows them on the Runic renderer. **PHYS-3 reviewed** (Phase A, slice 11):
 kept; the Runic renderer's physics geometry layer draws its output in RunicClient and the RunicEditor. The folder map is [README.md](README.md); slice 7's brief and walkthrough are
@@ -183,7 +183,7 @@ it destroys every character and removes and destroys every body first. Handles a
 | PHYS-1 | PhysicsWorld, bodies, shapes and collision layers on Jolt v5.6 in double precision, kept private | Bodies collide without jitter far from the origin | **Implemented** (slice 7, preview branch): `RunicPhysicsTests` passes with the 12 tests below (10 where asserts are compiled out); **reviewed in Phase A's slice 10**: kept |
 | PHYS-2 | CharacterVirtual integration and ground movement | A capsule walks, climbs steps and stops at walls | **Implemented** (slice 7, preview branch): `RunicPhysicsTests` passes with the 14 tests below added (13 where asserts are compiled out); **reviewed in Phase A's slice 10**: kept |
 | PHYS-3 | Debug-geometry extraction: Jolt's debug interface implemented inside Physics, written into Core DebugGeometry buffers | Bodies and shapes come out as plain lines and triangles; Physics links no renderer | **Implemented** (slice 8, preview branch): `RunicPhysicsTests` passes with the 7 tests below added (skipped where the debug view is built out); **reviewed in Phase A's slice 11**: kept; drawn by the renderer's physics layer (RunicClient `--walk`, the RunicEditor's server view) |
-| PHYS-4 | Jolt job system on the Core worker pool: a JobSystem adapter inside Physics, so Jolt never owns threads | A physics step on the pool matches a single-thread step; no thread is created outside the pool | **Implemented** (slice 10, preview branch): `RunicPhysicsTests` passes with the 5 tests below added; awaiting the owner's review |
+| PHYS-4 | Jolt job system on the Core worker pool: a JobSystem adapter inside Physics, so Jolt never owns threads | A physics step on the pool matches a single-thread step; no thread is created outside the pool | **Implemented** (slice 10, preview branch): `RunicPhysicsTests` passes with the 5 tests below added; **reviewed in Phase A's slice 13**: kept; RunicServer's `--parallel-demo` steps its physics pile on the pool |
 | PHYS-5 | Gameplay queries | See RunicDocs › Modules, work packages | Not started (slice 15) |
 
 PHYS-1's acceptance tests (`RunicPhysicsTests`): `CollisionLayers.*` (the Engine's layers and their table; a game's
