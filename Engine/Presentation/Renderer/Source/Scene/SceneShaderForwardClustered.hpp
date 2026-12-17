@@ -81,19 +81,23 @@ class SceneShaderForwardClustered {
     enum DepthDraw : std::uint8_t { DEPTH_DRAW_DISABLED, DEPTH_DRAW_OPAQUE, DEPTH_DRAW_ALWAYS };
     enum DepthTest : std::uint8_t { DEPTH_TEST_DISABLED, DEPTH_TEST_ENABLED, DEPTH_TEST_ENABLED_INVERTED };
 
-    // What a pipeline is made for (Godot's PipelineKey, without the ubershader, wireframe and color
-    // pass flags Stage A does not draw with).
+    // What a pipeline is made for (Godot's PipelineKey, without the ubershader and the color pass
+    // flags Stage A does not draw with; transparent is PIPELINE_COLOR_PASS_FLAG_TRANSPARENT).
     struct PipelineKey {
         PipelineVersion version = PIPELINE_VERSION_COLOR_PASS;
         CullMode cull = CullMode::None;
+        PrimitiveTopology primitive = PrimitiveTopology::Triangles;
         FramebufferFormat framebufferFormat;
         bool constantNormal = false; // the surface's normal stream has stride 0
         bool constantUv = false;
+        bool constantColor = true;
+        bool transparent = false;  // the alpha pass: the material's blend, no depth write
+        bool wireframe = false;    // the wireframe view mode
         std::uint32_t packed0 = 0; // the specialization constants
         std::uint32_t packed1 = 0;
         auto Tie() const {
-            return std::tie(version, cull, framebufferFormat.colors, framebufferFormat.depth, constantNormal,
-                            constantUv, packed0, packed1);
+            return std::tie(version, cull, primitive, framebufferFormat.colors, framebufferFormat.depth, constantNormal,
+                            constantUv, constantColor, transparent, wireframe, packed0, packed1);
         }
         bool operator<(const PipelineKey &other) const { return Tie() < other.Tie(); }
     };
@@ -128,8 +132,8 @@ class SceneShaderForwardClustered {
         bool usesScreenTexture = false, usesDepthTexture = false, usesNormalTexture = false;
         int stencilFlags = 0, stencilCompare = 0, stencilReference = -1;
 
-        // Whether the material draws in the opaque passes (Stage A has no transparent path) and
-        // whether it casts shadows (Godot's casts_shadows).
+        // Whether the material draws in the opaque passes (else in the alpha pass) and whether it
+        // casts shadows (Godot's casts_shadows).
         bool IsOpaque() const;
         bool CastsShadows() const;
         // The material's cull mode for this variant (get_cull_mode_from_cull_variant).
@@ -173,6 +177,7 @@ class SceneShaderForwardClustered {
 
     const std::shared_ptr<ShaderData> &DefaultShader() const { return m_DefaultShader; }
     MaterialData &DefaultMaterial() { return *m_DefaultMaterial; }
+    MaterialData &OverdrawMaterial() { return *m_OverdrawMaterial; } // the overdraw view mode's (REN-4)
     UniformSetId DefaultTransformsSet() const { return m_DefaultTransformsSet; }
 
   private:
@@ -181,6 +186,8 @@ class SceneShaderForwardClustered {
     ShaderCompiler::DefaultIdentifierActions m_Actions;
     std::shared_ptr<ShaderData> m_DefaultShader;
     std::unique_ptr<MaterialData> m_DefaultMaterial;
+    std::shared_ptr<ShaderData> m_OverdrawShader;
+    std::unique_ptr<MaterialData> m_OverdrawMaterial;
     BufferId m_DefaultTransformsBuffer;
     UniformSetId m_DefaultTransformsSet;
 };

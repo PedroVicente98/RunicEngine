@@ -43,6 +43,11 @@ namespace Runic::Renderer::Detail {
 
 namespace {
 
+// Every access that writes (a previous frame's write is what the next frame's first use waits on).
+constexpr std::uint32_t kAnyWriteAccess = static_cast<std::uint32_t>(
+    BarrierAccess::ShaderWrite | BarrierAccess::ColorAttachmentWrite | BarrierAccess::DepthStencilAttachmentWrite |
+    BarrierAccess::CopyWrite | BarrierAccess::HostWrite | BarrierAccess::MemoryWrite | BarrierAccess::ResolveWrite);
+
 // Commands and instructions sit in byte arrays at 8-byte boundaries, as in Godot (GRAPH_ALIGN).
 constexpr std::uint32_t kGraphAlignment = 8;
 constexpr std::uint32_t GraphAlign(std::uint32_t value) {
@@ -463,6 +468,7 @@ void RenderGraph::AddCommandToGraph(ResourceTracker **trackers, const ResourceUs
         }
 
         // Always update the access of the tracker according to the latest usage.
+        const BarrierAccess previousAccess = tracker->usageAccess;
         tracker->usageAccess = newAccess;
 
         // Always accumulate the stages of the tracker with the commands that use it.
@@ -472,6 +478,14 @@ void RenderGraph::AddCommandToGraph(ResourceTracker **trackers, const ResourceUs
             // the previous frame.
             command->previousStages = command->previousStages | tracker->previousFrameStages;
             tracker->previousFrameStages = PipelineStages::None;
+            // Runic (REN-4): and on the previous frame's write, when its last access wrote. The frames are separate
+            // submissions, and only a memory dependency orders a write in one before an access in the other (the
+            // write-after-write check above only sees this frame's writes); Godot gives the buffers it rewrites
+            // every frame a copy per frame instead, which Stage A's do not have yet.
+            if ((static_cast<std::uint32_t>(previousAccess) & kAnyWriteAccess) != 0) {
+                command->memoryBarrier.srcAccess = command->memoryBarrier.srcAccess | previousAccess;
+                command->memoryBarrier.dstAccess = command->memoryBarrier.dstAccess | newAccess;
+            }
         }
 
         if (differentUsage) {

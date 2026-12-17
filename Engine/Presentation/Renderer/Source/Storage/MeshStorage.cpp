@@ -33,6 +33,7 @@
 #include "Scene/SceneMath.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <limits>
 
@@ -45,15 +46,19 @@ constexpr const char *kMeshPositionsName = "mesh positions";
 constexpr const char *kMeshNormalsAndTangentsName = "mesh normals and tangents";
 constexpr const char *kMeshUvsName = "mesh uvs";
 constexpr const char *kMeshIndicesName = "mesh indices";
+constexpr const char *kDefaultNormalName = "mesh default normal";
+constexpr const char *kDefaultUvName = "mesh default uv";
+constexpr const char *kDefaultColorName = "mesh default color";
 
-constexpr std::uint32_t kPositionStride = 3 * sizeof(float);
 constexpr std::uint32_t kNormalTangentStride = 4 * sizeof(std::uint16_t);
-constexpr std::uint32_t kUvStride = 2 * sizeof(float);
 constexpr std::uint32_t kConstantStride = 0; // one value read by every vertex
 constexpr std::uint32_t kPositionBinding = 0;
 constexpr std::uint32_t kNormalTangentBinding = 1;
 constexpr std::uint32_t kUvBinding = 2;
+constexpr std::uint32_t kColorBinding = 3;
 constexpr std::size_t kTriangleCorners = 3;
+constexpr std::uint32_t kLineCorners = 2;
+constexpr std::uint32_t kWhite = 0xFFFFFFFFu; // RGBA8, every channel at its top
 constexpr float kUnorm16Max = 65535.0f;
 constexpr std::uint16_t kUnorm16Top = 65535;
 constexpr std::uint32_t kMaxUint16Vertices = std::numeric_limits<std::uint16_t>::max(); // 16-bit indices
@@ -75,9 +80,30 @@ Math::Vec4 MadeTangent(const Math::Vec3 &normal) {
     return {tangent, kPositiveBinormal};
 }
 
+// ARRAY_NORMAL and ARRAY_TANGENT of one vertex: octahedral, 16 bits a component.
+std::array<std::uint16_t, 4> EncodeNormalTangent(const Math::Vec3 &normal, const Math::Vec4 &tangent) {
+    const Math::Vec2 n = OctahedronEncode(normal);
+    const Math::Vec2 t = OctahedronTangentEncode(Math::Vec3(tangent), tangent.w);
+    std::uint16_t tx = Unorm16(t.x);
+    const std::uint16_t ty = Unorm16(t.y);
+    if (tx == 0 && ty == kUnorm16Top) {
+        tx = kUnorm16Top; // (0, 1) decodes like (1, 1) but reads as the compressed format
+    }
+    return {Unorm16(n.x), Unorm16(n.y), tx, ty};
+}
+
 } // namespace
 
-MeshStorage::MeshStorage(RenderDevice &device) : m_Device(device) {}
+MeshStorage::MeshStorage(RenderDevice &device) : m_Device(device) {
+    const std::array<std::uint16_t, 4> normal = EncodeNormalTangent(kDefaultNormal, MadeTangent(kDefaultNormal));
+    m_Defaults.normalTangent = m_Device.CreateBuffer(
+        {sizeof(normal), BufferUsage::Vertex, kDefaultNormalName, std::as_bytes(std::span(normal))});
+    const std::array<float, 2> uv{};
+    m_Defaults.uv =
+        m_Device.CreateBuffer({sizeof(uv), BufferUsage::Vertex, kDefaultUvName, std::as_bytes(std::span(uv))});
+    m_Defaults.color = m_Device.CreateBuffer(
+        {sizeof(kWhite), BufferUsage::Vertex, kDefaultColorName, std::as_bytes(std::span(&kWhite, 1))});
+}
 
 MeshStorage::~MeshStorage() {
     m_Meshes.Drain([&](Mesh &mesh) {
@@ -85,6 +111,9 @@ MeshStorage::~MeshStorage() {
             FreeSurface(surface);
         }
     });
+    m_Device.Free(m_Defaults.normalTangent);
+    m_Device.Free(m_Defaults.uv);
+    m_Device.Free(m_Defaults.color);
 }
 
 void MeshStorage::FreeSurface(Surface &surface) {
@@ -92,6 +121,9 @@ void MeshStorage::FreeSurface(Surface &surface) {
     m_Device.Free(surface.normalTangents);
     m_Device.Free(surface.uvs);
     m_Device.Free(surface.indices);
+    if (!surface.constantColor) {
+        m_Device.Free(surface.colors);
+    }
 }
 
 MeshId MeshStorage::CreateMesh(std::span<const MeshSurfaceData> surfaces) {
@@ -133,16 +165,10 @@ MeshId MeshStorage::CreateMesh(std::span<const MeshSurfaceData> surfaces) {
         const std::size_t encoded = surface.constantNormal ? 1 : count;
         for (std::size_t i = 0; i < encoded; i++) {
             const Math::Vec3 normal = surface.constantNormal ? kDefaultNormal : data.normals[i];
-            const Math::Vec2 n = OctahedronEncode(normal);
             const Math::Vec4 tangent =
                 data.tangents.empty() || surface.constantNormal ? MadeTangent(normal) : data.tangents[i];
-            const Math::Vec2 t = OctahedronTangentEncode(Math::Vec3(tangent), tangent.w);
-            std::uint16_t tx = Unorm16(t.x);
-            const std::uint16_t ty = Unorm16(t.y);
-            if (tx == 0 && ty == kUnorm16Top) {
-                tx = kUnorm16Top; // (0, 1) decodes like (1, 1) but reads as the compressed format
-            }
-            normalTangents.insert(normalTangents.end(), {Unorm16(n.x), Unorm16(n.y), tx, ty});
+            const std::array<std::uint16_t, 4> encodedVertex = EncodeNormalTangent(normal, tangent);
+            normalTangents.insert(normalTangents.end(), encodedVertex.begin(), encodedVertex.end());
         }
         surface.normalTangents = m_Device.CreateBuffer({normalTangents.size() * sizeof(std::uint16_t),
                                                         BufferUsage::Vertex | BufferUsage::CopyTo,
@@ -168,6 +194,8 @@ MeshId MeshStorage::CreateMesh(std::span<const MeshSurfaceData> surfaces) {
             }
         }
         surface.indexCount = static_cast<std::uint32_t>(indices.size());
+        surface.vertexCount = static_cast<std::uint32_t>(count);
+        surface.colors = m_Defaults.color;
         if (count <= kMaxUint16Vertices) {
             surface.indexFormat = IndexFormat::Uint16;
             const std::vector<std::uint16_t> narrow(indices.begin(), indices.end());
@@ -212,8 +240,16 @@ VertexLayout MeshStorage::SurfaceLayout(const Surface &surface) {
         {kNormalTangentLocation, DataFormat::R16G16B16A16Unorm, 0, kNormalTangentBinding,
          surface.constantNormal ? kConstantStride : kNormalTangentStride},
         {kUvLocation, DataFormat::R32G32Sfloat, 0, kUvBinding, surface.constantUv ? kConstantStride : kUvStride},
+        {kColorLocation, DataFormat::R8G8B8A8Unorm, 0, kColorBinding,
+         surface.constantColor ? kConstantStride : kColorStride},
     };
     return layout;
+}
+
+std::uint32_t MeshStorage::PrimitiveCount(const Surface &surface) {
+    const std::uint32_t corners = surface.indices ? surface.indexCount : surface.vertexCount;
+    return surface.primitive == PrimitiveTopology::Lines ? corners / kLineCorners
+                                                         : corners / std::uint32_t(kTriangleCorners);
 }
 
 } // namespace Runic::Renderer::Detail

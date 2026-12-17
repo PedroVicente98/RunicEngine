@@ -187,6 +187,7 @@ struct RenderDevice::Impl {
     DrawListId drawList;
     ComputeListId computeList;
     FramebufferFormat drawListFormat;
+    Detail::PixelRect drawListRegion; // the open list's region: a scissor stays inside it
     std::optional<RenderPipelineId> drawListPipeline;
     std::optional<ComputePipelineId> computeListPipeline;
 };

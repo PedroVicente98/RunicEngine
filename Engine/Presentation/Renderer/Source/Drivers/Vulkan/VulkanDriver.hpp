@@ -178,6 +178,7 @@ class VulkanDriver final : public DeviceDriver {
     DriverCapabilities m_Capabilities;
     bool m_SamplerAnisotropy = false;
     bool m_DepthClamp = false;
+    bool m_FillModeNonSolid = false;
     std::uint32_t m_FramesInFlight = 0;
     // The image-acquired semaphores the next submission waits on.
     std::vector<VkSemaphore> m_PendingAcquireSemaphores;

@@ -8,7 +8,9 @@
 runic_add_module(Renderer
     GROUP Presentation
     PUBLIC_DEPS Runic::Core Runic::Math
-    PRIVATE_DEPS Runic::Window vulkan_headers volk vma glslang spirv_reflect)
+    PRIVATE_DEPS Runic::Window vulkan_headers volk vma glslang spirv_reflect font8x8)
+# The debug text's font table is C (Source/Scene/DebugFont.c): the module's glob collects C++ only.
+target_sources(runic_renderer PRIVATE Source/Scene/DebugFont.c)
 
 # ---- the bake tool: GLSL in Godot's format to a header of SPIR-V, at build time (REN-2) ----------------------------
 # It compiles the module's template and GLSL code itself (no window, device or Vulkan), so it builds before the

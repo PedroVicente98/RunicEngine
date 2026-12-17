@@ -426,6 +426,8 @@ VkBlendFactor ToVk(BlendFactor factor) {
         return VK_BLEND_FACTOR_DST_ALPHA;
     case BlendFactor::OneMinusDstAlpha:
         return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+    case BlendFactor::DstColor:
+        return VK_BLEND_FACTOR_DST_COLOR;
     }
     return VK_BLEND_FACTOR_ONE;
 }
@@ -590,7 +592,7 @@ Core::Result<void> VulkanDriver::Initialize(const VulkanGpu &gpu, std::uint32_t 
     }
 
     // The optional features the renderer uses where the GPU has them (Godot's: anisotropic filtering,
-    // depth clamp for shadow pancaking).
+    // depth clamp for shadow pancaking, line fill for the wireframe view).
     VkPhysicalDeviceFeatures supported{};
     vkGetPhysicalDeviceFeatures(m_PhysicalDevice, &supported);
     VkPhysicalDeviceFeatures enabled{};
@@ -598,6 +600,8 @@ Core::Result<void> VulkanDriver::Initialize(const VulkanGpu &gpu, std::uint32_t 
     enabled.depthClamp = supported.depthClamp;
     enabled.imageCubeArray = supported.imageCubeArray;
     enabled.independentBlend = supported.independentBlend;
+    enabled.fillModeNonSolid = supported.fillModeNonSolid; // the wireframe view mode
+    m_FillModeNonSolid = supported.fillModeNonSolid == VK_TRUE;
     m_SamplerAnisotropy = supported.samplerAnisotropy == VK_TRUE;
     m_DepthClamp = supported.depthClamp == VK_TRUE;
 
@@ -1031,7 +1035,8 @@ DriverPipelineId VulkanDriver::RenderPipelineCreate(const DriverRenderPipelineSp
     viewport.viewportCount = kOneViewport;
     viewport.scissorCount = kOneViewport;
     VkPipelineRasterizationStateCreateInfo raster = VulkanStruct<VkPipelineRasterizationStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO);
-    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    // Godot's wireframe raster state; a GPU without line fill draws filled (Godot's fallback).
+    raster.polygonMode = spec.wireframe && m_FillModeNonSolid ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
     raster.cullMode = ToVk(spec.cull);
     raster.frontFace =
         spec.frontFace == FrontFace::Clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;

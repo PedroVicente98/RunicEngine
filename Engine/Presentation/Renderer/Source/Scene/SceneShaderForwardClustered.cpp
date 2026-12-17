@@ -239,6 +239,50 @@ constexpr int kMaxLightmaps = 8;
 constexpr const char *kVariantDefines[SceneShaderForwardClustered::PIPELINE_VERSION_MAX] = {
     "\n#define MODE_RENDER_DEPTH\n", ""};
 constexpr const char *kVariantNames[SceneShaderForwardClustered::PIPELINE_VERSION_MAX] = {"depth pass", "color pass"};
+constexpr std::size_t kColorAttachment = 0; // the color pass's first attachment: color and diffuse
+
+// MaterialStorage::ShaderData::blend_mode_to_blend_attachment.
+ColorBlend BlendAttachment(SceneShaderForwardClustered::BlendMode mode) {
+    using Scene = SceneShaderForwardClustered;
+    ColorBlend blend;
+    switch (mode) {
+    case Scene::BLEND_MODE_MIX:
+        blend = {true,         BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha,
+                 BlendOp::Add, BlendFactor::One,      BlendFactor::OneMinusSrcAlpha,
+                 BlendOp::Add};
+        break;
+    case Scene::BLEND_MODE_ADD:
+        blend = {true,         BlendFactor::SrcAlpha, BlendFactor::One,
+                 BlendOp::Add, BlendFactor::SrcAlpha, BlendFactor::One,
+                 BlendOp::Add};
+        break;
+    case Scene::BLEND_MODE_SUB:
+        blend = {true,
+                 BlendFactor::SrcAlpha,
+                 BlendFactor::One,
+                 BlendOp::ReverseSubtract,
+                 BlendFactor::SrcAlpha,
+                 BlendFactor::One,
+                 BlendOp::ReverseSubtract};
+        break;
+    case Scene::BLEND_MODE_MUL:
+        blend = {true,         BlendFactor::DstColor, BlendFactor::Zero,
+                 BlendOp::Add, BlendFactor::DstAlpha, BlendFactor::Zero,
+                 BlendOp::Add};
+        break;
+    case Scene::BLEND_MODE_ALPHA_TO_COVERAGE:
+        blend = {true,         BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha,
+                 BlendOp::Add, BlendFactor::One,      BlendFactor::Zero,
+                 BlendOp::Add};
+        break;
+    case Scene::BLEND_MODE_PREMULTIPLIED_ALPHA:
+        blend = {true,         BlendFactor::One, BlendFactor::OneMinusSrcAlpha,
+                 BlendOp::Add, BlendFactor::One, BlendFactor::OneMinusSrcAlpha,
+                 BlendOp::Add};
+        break;
+    }
+    return blend;
+}
 
 // The specialization constants' ids (scene_forward_clustered.glsl).
 constexpr std::uint32_t kPacked0ConstantId = 0;
@@ -251,6 +295,21 @@ constexpr std::uint32_t kTransformsBinding = 0;
 constexpr std::uint32_t kMaterialUniformBufferBinding = 0;
 
 // Godot's default 3D material (Forward+).
+// Godot's overdraw material: a relatively low opacity so that more layers of overlapping objects can
+// be told apart.
+constexpr std::string_view kOverdrawShaderPath = "engine:overdraw_material.gdshader";
+constexpr std::string_view kOverdrawShaderCode = R"(
+// 3D editor Overdraw debug draw mode shader (Forward+).
+
+shader_type spatial;
+
+render_mode blend_add, unshaded, fog_disabled;
+
+void fragment() {
+	ALBEDO = vec3(0.4, 0.8, 0.8);
+	ALPHA = 0.1;
+}
+)";
 constexpr std::string_view kDefaultShaderPath = "engine:default_material.gdshader";
 constexpr std::string_view kDefaultShaderCode = R"(
 // Default 3D material shader (Forward+).
@@ -344,14 +403,24 @@ RenderPipelineId SceneShaderForwardClustered::ShaderData::Pipeline(const Pipelin
     RenderPipelineSpec spec;
     spec.shader = shaders[key.version];
     spec.framebufferFormat = key.framebufferFormat;
-    spec.topology = PrimitiveTopology::Triangles;
+    spec.topology = key.primitive;
     spec.cull = key.cull;
+    spec.wireframe = wireframe || key.wireframe;
     if (depthTest != DEPTH_TEST_DISABLED) {
         spec.depthTest = true;
         spec.depthWrite = depthDraw != DEPTH_DRAW_DISABLED;
         spec.depthCompare = depthTest == DEPTH_TEST_ENABLED_INVERTED ? CompareOp::Less : CompareOp::GreaterOrEqual;
     }
-    if (key.version == PIPELINE_VERSION_COLOR_PASS) {
+    if (key.version == PIPELINE_VERSION_COLOR_PASS && key.transparent) {
+        // The alpha pass: the material's blend on the color attachment; alpha does not draw depth.
+        spec.blend.assign(key.framebufferFormat.colors.size(), ColorBlend{});
+        if (!spec.blend.empty()) {
+            spec.blend[kColorAttachment] = BlendAttachment(BlendMode(blendMode));
+        }
+        if (depthDraw == DEPTH_DRAW_OPAQUE) {
+            spec.depthWrite = false;
+        }
+    } else if (key.version == PIPELINE_VERSION_COLOR_PASS) {
         // The depth prepass already wrote the depth: the color pass tests it for equality.
         spec.depthCompare = CompareOp::Equal;
         spec.depthWrite = false;
@@ -362,6 +431,7 @@ RenderPipelineId SceneShaderForwardClustered::ShaderData::Pipeline(const Pipelin
     MeshStorage::Surface surface;
     surface.constantNormal = key.constantNormal;
     surface.constantUv = key.constantUv;
+    surface.constantColor = key.constantColor;
     const std::uint64_t mask = device.GetShaderLayout(spec.shader).vertexInputMask;
     for (const VertexAttribute &attribute : MeshStorage::SurfaceLayout(surface).attributes) {
         if ((mask >> attribute.location) & 1u) {
@@ -388,7 +458,8 @@ SceneShaderForwardClustered::ShaderData::VertexStreams(PipelineVersion version,
     std::vector<BufferId> streams;
     const std::pair<std::uint32_t, BufferId> all[] = {{MeshStorage::kVertexLocation, surface.positions},
                                                       {MeshStorage::kNormalTangentLocation, surface.normalTangents},
-                                                      {MeshStorage::kUvLocation, surface.uvs}};
+                                                      {MeshStorage::kUvLocation, surface.uvs},
+                                                      {MeshStorage::kColorLocation, surface.colors}};
     for (const auto &[location, buffer] : all) {
         if ((mask >> location) & 1u) {
             streams.push_back(buffer);
@@ -454,6 +525,8 @@ SceneShaderForwardClustered::SceneShaderForwardClustered(RenderDevice &device) :
 SceneShaderForwardClustered::~SceneShaderForwardClustered() {
     m_Device.Free(m_DefaultTransformsSet);
     m_Device.Free(m_DefaultTransformsBuffer);
+    m_OverdrawMaterial.reset();
+    m_OverdrawShader.reset();
     m_DefaultMaterial.reset();
     m_DefaultShader.reset();
 }
@@ -509,6 +582,18 @@ Core::Result<void> SceneShaderForwardClustered::Initialize(const TextureStorage 
         std::span(&transforms, 1), m_DefaultShader->shaders[PIPELINE_VERSION_COLOR_PASS], kTransformsUniformSet);
     if (!m_DefaultTransformsSet) {
         return Core::Fail("the default transforms set");
+    }
+
+    Core::Result<std::shared_ptr<ShaderData>> overdrawShader =
+        CreateShaderData({std::string(kOverdrawShaderPath), std::string(kOverdrawShaderCode)});
+    if (!overdrawShader) {
+        return Core::Fail("the overdraw material: " + overdrawShader.GetError().message);
+    }
+    m_OverdrawShader = std::move(overdrawShader).Value();
+    m_OverdrawMaterial = std::make_unique<MaterialData>(m_Device);
+    m_OverdrawMaterial->shader = m_OverdrawShader;
+    if (!m_OverdrawMaterial->Update(textures)) {
+        return Core::Fail("the overdraw material's uniform set");
     }
     return {};
 }

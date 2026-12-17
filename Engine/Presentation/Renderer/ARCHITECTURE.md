@@ -9,7 +9,7 @@ Godot-derived code (Engine) (The boundary of every derived module; What we take)
 (REN-1 to REN-4); Render data, extraction and world UI (Debug layers first); Debug drawing (Engine) (Drawing
 DebugGeometry on the renderer); Development › Slice 2 · Render device, Slice 3 · Shaders, Slice 4 · First lit scene,
 Slice 5 · Debug drawing and the overlay. Status: **REN-1 implemented** (Phase A, slice 2); **REN-2 implemented**
-(Phase A, slice 3); **REN-3 implemented** (Phase A, slice 4); **REN-4 contract** (Phase A, slice 5). The folder map
+(Phase A, slice 3); **REN-3 implemented** (Phase A, slice 4); **REN-4 implemented** (Phase A, slice 5). The folder map
 and the Origin table are in [README.md](README.md); the packages are
 [RunicEngine#204](https://github.com/PedroVicente98/RunicEngine/issues/204),
 [RunicEngine#205](https://github.com/PedroVicente98/RunicEngine/issues/205),
@@ -185,7 +185,7 @@ images into textures, parameters into the material), and a material keeps its sh
 | The graph's algorithm: usages, trackers, adjacency, levels, the priority order inside a level, grouped barriers, labels per level with the kind of work | Texture slices and partial coverage, discardable attachments, secondary command buffers and the split swapchain command buffer, ray tracing and acceleration structures, timestamps, driver callbacks, workarounds |
 | The device: handle owners, deferred frees per frame, staging buffers for uploads and downloads, draw and compute lists, `screen_prepare_for_drawing`, `swap_buffers`, frames in flight | Transfer workers, linear uniform set pools, vertex formats as objects, multiview, VRS, breadcrumbs |
 | The Vulkan driver: the context (instance, messenger, GPU list), VMA, render passes and framebuffers, the swapchain with a present semaphore per image | Dynamic buffers, immutable samplers, device fault reports, Swappy, every platform but Linux |
-| The storage and the scene renderer (REN-3): Godot's default textures and samplers, texture and render target storage, material storage with the scene shader's ShaderData and MaterialData, mesh storage with Godot's vertex packing, the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the scene shader unchanged, the DFG integration, the tonemapper | RendererSceneCull's BVH (a frustum test per instance stands for it), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), the ubershader and background pipeline compiles, MSAA, decals, GI, sky, fog, particles, multimesh, skeletons and blend shapes, LODs, occlusion culling, the material's next pass, transparent and alpha-scissor paths |
+| The storage and the scene renderer (REN-3): Godot's default textures and samplers, texture and render target storage, material storage with the scene shader's ShaderData and MaterialData, mesh storage with Godot's vertex packing, the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the scene shader unchanged, the DFG integration, the tonemapper | RendererSceneCull's BVH (a frustum test per instance stands for it), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), the ubershader and background pipeline compiles, MSAA, decals, GI, sky, fog, particles, multimesh, skeletons and blend shapes, LODs, occlusion culling, the material's next pass, the alpha-scissor path (transparent materials draw from REN-4) |
 | The debug drawing (REN-4): the editor gizmos' material settings (unshaded, vertex color as albedo in sRGB, transparency, `no_depth_test` for the overlay), the alpha pass for transparent elements sorted back to front, Godot's overdraw material and its black clear, the unshaded mode (no lights, an ambient light of 1), the wireframe raster state, the render info counted per render list, the blit to a screen | Godot's other 25 view modes (lighting, normal buffer, GI and the cluster views), its MSDF text for labels (the Text module's; a bitmap font stands for it), gizmo handles and picking (the editor's), thick lines as quads |
 | The shading language (REN-2): the preprocessor, the parser with its constant folding, built-ins and warnings, the GLSL compiler, ShaderRD's templates and variants, glslang's settings, the reflection of uniform sets and push constants, the pipeline cache's header | The editor's code completion, global shader uniforms, ShaderRD's shader cache on disk and its groups, the SPIR-V container formats of other drivers, the shader include resource (a loader the caller gives stands for it) |
 
@@ -213,8 +213,8 @@ Changes in the storage and the scene renderer (REN-3), each a part Stage A does 
 - The scene depth is `D32Sfloat`: Godot's `D32_SFLOAT_S8_UINT` without the stencil, which nothing in Stage A reads.
 - The light culler (`RendererSceneCull`'s light cull pass, which trims a light's casters further) is not run: a sun's
   casters are the instances inside its shadow camera's planes, as Godot finds them before that pass.
-- Instances are drawn one by one (no repeat instancing of equal elements) and transparent materials are not drawn
-  (Stage A's scenes have none); the render list's sort keys stay.
+- Instances are drawn one by one (no repeat instancing of equal elements); the render list's sort keys stay.
+  Transparent materials draw in the alpha pass from REN-4.
 - A uniform set binds to any pipeline whose shader declares the same layout for that set (Godot's rule), and a set
   made from more uniforms than a shader declares keeps only those it declares, as Godot's ignores the rest. Shader
   reflection now reads the vertex inputs (`ShaderLayout::vertexInputMask`): a variant's pipeline takes only the vertex
@@ -228,6 +228,24 @@ Changes in the storage and the scene renderer (REN-3), each a part Stage A does 
 - Godot's tables of the scene shader (the built-in renames, usage and render-mode defines) keep their literal names as
   data rows, as the shader language's tables do (REN-2), rather than a named constant per row.
 
+Changes in the debug layer and the view modes (REN-4):
+
+- The debug text is drawn with font8x8's 8×8 bitmap glyphs (public domain, pinned in `cmake/Dependencies.cmake`),
+  billboarded at 16 pixels a glyph: RunicDocs › Debug drawing names the MSDF label path, which arrives with the world
+  labels (UI-2, slice 20). **Open question for the owner**: keep the bitmap font until UI-2, or draw text another way.
+- Debug geometry goes to Godot's alpha pass as gizmos do, but its streams are refilled every frame from Core's
+  DebugGeometry instead of being meshes of gizmo instances; a batch's elements sort at depth 0 (drawn last among their
+  priority), the overlay batch at a higher priority than the world one. Mesh storage gains Godot's color attribute
+  (RGBA8, location 3; a white default buffer otherwise), line surfaces and surfaces without an index array.
+- The render info counts Godot's three numbers per list as `_fill_instance_data` does (an element is an object and a
+  draw call, its surface's primitives), the camera's lists in `visible` and each shadow pass's in `shadow`;
+  `debug` and `debugVertices` are Runic's, the part of `visible` the debug layer adds.
+- The render graph adds a memory dependency on the previous frame's write when a frame first uses a resource the
+  previous frame wrote last (Godot adds only the execution dependency): the scene's per-frame buffers are rewritten
+  every frame, and Godot's are copies per frame in flight, which Stage A's are not. The device gains Godot's wireframe
+  raster state (where the GPU has `fillModeNonSolid`), a draw list's scissor and the `DstColor` blend factor (for
+  `blend_mul`); the draw-list checks name their pipeline argument.
+
 ## Work packages
 
 | ID | Package | Done when | Status |
@@ -235,7 +253,7 @@ Changes in the storage and the scene renderer (REN-3), each a part Stage A does 
 | REN-1 | Render device: Godot's RenderingDevice, render graph and Vulkan driver in Runic types behind Source/Boundary/; a swapchain per window; GPU resource names and debug labels; the include check of derived code | A triangle draws, a compute dispatch runs and a resize survives with the Vulkan validation layers clean; derived code includes no other module | **Implemented** (Phase A, slice 2): `RunicRendererTests` (20 tests: `RenderGraphTest.*` on a recording driver; `RenderDevice.*` and `OffscreenScreen.*` on a GPU with validation and synchronization validation clean, skipped without one unless `RUNIC_TEST_REQUIRE_GPU` is set), `programs.runic_client_draws`, `build.boundary_include_*`; run on Intel (Mesa) and NVIDIA, and by hand on Wayland |
 | REN-2 | Shaders: Godot's shader language, preprocessor and compiler in Runic types; the built-in GLSL compiled to SPIR-V at build time; a pipeline cache; compiler errors with their line | Every built-in shader compiles at build time; a material shader compiles at run time and a broken one reports its line | **Implemented** (Phase A, slice 3): 37 tests in `RunicRendererTests` (`GlslCompiler.*`, `ShaderTemplate.*`, `ShaderExpression.*`, `ShaderPreprocessor.*`, `ShaderLanguage.*`, `ShaderCompiler.*`, `MaterialShader.*`, `BakedShader.*`, `ShaderReflection.*`, `PipelineCache.*`; the GPU ones with validation clean on Intel (Mesa), NVIDIA and lavapipe), `renderer.shader_bake_reports_errors` and `renderer.shader_bake_names_the_line`, the build itself (the built-in, test and RunicClient shaders are baked) |
 | REN-3 | Storage and the scene renderer: meshes, materials, textures, lights and render targets; culling and the Forward+ path; reference scenes rendered by Godot 4.7.2 as the check | A cube on a plane with a sun shadow matches Godot 4.7.2's image of the same scene within the tolerance | **Implemented** (Phase A, slice 4): `SceneRenderer.*` (6 tests: the reference match, culling, material errors and parameters, mesh bounds, render targets) and `DeviceResources.*` (5) in `RunicRendererTests`, with validation clean on Intel (Mesa), NVIDIA and lavapipe; the first lit scene matches Godot's image on 99.997% of the pixels on Intel and NVIDIA and on all of them on lavapipe (the tolerance asks 99%) |
-| REN-4 | Debug drawing on the Runic renderer: Core's DebugGeometry (CORE-3) drawn batched with depth-tested and overlay materials; toggled layers; the basic view modes (wireframe, overdraw, unshaded) and the draw counters | Every debug shape and text draws batched in one frame; layers and view modes toggle; the counters show objects, primitives and draw calls | **Contract** (Phase A, slice 5): `DebugLayerTest.*` (shapes and text batched, depth and overlay, opacity, text, cached meshes, a hidden layer, the three view modes, the render info), the render info of the first lit scene in `SceneRenderer.*`, `DeviceResources.DrawsOnlyInsideTheScissor` and `AWireframePipelineDrawsEdges`, `OffscreenScreen.ShowsASceneRendererTarget` |
+| REN-4 | Debug drawing on the Runic renderer: Core's DebugGeometry (CORE-3) drawn batched with depth-tested and overlay materials; toggled layers; the basic view modes (wireframe, overdraw, unshaded) and the draw counters | Every debug shape and text draws batched in one frame; layers and view modes toggle; the counters show objects, primitives and draw calls | **Implemented** (Phase A, slice 5): `DebugLayerTest.*` (10 tests) (shapes and text batched, depth and overlay, opacity, text, cached meshes, a hidden layer, the three view modes, the render info), the render info of the first lit scene in `SceneRenderer.*`, `DeviceResources.DrawsOnlyInsideTheScissor` and `AWireframePipelineDrawsEdges`, `OffscreenScreen.ShowsASceneRendererTarget`; 81 tests in `RunicRendererTests` pass with validation (synchronization included) clean on Intel (Mesa), NVIDIA and lavapipe |
 
 ## Future extensions
 

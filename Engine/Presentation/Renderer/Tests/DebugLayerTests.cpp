@@ -77,7 +77,7 @@ class DebugLayerTest : public ::testing::Test {
                                                   Math::Vec3(x + halfSize, -halfSize, z),
                                                   Math::Vec3(x - halfSize, halfSize, z),
                                                   Math::Vec3(x + halfSize, halfSize, z)};
-        const std::array<std::uint32_t, 6> indices{0, 1, 2, 2, 1, 3};
+        const std::array<std::uint32_t, 6> indices{0, 2, 1, 2, 3, 1}; // clockwise seen from the camera: Godot's front
         const MaterialId material = renderer->CreateMaterial(flatShader);
         EXPECT_TRUE(renderer->SetMaterialParameter(material, "albedo", albedo));
         const MeshSurfaceData surface{positions, {}, {}, {}, indices, material};

@@ -28,11 +28,12 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/renderer_scene_cull.cpp; rewritten in Runic types.
-// RendererSceneCull's part of a frame (REN-3): the camera's projection, the instances inside its frustum (a frustum
-// test per instance stands for Godot's BVH), each visible surface with the material it draws with, and for each
-// directional light with a shadow its orthogonal shadow camera (_light_instance_setup_directional_shadow) and the
-// casters inside the light's planes. What it returns is what RenderForwardClustered draws.
+// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/renderer_scene_cull.cpp; rewritten in
+// Runic types. RendererSceneCull's part of a frame (REN-3): the camera's projection, the instances inside its frustum
+// (a frustum test per instance stands for Godot's BVH), each visible surface with the material it draws with, and for
+// each directional light with a shadow its orthogonal shadow camera (_light_instance_setup_directional_shadow) and the
+// casters inside the light's planes. Opaque surfaces go to the opaque list and the others to the alpha list (REN-4),
+// each with its sorting depth. What it returns is what RenderForwardClustered draws.
 
 #include "Rect.hpp"
 #include "Scene/SceneShaderForwardClustered.hpp"
@@ -53,6 +54,8 @@ struct RenderSurface {
     Math::Mat4 transform{1.0f};
     bool mirror = false;          // the transform turns the surface inside out (a negative determinant)
     bool nonUniformScale = false; // INSTANCE_DATA_FLAGS_NON_UNIFORM_SCALE
+    float depth = 0.0f;           // the camera's distance to the bounds' center (the alpha list's order)
+    std::int32_t priority = 0;    // the material's render priority: higher draws later in the alpha list
 };
 
 // A shadow cascade (Godot's cull.shadows[i].cascades[j] and the light instance's shadow transform).
@@ -82,6 +85,7 @@ struct RenderData {
     Math::Mat4 camProjection{1.0f};
     EnvironmentSpec environment;
     std::vector<RenderSurface> opaque; // the visible opaque surfaces, in instance order
+    std::vector<RenderSurface> alpha;  // the visible transparent surfaces, in instance order (sorted when drawn)
     std::vector<RenderLight> lights;   // the directional lights, at most kMaxDirectionalLights
     std::uint32_t visibleInstances = 0;
     std::uint32_t culledInstances = 0;
@@ -103,6 +107,7 @@ struct SceneDataInput {
     Math::Vec2 directionalShadowPixelSize{0.0f};
     const EnvironmentSpec *environment = nullptr; // none: a shadow pass (the default clear color's ambient)
     bool opaqueRenderBuffers = false;
+    bool unshaded = false; // the unshaded view mode: an ambient light of 1 (REN-4)
 };
 
 class SceneCull {

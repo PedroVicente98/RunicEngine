@@ -903,6 +903,7 @@ RenderPipelineId RenderDevice::CreateRenderPipeline(const RenderPipelineSpec &sp
     driverSpec.depthWrite = spec.depthWrite;
     driverSpec.depthCompare = spec.depthCompare;
     driverSpec.depthClamp = spec.depthClamp;
+    driverSpec.wireframe = spec.wireframe;
     driverSpec.depthBias = spec.depthBias;
     driverSpec.blend = spec.blend;
     driverSpec.specializationConstants = spec.specializationConstants;
@@ -1159,6 +1160,7 @@ DrawListId RenderDevice::DrawListBeginForScreen(ScreenId id, const ClearColor &c
     d.graph->AddDrawListSetViewport(region);
     d.graph->AddDrawListSetScissor(region);
     d.drawListFormat = screen->info.format;
+    d.drawListRegion = region;
     d.openList = OpenList::Draw;
     d.drawList = DrawListId{++d.listCounter};
     return d.drawList;
@@ -1212,10 +1214,15 @@ DrawListId RenderDevice::DrawListBegin(FramebufferId id, AttachmentLoad load, st
     d.graph->AddDrawListSetViewport(region);
     d.graph->AddDrawListSetScissor(region);
     d.drawListFormat = framebuffer->format;
+    d.drawListRegion = region;
     d.openList = OpenList::Draw;
     d.drawList = DrawListId{++d.listCounter};
     return d.drawList;
 }
+
+// What a draw list call needs besides the open list.
+constexpr bool kPipelineBound = true; // a render pipeline bound before it
+constexpr bool kAnyPipeline = false;  // nothing more
 
 static bool CheckDrawList(const RenderDevice::Impl &d, DrawListId list, bool needsPipeline) {
     if (d.openList != OpenList::Draw || list != d.drawList) {
@@ -1231,7 +1238,7 @@ static bool CheckDrawList(const RenderDevice::Impl &d, DrawListId list, bool nee
 
 void RenderDevice::DrawListBindRenderPipeline(DrawListId list, RenderPipelineId id) {
     Impl &d = *m_Impl;
-    if (!CheckDrawList(*m_Impl, list, false)) {
+    if (!CheckDrawList(*m_Impl, list, kAnyPipeline)) {
         return;
     }
     const DeviceRenderPipeline *pipeline = d.renderPipelines.Get(id.value);
@@ -1270,7 +1277,7 @@ static bool AddUniformSetUses(RenderDevice::Impl &d, const DeviceUniformSet &set
 
 void RenderDevice::DrawListBindUniformSet(DrawListId list, UniformSetId id, std::uint32_t setIndex) {
     Impl &d = *m_Impl;
-    if (!CheckDrawList(*m_Impl, list, true)) {
+    if (!CheckDrawList(*m_Impl, list, kPipelineBound)) {
         return;
     }
     const DeviceUniformSet *set = d.uniformSets.Get(id.value);
@@ -1287,7 +1294,7 @@ void RenderDevice::DrawListBindUniformSet(DrawListId list, UniformSetId id, std:
 
 void RenderDevice::DrawListBindVertexBuffer(DrawListId list, BufferId id, std::uint64_t offset) {
     Impl &d = *m_Impl;
-    if (!CheckDrawList(*m_Impl, list, false)) {
+    if (!CheckDrawList(*m_Impl, list, kAnyPipeline)) {
         return;
     }
     DeviceBuffer *buffer = d.buffers.Get(id.value);
@@ -1302,7 +1309,7 @@ void RenderDevice::DrawListBindVertexBuffer(DrawListId list, BufferId id, std::u
 void RenderDevice::DrawListBindVertexBuffers(DrawListId list, std::span<const BufferId> buffers,
                                              std::span<const std::uint64_t> offsets) {
     Impl &d = *m_Impl;
-    if (!CheckDrawList(*m_Impl, list, false)) {
+    if (!CheckDrawList(*m_Impl, list, kAnyPipeline)) {
         return;
     }
     if (!offsets.empty() && offsets.size() != buffers.size()) {
@@ -1328,7 +1335,7 @@ void RenderDevice::DrawListBindVertexBuffers(DrawListId list, std::span<const Bu
 
 void RenderDevice::DrawListBindIndexBuffer(DrawListId list, BufferId id, IndexFormat format, std::uint64_t offset) {
     Impl &d = *m_Impl;
-    if (!CheckDrawList(*m_Impl, list, false)) {
+    if (!CheckDrawList(*m_Impl, list, kAnyPipeline)) {
         return;
     }
     DeviceBuffer *buffer = d.buffers.Get(id.value);
@@ -1340,9 +1347,35 @@ void RenderDevice::DrawListBindIndexBuffer(DrawListId list, BufferId id, IndexFo
     d.graph->AddDrawListBindIndexBuffer(buffer->driver, format, offset);
 }
 
+void RenderDevice::DrawListEnableScissor(DrawListId list, const Region &rect) {
+    Impl &d = *m_Impl;
+    if (!CheckDrawList(*m_Impl, list, kAnyPipeline)) {
+        return;
+    }
+    // Godot's draw_list_enable_scissor: the rectangle clipped to the list's region.
+    const PixelRect &region = d.drawListRegion;
+    const std::int32_t left = std::max(rect.x, region.x);
+    const std::int32_t top = std::max(rect.y, region.y);
+    const std::int32_t right = std::min(rect.x + static_cast<std::int32_t>(rect.size.width),
+                                        region.x + static_cast<std::int32_t>(region.size.width));
+    const std::int32_t bottom = std::min(rect.y + static_cast<std::int32_t>(rect.size.height),
+                                         region.y + static_cast<std::int32_t>(region.size.height));
+    const Extent size{static_cast<std::uint32_t>(std::max(right - left, 0)),
+                      static_cast<std::uint32_t>(std::max(bottom - top, 0))};
+    d.graph->AddDrawListSetScissor(PixelRect{left, top, size});
+}
+
+void RenderDevice::DrawListDisableScissor(DrawListId list) {
+    Impl &d = *m_Impl;
+    if (!CheckDrawList(*m_Impl, list, kAnyPipeline)) {
+        return;
+    }
+    d.graph->AddDrawListSetScissor(d.drawListRegion);
+}
+
 void RenderDevice::DrawListSetDepthBias(DrawListId list, float constantFactor, float slopeFactor) {
     Impl &d = *m_Impl;
-    if (!CheckDrawList(*m_Impl, list, true)) {
+    if (!CheckDrawList(*m_Impl, list, kPipelineBound)) {
         return;
     }
     const DeviceRenderPipeline *pipeline = d.renderPipelines.Get(d.drawListPipeline->value);
@@ -1355,14 +1388,14 @@ void RenderDevice::DrawListSetDepthBias(DrawListId list, float constantFactor, f
 
 void RenderDevice::DrawListDrawIndexed(DrawListId list, std::uint32_t indexCount, std::uint32_t instanceCount,
                                        std::uint32_t firstIndex) {
-    if (CheckDrawList(*m_Impl, list, true)) {
+    if (CheckDrawList(*m_Impl, list, kPipelineBound)) {
         m_Impl->graph->AddDrawListDrawIndexed(indexCount, instanceCount, firstIndex);
     }
 }
 
 void RenderDevice::DrawListSetPushConstant(DrawListId list, std::span<const std::byte> data) {
     Impl &d = *m_Impl;
-    if (!CheckDrawList(*m_Impl, list, true)) {
+    if (!CheckDrawList(*m_Impl, list, kPipelineBound)) {
         return;
     }
     const DeviceRenderPipeline *pipeline = d.renderPipelines.Get(d.drawListPipeline->value);
@@ -1375,7 +1408,7 @@ void RenderDevice::DrawListSetPushConstant(DrawListId list, std::span<const std:
 }
 
 void RenderDevice::DrawListDraw(DrawListId list, std::uint32_t vertexCount, std::uint32_t instanceCount) {
-    if (CheckDrawList(*m_Impl, list, true)) {
+    if (CheckDrawList(*m_Impl, list, kPipelineBound)) {
         m_Impl->graph->AddDrawListDraw(vertexCount, instanceCount);
     }
 }

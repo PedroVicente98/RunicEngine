@@ -131,7 +131,7 @@ enum class PrimitiveTopology : std::uint8_t { Points, Lines, LineStrip, Triangle
 enum class CullMode : std::uint8_t { None, Front, Back };
 enum class FrontFace : std::uint8_t { Clockwise, CounterClockwise };
 enum class CompareOp : std::uint8_t { Never, Less, Equal, LessOrEqual, Greater, NotEqual, GreaterOrEqual, Always };
-enum class BlendFactor : std::uint8_t { Zero, One, SrcAlpha, OneMinusSrcAlpha, DstAlpha, OneMinusDstAlpha };
+enum class BlendFactor : std::uint8_t { Zero, One, SrcAlpha, OneMinusSrcAlpha, DstAlpha, OneMinusDstAlpha, DstColor };
 enum class BlendOp : std::uint8_t { Add, Subtract, ReverseSubtract, Min, Max };
 enum class IndexFormat : std::uint8_t { Uint16, Uint32 };
 enum class VertexFrequency : std::uint8_t { Vertex, Instance };

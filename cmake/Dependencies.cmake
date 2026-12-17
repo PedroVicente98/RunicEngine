@@ -182,3 +182,17 @@ function(_runic_recipe_spirv_reflect)
         SHA256 e0b2914648ab2eac1c83851911199e73f868d966e183531e4c227a258ea07bc6)
 endfunction()
 runic_third_party_recipe(spirv_reflect TARGETS spirv-reflect-static FETCH _runic_recipe_spirv_reflect PRESENTATION)
+
+# ---- font8x8 (public domain, Daniel Hepper): the 8x8 bitmap font of the debug text (private to Runic::Renderer) ----
+# REN-4 draws DebugGeometry's text with it until the MSDF world labels exist (UI-2, slice 20; RunicDocs › Debug
+# drawing names that path). Header-only C arrays, without a CMake project: the recipe makes the interface target.
+function(_runic_recipe_font8x8)
+    runic_fetch_archive(font8x8 FOLDER font8x8-8e279d2d864e79128e96188a6b9526cfa3fbfef9
+        URL https://codeload.github.com/dhepper/font8x8/tar.gz/8e279d2d864e79128e96188a6b9526cfa3fbfef9
+        SHA256 32af82ba8e43f1898c5301a368e51cf7371385c382f12c16241d30797ee2a5a4)
+    FetchContent_GetProperties(font8x8 SOURCE_DIR source)
+    add_library(runic_font8x8 INTERFACE)
+    target_include_directories(runic_font8x8 SYSTEM INTERFACE "${source}")
+    add_library(font8x8::font8x8 ALIAS runic_font8x8)
+endfunction()
+runic_third_party_recipe(font8x8 TARGETS font8x8::font8x8 FETCH _runic_recipe_font8x8 PRESENTATION)

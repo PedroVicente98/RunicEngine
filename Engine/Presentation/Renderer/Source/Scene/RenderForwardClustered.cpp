@@ -303,6 +303,10 @@ constexpr float kNoAlphaMultiplier = 1.0f;
 
 constexpr float kReversedZFar = 0.0f; // the depth clear: reversed Z puts the far plane at 0
 constexpr float kOpaqueAlpha = 1.0f;  // the scene's color target is opaque
+constexpr float kUnshadedAmbient = 1.0f; // the unshaded view mode's ambient light, color and energy
+const Math::Vec3 kOverdrawBackground{0.0f};
+constexpr bool kOpaqueElements = false; // DrawList's transparent: the opaque passes' pipelines
+constexpr bool kTransparentElements = true;
 constexpr float kTransparent = 0.0f;  // the tonemapper's clear (every pixel is drawn over)
 constexpr float kUnitAabbSize = 1.0f; // uncompressed vertices: the unit box
 constexpr std::uint32_t kNoUvOffset = 0;
@@ -518,6 +522,7 @@ struct RenderForwardClustered::Impl {
 
     Pass depthPass; // the depth prepass and the opaque pass share its instances and clusters
     Pass opaquePass;
+    Pass alphaPass;
     std::vector<Pass> shadowPasses;
 
     std::unordered_map<std::uint64_t, RenderBuffers> buffers; // by render target color texture
@@ -541,6 +546,7 @@ RenderForwardClustered::~RenderForwardClustered() {
         pass.Free(m_Device);
     }
     d.opaquePass.Free(m_Device);
+    d.alphaPass.Free(m_Device);
     d.depthPass.Free(m_Device);
     for (UniformSetId set : d.tonemapSets) {
         m_Device.Free(set);
@@ -855,7 +861,15 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
     ubo.dualParaboloidSide = scene.dualParaboloidSide;
     ubo.opaquePrepassThreshold = scene.opaquePrepassThreshold;
     ubo.flags |= scene.shadowPass ? kSceneDataFlagInShadowPass : 0;
-    if (scene.environment != nullptr) {
+    if (scene.unshaded) {
+        // VIEWPORT_DEBUG_DRAW_UNSHADED: an ambient light of 1 in place of the environment's.
+        ubo.flags |= kSceneDataFlagUseAmbientLight;
+        ubo.ambientLightColorEnergy[0] = kUnshadedAmbient;
+        ubo.ambientLightColorEnergy[1] = kUnshadedAmbient;
+        ubo.ambientLightColorEnergy[2] = kUnshadedAmbient;
+        ubo.ambientLightColorEnergy[3] = kUnshadedAmbient;
+        ubo.fogDepthEnd = ubo.zFar;
+    } else if (scene.environment != nullptr) {
         // BG_COLOR with AMBIENT_SOURCE_COLOR.
         ubo.ambientLightColorEnergy[3] = kBackgroundEnergyMultiplier;
         ubo.ambientColorSkyMix = kAmbientSkyContribution;
@@ -991,7 +1005,7 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
 // _render_list_template: each element with its pipeline, sets, vertex streams and instance index.
 void RenderForwardClustered::DrawList(const Pass &pass, const std::vector<RenderSurface> &surfaces, std::size_t first,
                                       std::size_t count, SceneShader::PipelineVersion version, bool reverseCull,
-                                      const FramebufferFormat &format, RenderStats &stats) {
+                                      const FramebufferFormat &format, bool transparent) {
     Impl &d = *m_Impl;
     for (std::size_t i = first; i < first + count; i++) {
         const RenderSurface &element = surfaces[i];
@@ -1011,6 +1025,10 @@ void RenderForwardClustered::DrawList(const Pass &pass, const std::vector<Render
         key.framebufferFormat = format;
         key.constantNormal = element.surface->constantNormal;
         key.constantUv = element.surface->constantUv;
+        key.constantColor = element.surface->constantColor;
+        key.primitive = element.surface->primitive;
+        key.transparent = transparent;
+        key.wireframe = m_Wireframe;
         key.packed0 = kBaseSpecialization;
         key.packed1 = kBaseSpecialization1;
         const RenderPipelineId pipeline = shader.Pipeline(key);
@@ -1028,17 +1046,46 @@ void RenderForwardClustered::DrawList(const Pass &pass, const std::vector<Render
         }
         const std::vector<BufferId> streams = shader.VertexStreams(version, *element.surface);
         m_Device.DrawListBindVertexBuffers(m_CurrentList, streams);
-        m_Device.DrawListBindIndexBuffer(m_CurrentList, element.surface->indices, element.surface->indexFormat);
         const DrawCallPushConstant push{std::uint32_t(i), kNoUvOffset, kNoMotionVectors, kNoMotionVectors};
         m_Device.DrawListSetPushConstant(m_CurrentList, Bytes(push));
-        m_Device.DrawListDrawIndexed(m_CurrentList, element.surface->indexCount);
-        stats.drawCalls++;
+        if (element.surface->indices) {
+            m_Device.DrawListBindIndexBuffer(m_CurrentList, element.surface->indices, element.surface->indexFormat);
+            m_Device.DrawListDrawIndexed(m_CurrentList, element.surface->indexCount);
+        } else {
+            m_Device.DrawListDraw(m_CurrentList, element.surface->vertexCount);
+        }
     }
 }
 
-void RenderForwardClustered::Render(const RenderData &data, const TextureStorage::RenderTarget &target,
+// _fill_instance_data and _fill_render_list's render info: each element of a list is an object and a
+// draw call (Stage A repeats none), and its surface's primitives.
+static void CountRenderInfo(const std::vector<RenderSurface> &surfaces, RenderInfo &info) {
+    info.objects += std::uint32_t(surfaces.size());
+    info.drawCalls += std::uint32_t(surfaces.size());
+    for (const RenderSurface &surface : surfaces) {
+        info.primitives += MeshStorage::PrimitiveCount(*surface.surface);
+    }
+}
+
+void RenderForwardClustered::Render(const RenderData &data, const TextureStorage::RenderTarget &target, ViewMode mode,
                                     RenderStats &stats) {
     Impl &d = *m_Impl;
+    m_Wireframe = mode == ViewMode::Wireframe;
+    // VIEWPORT_DEBUG_DRAW_OVERDRAW: every element in the alpha list with the overdraw material.
+    const bool overdraw = mode == ViewMode::Overdraw;
+    const std::vector<RenderSurface> noSurfaces;
+    const std::vector<RenderSurface> &opaque = overdraw ? noSurfaces : data.opaque;
+    std::vector<RenderSurface> alpha = data.alpha;
+    if (overdraw) {
+        alpha.insert(alpha.end(), data.opaque.begin(), data.opaque.end());
+        for (RenderSurface &element : alpha) {
+            element.material = &m_SceneShader.OverdrawMaterial();
+        }
+    }
+    // sort_by_reverse_depth_and_priority: by priority, then the farthest first.
+    std::stable_sort(alpha.begin(), alpha.end(), [](const RenderSurface &a, const RenderSurface &b) {
+        return a.priority == b.priority ? a.depth > b.depth : a.priority < b.priority;
+    });
     RenderBuffers *buffers = BuffersFor(target);
     if (buffers == nullptr || !UpdateLights(data)) {
         return;
@@ -1078,11 +1125,12 @@ void RenderForwardClustered::Render(const RenderData &data, const TextureStorage
             continue;
         }
         stats.shadowCasters += std::uint32_t(shadow.casters.size());
+        CountRenderInfo(shadow.casters, stats.shadow);
         m_CurrentList = m_Device.DrawListBegin(d.directionalShadowFramebuffer, AttachmentLoad::Keep, {}, kReversedZFar,
                                                AttachmentLoad::Clear, shadow.atlasRect);
         const bool flipCull = true; // flip_y, not reversed by the light's cull mode
         DrawList(pass, shadow.casters, 0, shadow.casters.size(), SceneShader::PIPELINE_VERSION_DEPTH_PASS, flipCull,
-                 m_Device.GetFramebufferFormat(d.directionalShadowFramebuffer), stats);
+                 m_Device.GetFramebufferFormat(d.directionalShadowFramebuffer), kOpaqueElements);
         m_Device.DrawListEnd();
     }
 
@@ -1095,16 +1143,19 @@ void RenderForwardClustered::Render(const RenderData &data, const TextureStorage
     scene.zFar = zFar;
     scene.environment = &data.environment;
     scene.directionalShadowPixelSize = Math::Vec2(1.0f / float(SceneCull::kDirectionalShadowSize));
+    scene.unshaded = mode == ViewMode::Unshaded;
+    CountRenderInfo(opaque, stats.visible);
+    CountRenderInfo(alpha, stats.visible);
 
     // The depth prepass.
     scene.directionalLightCount = 0;
     scene.opaquePrepassThreshold = kDepthPrepassThreshold;
     scene.opaqueRenderBuffers = false;
-    if (PreparePass(d.depthPass, data.opaque, scene, screen, kClusterSize, kMaxClusteredElements, true, buffers)) {
+    if (PreparePass(d.depthPass, opaque, scene, screen, kClusterSize, kMaxClusteredElements, true, buffers)) {
         m_CurrentList = m_Device.DrawListBegin(buffers->depthFramebuffer, AttachmentLoad::Clear, {}, kReversedZFar,
                                                AttachmentLoad::Clear);
-        DrawList(d.depthPass, data.opaque, 0, data.opaque.size(), SceneShader::PIPELINE_VERSION_DEPTH_PASS, reverseCull,
-                 m_Device.GetFramebufferFormat(buffers->depthFramebuffer), stats);
+        DrawList(d.depthPass, opaque, 0, opaque.size(), SceneShader::PIPELINE_VERSION_DEPTH_PASS, reverseCull,
+                 m_Device.GetFramebufferFormat(buffers->depthFramebuffer), kOpaqueElements);
         m_Device.DrawListEnd();
     }
 
@@ -1112,13 +1163,27 @@ void RenderForwardClustered::Render(const RenderData &data, const TextureStorage
     scene.directionalLightCount = lightCount;
     scene.opaquePrepassThreshold = kOpaquePassThreshold;
     scene.opaqueRenderBuffers = true;
-    if (PreparePass(d.opaquePass, data.opaque, scene, screen, kClusterSize, kMaxClusteredElements, true, buffers)) {
-        const Math::Vec3 background = SrgbToLinear(data.environment.backgroundColor) * kBackgroundEnergyMultiplier;
+    if (PreparePass(d.opaquePass, opaque, scene, screen, kClusterSize, kMaxClusteredElements, true, buffers)) {
+        // In overdraw mode the background is always black.
+        const Math::Vec3 background =
+            overdraw ? kOverdrawBackground
+                     : SrgbToLinear(data.environment.backgroundColor) * kBackgroundEnergyMultiplier;
         const ClearColor clear{background, kOpaqueAlpha};
         m_CurrentList = m_Device.DrawListBegin(buffers->colorFramebuffer, AttachmentLoad::Clear, std::span(&clear, 1),
                                                kReversedZFar, AttachmentLoad::Keep);
-        DrawList(d.opaquePass, data.opaque, 0, data.opaque.size(), SceneShader::PIPELINE_VERSION_COLOR_PASS,
-                 reverseCull, m_Device.GetFramebufferFormat(buffers->colorFramebuffer), stats);
+        DrawList(d.opaquePass, opaque, 0, opaque.size(), SceneShader::PIPELINE_VERSION_COLOR_PASS, reverseCull,
+                 m_Device.GetFramebufferFormat(buffers->colorFramebuffer), kOpaqueElements);
+        m_Device.DrawListEnd();
+    }
+
+    // The alpha pass over the opaque image, testing the prepass's depth.
+    scene.opaqueRenderBuffers = false;
+    if (!alpha.empty() &&
+        PreparePass(d.alphaPass, alpha, scene, screen, kClusterSize, kMaxClusteredElements, true, buffers)) {
+        m_CurrentList = m_Device.DrawListBegin(buffers->colorFramebuffer, AttachmentLoad::Keep, {}, kReversedZFar,
+                                               AttachmentLoad::Keep);
+        DrawList(d.alphaPass, alpha, 0, alpha.size(), SceneShader::PIPELINE_VERSION_COLOR_PASS, reverseCull,
+                 m_Device.GetFramebufferFormat(buffers->colorFramebuffer), kTransparentElements);
         m_Device.DrawListEnd();
     }
 

@@ -28,12 +28,15 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp; rewritten in Runic types.
-// Godot's RenderForwardClustered for the passes Stage A draws (REN-3): the directional shadows into their atlas, the
-// depth prepass, the opaque pass and the tonemapper into the render target, with the scene shader's uniform sets (the
-// base set, one render pass set per pass), the scene data uniform buffers (RenderSceneDataRD::update_ubo), the instance
-// buffers, the directional lights' buffer (LightStorage::update_light_buffers) and the DFG lookup texture. The culling
-// and the shadow cameras come from SceneCull (RendererSceneCull's part).
+// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b),
+// servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp; rewritten in Runic types. Godot's
+// RenderForwardClustered for the passes Stage A draws (REN-3): the directional shadows into their atlas, the depth
+// prepass, the opaque pass, the alpha pass sorted back to front (REN-4) and the tonemapper into the render target, with
+// the view modes Stage A has (unshaded, wireframe, overdraw; REN-4) and Godot's render info, with the scene shader's
+// uniform sets (the base set, one render pass set per pass), the scene data uniform buffers
+// (RenderSceneDataRD::update_ubo), the instance buffers, the directional lights' buffer
+// (LightStorage::update_light_buffers) and the DFG lookup texture. The culling and the shadow cameras come from
+// SceneCull (RendererSceneCull's part).
 
 #include "RenderDevice.hpp"
 #include "Scene/SceneCull.hpp"
@@ -59,8 +62,10 @@ class RenderForwardClustered {
     // uniform set, the tonemapper.
     Core::Result<void> Initialize();
 
-    // Records the frame: shadows, depth prepass, opaque pass, tonemap into target. Counts the draws.
-    void Render(const RenderData &data, const TextureStorage::RenderTarget &target, RenderStats &stats);
+    // Records the frame: shadows, depth prepass, opaque pass, alpha pass, tonemap into target, in the
+    // view mode (the lights are the caller's to empty for unshaded and overdraw, as Godot's
+    // render_scene does). Counts Godot's render info into stats.
+    void Render(const RenderData &data, const TextureStorage::RenderTarget &target, ViewMode mode, RenderStats &stats);
 
     // Drops the render buffers made for a render target (its texture is going away).
     void ForgetRenderTarget(TextureId color);
@@ -73,7 +78,7 @@ class RenderForwardClustered {
     bool UpdateLights(const RenderData &data);
     void DrawList(const Pass &pass, const std::vector<RenderSurface> &surfaces, std::size_t first, std::size_t count,
                   SceneShaderForwardClustered::PipelineVersion version, bool reverseCull,
-                  const FramebufferFormat &format, RenderStats &stats);
+                  const FramebufferFormat &format, bool transparent);
     bool PreparePass(Pass &pass, const std::vector<RenderSurface> &surfaces, const SceneDataInput &scene,
                      Extent screenSize, std::uint32_t clusterSize, std::uint32_t clusterMaxElements,
                      bool useDirectionalShadowAtlas, const RenderBuffers *buffers);
@@ -84,6 +89,7 @@ class RenderForwardClustered {
     SceneShaderForwardClustered &m_SceneShader;
 
     DrawListId m_CurrentList; // the list being recorded (the device has one open at a time)
+    bool m_Wireframe = false; // this frame's view mode is wireframe
     struct Impl;
     std::unique_ptr<Impl> m_Impl;
 };

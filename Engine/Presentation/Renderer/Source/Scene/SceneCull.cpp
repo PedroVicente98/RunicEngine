@@ -192,24 +192,38 @@ RenderData SceneCull::Cull(const std::vector<Instance> &instances, const std::ve
         data.camProjection * AffineInverse(camera.transform), Math::ClipDepth::MinusOneToOne);
 
     // _geometry_instance_add_surface: each surface with its material (the override, the surface's,
-    // else the default), opaque ones only (Stage A has no transparent pass).
-    auto surfacesOf = [&](const Instance &instance, std::vector<RenderSurface> &out, bool shadowPass) {
+    // else the default); the opaque ones in out, the others in alpha (none for a shadow pass).
+    const Math::Vec3 cameraOrigin(camera.transform[3]);
+    std::vector<RenderSurface> *const kShadowPass = nullptr; // a shadow pass has no alpha list
+    auto surfacesOf = [&](const Instance &instance, std::vector<RenderSurface> &out,
+                          std::vector<RenderSurface> *alpha) {
+        const bool shadowPass = alpha == nullptr;
         const Math::Mat4 &t = instance.transform; // the basis's determinant, as a triple product
         const bool mirror = Math::Dot(Math::Cross(Math::Vec3(t[0]), Math::Vec3(t[1])), Math::Vec3(t[2])) < 0.0f;
         const bool nonUniform = NonUniformScale(instance.transform);
+        // _fill_render_list: the distance from the camera to the transformed bounds' center.
+        const float depth =
+            Math::Length(TransformedAABB(instance.transform, instance.mesh->aabb).Center() - cameraOrigin);
         for (const MeshStorage::Surface &surface : instance.mesh->surfaces) {
             const MaterialId chosen = instance.materialOverride ? instance.materialOverride : surface.material;
             SceneShaderForwardClustered::MaterialData *material = materials(chosen);
             if (material == nullptr) {
                 material = materials(MaterialId{}); // a freed material: the default one
             }
-            if (material == nullptr || !material->shader->IsOpaque()) {
+            if (material == nullptr) {
+                continue;
+            }
+            const RenderSurface element{&surface, material, instance.transform, mirror, nonUniform, depth};
+            if (!material->shader->IsOpaque()) {
+                if (!shadowPass) {
+                    alpha->push_back(element);
+                }
                 continue;
             }
             if (shadowPass && !material->shader->CastsShadows()) {
                 continue;
             }
-            out.push_back({&surface, material, instance.transform, mirror, nonUniform});
+            out.push_back(element);
         }
     };
 
@@ -219,7 +233,7 @@ RenderData SceneCull::Cull(const std::vector<Instance> &instances, const std::ve
         }
         if (frustum.Intersects(TransformedAABB(instance.transform, instance.mesh->aabb))) {
             data.visibleInstances++;
-            surfacesOf(instance, data.opaque, false);
+            surfacesOf(instance, data.opaque, &data.alpha);
         } else {
             data.culledInstances++;
         }
@@ -247,7 +261,7 @@ RenderData SceneCull::Cull(const std::vector<Instance> &instances, const std::ve
             for (const Instance &instance : instances) {
                 if (instance.mesh != nullptr &&
                     InsidePlanes(TransformedAABB(instance.transform, instance.mesh->aabb), planes)) {
-                    surfacesOf(instance, shadow.casters, true);
+                    surfacesOf(instance, shadow.casters, kShadowPass);
                 }
             }
             light.shadow = std::move(shadow);

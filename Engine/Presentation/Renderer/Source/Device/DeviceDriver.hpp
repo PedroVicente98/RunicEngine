@@ -230,6 +230,7 @@ struct DriverRenderPipelineSpec {
     CompareOp depthCompare = CompareOp::LessOrEqual;
     bool depthClamp = false;
     bool depthBias = false;
+    bool wireframe = false;
     std::span<const ColorBlend> blend; // one per color attachment, or empty
     std::span<const SpecializationConstant> specializationConstants;
 };

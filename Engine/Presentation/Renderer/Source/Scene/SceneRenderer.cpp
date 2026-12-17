@@ -3,13 +3,16 @@
 #include "SceneRenderer.hpp"
 
 #include "Device/HandlePool.hpp"
+#include "Scene/DebugLayerRenderer.hpp"
 #include "Scene/RenderForwardClustered.hpp"
 #include "Scene/SceneCull.hpp"
 #include "Scene/SceneShaderForwardClustered.hpp"
+#include "Scene/ScreenBlit.hpp"
 #include "Storage/MaterialStorage.hpp"
 #include "Storage/MeshStorage.hpp"
 #include "Storage/TextureStorage.hpp"
 
+#include <array>
 #include <format>
 #include <memory>
 #include <string>
@@ -32,7 +35,10 @@ struct SceneRenderer::Impl {
 
     explicit Impl(RenderDevice &device)
         : device(device), textures(device), materials(device), meshes(device), sceneShader(device),
-          forward(device, textures, materials, sceneShader) {}
+          forward(device, textures, materials, sceneShader), debugLayers(device, sceneShader, textures, meshes),
+          blit(device) {
+        layersVisible.fill(kLayerVisible);
+    }
 
     // The members go in reverse order: materials and shaders before the storage they use.
     ~Impl() {
@@ -45,6 +51,8 @@ struct SceneRenderer::Impl {
     Detail::MeshStorage meshes;
     SceneShaderForwardClustered sceneShader;
     Detail::RenderForwardClustered forward;
+    Detail::DebugLayerRenderer debugLayers;
+    Detail::ScreenBlit blit;
 
     HandlePool<std::shared_ptr<SceneShaderForwardClustered::ShaderData>> shaderData;
     HandlePool<std::unique_ptr<SceneShaderForwardClustered::MaterialData>> materialData;
@@ -53,6 +61,10 @@ struct SceneRenderer::Impl {
     HandlePool<RenderTargetId> renderTargets; // the storage's handle, kept to free it
     EnvironmentSpec environment;
     RenderStats stats;
+    std::array<bool, kDebugLayerCount> layersVisible{};
+    ViewMode viewMode = ViewMode::Normal;
+
+    static constexpr bool kLayerVisible = true; // every debug layer starts visible
 
     SceneShaderForwardClustered::MaterialData *Material(MaterialId id) {
         if (!id) {
@@ -79,6 +91,12 @@ Core::Result<std::unique_ptr<SceneRenderer>> SceneRenderer::Create(RenderDevice 
     }
     if (Core::Result<void> forward = impl->forward.Initialize(); !forward) {
         return Core::Fail("the forward renderer: " + forward.GetError().message);
+    }
+    if (Core::Result<void> debug = impl->debugLayers.Initialize(); !debug) {
+        return Core::Fail("the debug layers: " + debug.GetError().message);
+    }
+    if (Core::Result<void> blit = impl->blit.Initialize(); !blit) {
+        return Core::Fail("the screen blit: " + blit.GetError().message);
     }
     return std::unique_ptr<SceneRenderer>(new SceneRenderer(std::move(impl)));
 }
@@ -203,11 +221,46 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
     });
     std::vector<Detail::SceneCull::Light> lights;
     d.lights.ForEach([&](std::uint64_t, const Impl::Light &light) { lights.push_back({light.spec, light.transform}); });
-    const Detail::RenderData data = Detail::SceneCull::Cull(
-        instances, lights, camera, renderTarget->size, d.environment, [&](MaterialId id) { return d.Material(id); });
+    Detail::RenderData data = Detail::SceneCull::Cull(instances, lights, camera, renderTarget->size, d.environment,
+                                                      [&](MaterialId id) { return d.Material(id); });
     d.stats.visibleInstances = data.visibleInstances;
     d.stats.culledInstances = data.culledInstances;
-    d.forward.Render(data, *renderTarget, d.stats);
+    // RendererSceneRenderRD::render_scene: the unshaded and overdraw modes draw with no light.
+    if (d.viewMode == ViewMode::Unshaded || d.viewMode == ViewMode::Overdraw) {
+        data.lights.clear();
+    }
+    if (d.layersVisible[static_cast<std::size_t>(DebugLayer::Shapes)]) {
+        d.debugLayers.AppendElements(camera, renderTarget->size, data.alpha, d.stats);
+    }
+    d.forward.Render(data, *renderTarget, d.viewMode, d.stats);
+}
+
+// ---- debug layers and view modes ----------------------------------------------------------------
+
+void SceneRenderer::SetDebugGeometry(const RenderData::DebugGeometry &geometry,
+                                     const RenderData::DebugMeshLibrary *library) {
+    m_Impl->debugLayers.Set(geometry, library);
+}
+
+void SceneRenderer::SetDebugLayerVisible(DebugLayer layer, bool visible) {
+    if (const auto index = static_cast<std::size_t>(layer); index < kDebugLayerCount) {
+        m_Impl->layersVisible[index] = visible;
+    }
+}
+
+bool SceneRenderer::IsDebugLayerVisible(DebugLayer layer) const {
+    const auto index = static_cast<std::size_t>(layer);
+    return index < kDebugLayerCount && m_Impl->layersVisible[index];
+}
+
+void SceneRenderer::SetViewMode(ViewMode mode) { m_Impl->viewMode = mode; }
+ViewMode SceneRenderer::GetViewMode() const { return m_Impl->viewMode; }
+
+void SceneRenderer::BlitRenderTargetToScreen(DrawListId list, ScreenId screen, RenderTargetId target) {
+    const TextureId texture = GetRenderTargetTexture(target);
+    if (texture) {
+        m_Impl->blit.Blit(list, screen, texture);
+    }
 }
 
 const RenderStats &SceneRenderer::LastRenderStats() const { return m_Impl->stats; }
@@ -223,6 +276,7 @@ void SceneRenderer::Free(RenderTargetId id) {
     if (std::optional<RenderTargetId> stored = m_Impl->renderTargets.Remove(id.value)) {
         if (const Detail::TextureStorage::RenderTarget *target = m_Impl->textures.GetRenderTarget(*stored)) {
             m_Impl->forward.ForgetRenderTarget(target->color);
+            m_Impl->blit.Forget(target->color);
         }
         m_Impl->textures.Free(*stored);
     }

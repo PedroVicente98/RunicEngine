@@ -19,11 +19,13 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
 6. `Public/BakedShader.hpp`, then `Source/Shaders/` — shaders (REN-2): `MaterialShader.hpp` is the path a material
    takes (preprocessor, parser, compiler, template, glslang); `Bake/` and `CMakeLists.txt` the build-time path.
 7. `Public/SceneRenderer.hpp` and `Public/SceneTypes.hpp`, then `Source/Scene/SceneRenderer.cpp` — the scene renderer
-   (REN-3): the handles and what a frame does with them.
+   (REN-3): the handles and what a frame does with them; its debug layers and view modes (REN-4).
 8. `Source/Storage/` — textures, materials and meshes on the device; then `Source/Scene/`: `SceneCull.cpp` (what is
    visible, the sun's shadow camera), `SceneShaderForwardClustered.cpp` (the scene shader, its variants and pipelines)
    and `RenderForwardClustered.cpp` (the passes, in the order a frame records them); `Source/Shaders/Scene/` is the
    GLSL they compile.
+9. `Source/Scene/DebugLayerRenderer.cpp` (Core's debug geometry as alpha elements) and `ScreenBlit.cpp` (a target on
+   a screen) — REN-4.
 
 ## Folders
 
@@ -37,9 +39,9 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
 | [`Source/Shaders/BuiltIn/`](Source/Shaders/BuiltIn/README.md) | The built-in GLSL, baked at build time. | REN-2, REN-3 |
 | [`Source/Shaders/Scene/`](Source/Shaders/Scene/README.md) | Godot's scene shader and its includes, embedded as text and compiled with each material at run time. | REN-3 |
 | [`Source/Storage/`](Source/Storage/README.md) | Textures and render targets, materials' samplers and uniforms, meshes: Godot's storage on the device. | REN-3 |
-| [`Source/Scene/`](Source/Scene/README.md) | The scene renderer: its handles, culling, the scene shader and the Forward+ passes. | REN-3 |
+| [`Source/Scene/`](Source/Scene/README.md) | The scene renderer: its handles, culling, the scene shader and the Forward+ passes; the debug layer, the view modes and the blit to a screen. | REN-3, REN-4 |
 | [`Bake/`](Bake/README.md) | `runic-shader-bake`, the build-time tool behind `runic_renderer_bake_shader`; `EmbedSources.cmake`, behind `runic_renderer_embed_sources`. | REN-2, REN-3 |
-| `Tests/` | `RunicRendererTests`: the graph on a recording driver; the device on a GPU (a triangle, dependent dispatches, frames, a screen that is resized); the shader code (GLSL, templates, the preprocessor, the parser and compiler, materials drawn on a GPU, baked shaders and their layouts, the pipeline cache); the device's REN-3 additions (views, samplers, arrays, indexed and multi-buffer draws, depth, specialization constants) and the scene renderer against Godot's image. `Tests/Shaders/` holds the GLSL the tests bake and the material tests' template. | REN-1, REN-2, REN-3 |
+| `Tests/` | `RunicRendererTests`: the graph on a recording driver; the device on a GPU (a triangle, dependent dispatches, frames, a screen that is resized); the shader code (GLSL, templates, the preprocessor, the parser and compiler, materials drawn on a GPU, baked shaders and their layouts, the pipeline cache); the device's REN-3 additions (views, samplers, arrays, indexed and multi-buffer draws, depth, specialization constants) and the scene renderer against Godot's image; the debug layer, the view modes, the render info, the scissor, wireframe pipelines and a target shown on a screen (REN-4). `Tests/Shaders/` holds the GLSL the tests bake and the material tests' template. | REN-1 to REN-4 |
 | [`Tests/References/`](Tests/References/README.md) | Reference scenes: Godot projects the official Godot 4.7.2 binary renders (`render_reference.sh`), with the image, its raw pixels and the scene's numbers. | REN-3 |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The module contract. | REN-1 |
 | [`CMakeLists.txt`](CMakeLists.txt) | One `runic_add_module(...)` call; Vulkan, glslang and SPIRV-Reflect private; the bake tool and `runic_renderer_bake_shader`; the built-in and test bakes; the scene shader's embedded sources; the tests see `Source/`, the window and SDL. | REN-1, REN-2, REN-3 |
@@ -76,4 +78,6 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Scene/SceneMath.hpp` | `core/math/projection.cpp`, `core/math/vector3.cpp`, `servers/rendering/renderer_rd/storage_rd/material_storage.h` |
 | `Source/Scene/SceneCull.hpp`, `.cpp` | `servers/rendering/renderer_scene_cull.cpp`, `servers/rendering/renderer_rd/storage_rd/light_storage.cpp` |
 | `Source/Scene/SceneShaderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp` |
+| `Source/Scene/DebugLayerRenderer.hpp`, `.cpp` | `scene/resources/material.cpp` (the code BaseMaterial3D writes for the gizmo and label materials); the upload is Runic's |
+| `Source/Scene/ScreenBlit.hpp`, `.cpp` | `servers/rendering/renderer_rd/renderer_compositor_rd.cpp` |
 | `Source/Scene/RenderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp`, `storage_rd/render_scene_data_rd.cpp`, `storage_rd/light_storage.cpp`, `effects/tone_mapper.cpp` (under `servers/rendering/renderer_rd/`) |

@@ -28,13 +28,14 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp, servers/rendering/rendering_server.cpp; rewritten in Runic types.
-// Godot's MeshStorage for the scene renderer (REN-3), with the surface packing of
-// RenderingServer::mesh_create_surface_data_from_arrays (uncompressed format): positions as three floats, the normal
-// and tangent as octahedral 16-bit pairs in one RGBA16 attribute, uvs as two floats, indices in 16 bits when the
-// vertices fit. A missing normal or uv array reads a constant (stride 0) as Godot's default vertex buffers do; a
-// missing tangent is made from the normal as Godot makes it. Skins, blend shapes, lods, colors and uv2 arrive with what
-// uses them.
+// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp,
+// servers/rendering/rendering_server.cpp; rewritten in Runic types. Godot's MeshStorage for the scene renderer (REN-3),
+// with the surface packing of RenderingServer::mesh_create_surface_data_from_arrays (uncompressed format): positions as
+// three floats, the normal and tangent as octahedral 16-bit pairs in one RGBA16 attribute, uvs as two floats, indices
+// in 16 bits when the vertices fit. A missing normal, uv or color array reads a constant (stride 0) as Godot's default
+// vertex buffers do; a missing tangent is made from the normal as Godot makes it. Colors (REN-4, the debug layer's) are
+// RGBA8 UNORM as Godot packs ARRAY_COLOR; a surface may draw lines and may have no index array. Skins, blend shapes,
+// lods and uv2 arrive with what uses them.
 
 #include "AABB.hpp"
 #include "Device/HandlePool.hpp"
@@ -52,17 +53,25 @@ class MeshStorage {
     // The scene shader's vertex input locations (scene_forward_clustered.glsl).
     static constexpr std::uint32_t kVertexLocation = 0;
     static constexpr std::uint32_t kNormalTangentLocation = 1;
+    static constexpr std::uint32_t kColorLocation = 3;
     static constexpr std::uint32_t kUvLocation = 4;
+    static constexpr std::uint32_t kPositionStride = 3 * sizeof(float);
+    static constexpr std::uint32_t kColorStride = 4 * sizeof(std::uint8_t);
+    static constexpr std::uint32_t kUvStride = 2 * sizeof(float);
 
     struct Surface {
         BufferId positions;          // R32G32B32 floats
         BufferId normalTangents;     // R16G16B16A16 UNORM: the normal's octahedral xy, the tangent's
         BufferId uvs;                // R32G32 floats
+        BufferId colors;             // R8G8B8A8 UNORM
         bool constantNormal = false; // one value for every vertex (stride 0)
         bool constantUv = false;
-        BufferId indices;
+        bool constantColor = true; // the default white
+        PrimitiveTopology primitive = PrimitiveTopology::Triangles;
+        BufferId indices; // none: the vertices in order
         IndexFormat indexFormat = IndexFormat::Uint16;
         std::uint32_t indexCount = 0;
+        std::uint32_t vertexCount = 0;
         Math::AABB aabb;
         MaterialId material;
     };
@@ -82,14 +91,26 @@ class MeshStorage {
     const Mesh *GetMesh(MeshId id) const { return m_Meshes.Get(id.value); }
     void Free(MeshId id);
 
-    // The vertex layout a surface binds (its three buffers, in this order).
+    // The vertex layout a surface binds (its four buffers, in this order).
     static VertexLayout SurfaceLayout(const Surface &surface);
+    // The primitives a surface draws (Godot's render info counts them).
+    static std::uint32_t PrimitiveCount(const Surface &surface);
+
+    // Godot's default vertex buffers (stride 0): the +Z normal with its made tangent, the zero uv and
+    // white. Surfaces made elsewhere (the debug layer's) read them; nothing frees them but the storage.
+    struct DefaultStreams {
+        BufferId normalTangent;
+        BufferId uv;
+        BufferId color;
+    };
+    const DefaultStreams &Defaults() const { return m_Defaults; }
 
   private:
     void FreeSurface(Surface &surface);
 
     RenderDevice &m_Device;
     HandlePool<Mesh> m_Meshes;
+    DefaultStreams m_Defaults;
 };
 
 } // namespace Runic::Renderer::Detail
