@@ -8,6 +8,7 @@
 #include "Math.hpp"
 #include "PlainIds.hpp"
 #include "RenderData/Color.hpp"
+#include "RenderData/RenderCell.hpp"
 #include "WorldSpace.hpp"
 
 // Shape instances: debug shapes the presenter keeps between frames (slice 5, before CORE-4's mesh
@@ -17,8 +18,8 @@
 // extraction and world UI › The presenter; GDB-3's Done when).
 //
 // Change is measured in the world: a shape changes when its place in the world, its rotation, its
-// size, its color or its kind changes. A new frame origin changes no shape, even though every
-// position in the frame, being relative to the origin, is a different number.
+// size, its color or its kind changes. A shape's position is its render cell and its offset inside it
+// (RenderCell.hpp), never relative to the camera: a camera that moves changes no number in the list.
 //
 // The writer (ShapeInstanceWriter, owned by one extractor) stamps each list with a revision and the
 // revision of the list it wrote before it (its base), and lists which instances changed since the
@@ -41,7 +42,8 @@ struct ShapeInstance {
     Core::RenderInstanceId id;
     ShapeKind shape = ShapeKind::Box;
     PackedColor color = kDebugInactive;
-    Math::Vec3 position{0.0f}; // its center, relative to the frame's origin
+    RenderCell cell;           // the render cell its center lies in
+    Math::Vec3 position{0.0f}; // its center, relative to the cell's corner
     Math::Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
     // Metres along its own axes: a box's full extents; a sphere's, a capsule's and a cylinder's
     // diameter in x and z and full height in y.
@@ -67,8 +69,7 @@ class ShapeInstanceList {
     // When the layout did not change: the indices of the shapes that changed since the base, in
     // ascending order.
     std::span<const std::uint32_t> Changed() const noexcept;
-    // Shapes the writer could not add this frame: past the capacity, or too far from the origin
-    // for a 32-bit position (Core::kMaxLocalOffsetM).
+    // Shapes the writer could not add this frame: past the capacity.
     std::uint32_t Dropped() const noexcept;
     std::uint32_t Capacity() const noexcept;
 
@@ -92,11 +93,9 @@ class ShapeInstanceWriter {
     ShapeInstanceWriter(const ShapeInstanceWriter &) = delete;
     ShapeInstanceWriter &operator=(const ShapeInstanceWriter &) = delete;
 
-    // Starts filling list, the shape list of a frame whose origin is origin: empties it. The list
-    // is used until End.
-    void Begin(ShapeInstanceList &list, Core::WorldPosition origin) noexcept;
-    // Adds a shape at its place in the world. False, and counted as dropped, when the list is full
-    // or the place is too far from the origin.
+    // Starts filling list, a frame's shape list: empties it. The list is used until End.
+    void Begin(ShapeInstanceList &list) noexcept;
+    // Adds a shape at its place in the world. False, and counted as dropped, when the list is full.
     bool Add(Core::RenderInstanceId id, ShapeKind shape, Core::WorldPosition position,
              Math::Quat rotation, Math::Vec3 size, PackedColor color) noexcept;
     // Finishes the list: stamps its revision, its base and what changed, and keeps its shapes to
@@ -123,7 +122,6 @@ class ShapeInstanceWriter {
     std::uint32_t m_Capacity = 0;
     std::uint64_t m_Revision = 0;
     ShapeInstanceList *m_List = nullptr;
-    Core::WorldPosition m_Origin;
     bool m_LayoutChanged = false;
 };
 

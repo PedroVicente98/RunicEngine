@@ -115,9 +115,11 @@ TEST(DebugShapeExtractor, DrawsAnEntityAtItsPlaceRelativeToTheCamera) {
     const RenderData::ShapeInstance &drawn = frame.shapes.Instances()[0];
     EXPECT_EQ(drawn.id, RenderInstanceId(7));
     EXPECT_EQ(drawn.shape, ShapeKind::Capsule);
-    EXPECT_EQ(drawn.position.x, -10.0f);
-    EXPECT_NEAR(drawn.position.y, -4.1f, 1e-6f); // the center: 0.9 m above the feet
-    EXPECT_EQ(drawn.position.z, 0.0f);
+    // Its place is its render cell and the offset in it: exact so far out, and the same wherever the camera is.
+    const WorldPosition center = RenderData::CellCorner(drawn.cell) + drawn.position;
+    EXPECT_EQ(center.x, far.x);
+    EXPECT_NEAR(center.y, far.y + 0.9, 1e-6); // the center: 0.9 m above the feet
+    EXPECT_EQ(center.z, far.z);
     EXPECT_EQ(drawn.size, shape.size);
     EXPECT_EQ(drawn.color, RenderData::kDebugPredicted);
     EXPECT_EQ(extractor.Stats().drawn, 1u);
@@ -135,8 +137,9 @@ TEST(DebugShapeExtractor, TheOffsetTurnsWithTheEntity) {
     RenderFrame frame(kSmallFrame);
     extractor.Extract(ViewFrom({}), frame);
     const RenderData::ShapeInstance &drawn = frame.shapes.Instances()[0];
-    EXPECT_NEAR(drawn.position.x, 0.0f, 1e-6f);
-    EXPECT_NEAR(drawn.position.z, -1.0f, 1e-6f); // +X turned a quarter about +Y is -Z
+    const WorldPosition center = RenderData::CellCorner(drawn.cell) + drawn.position;
+    EXPECT_NEAR(center.x, 0.0, 1e-6);
+    EXPECT_NEAR(center.z, -1.0, 1e-6); // +X turned a quarter about +Y is -Z
     EXPECT_EQ(drawn.rotation, quarterTurnAboutY);
 }
 

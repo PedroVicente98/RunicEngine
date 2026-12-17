@@ -153,7 +153,7 @@ TEST(PresentationLayer, TheFrameAloneDescribesWhatIsDrawn) {
     ASSERT_EQ(frame->shapes.Instances().size(), 1u);
     const RenderData::ShapeInstance &shape = frame->shapes.Instances()[0];
     EXPECT_EQ(shape.id, RenderInstanceId(42));
-    EXPECT_EQ(shape.position, Vec3(3.0f, 0.0f, -4.0f));
+    EXPECT_EQ(RenderData::CellCorner(shape.cell) + shape.position, (WorldPosition{3.0, 0.0, -4.0}));
     EXPECT_EQ(shape.size, Vec3(2.0f));
     EXPECT_EQ(shape.color, RenderData::kDebugHarmful);
 }
@@ -229,9 +229,11 @@ TEST(PresentationLayer, EntitiesMovedByCommandsAreDrawnWhereTheSimulationPutThem
     }
     const RenderData::RenderFrame *frame = frames.ReadNewest();
     ASSERT_EQ(frame->shapes.Instances().size(), 1u);
-    // 30 realtime ticks of 1/30 s at 3 m/s, seen from the camera at (0, 10, 10).
-    const Vec3 drawn = frame->shapes.Instances()[0].position;
-    ExpectNear(drawn, Vec3(3.0f, -10.0f, -10.0f), 1e-4f);
+    // 30 realtime ticks of 1/30 s at 3 m/s, in the world (shapes never follow the camera).
+    const RenderData::ShapeInstance &shape = frame->shapes.Instances()[0];
+    const WorldPosition drawn = RenderData::CellCorner(shape.cell) + shape.position;
+    ExpectNear(Vec3(static_cast<float>(drawn.x), static_cast<float>(drawn.y), static_cast<float>(drawn.z)),
+               Vec3(3.0f, 0.0f, 0.0f), 1e-4f);
 }
 
 #if RUNIC_ASSERTS_ENABLED

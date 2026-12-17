@@ -7,6 +7,7 @@
 #include "AABB.hpp"
 #include "Math.hpp"
 #include "RenderDeviceTypes.hpp"
+#include "WorldSpace.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -94,11 +95,17 @@ struct EnvironmentSpec {
 };
 
 // A perspective camera (Godot's Camera3D): it looks along its transform's -Z, Y up.
+// The scene's space (REN-5): every frame is drawn in a space that starts at the camera's origin, a 64-bit place
+// in the world. The camera's transform and the debug geometry are relative to it; an instance keeps its render
+// cell and its transform inside the cell, and Render adds one offset per visible cell, worked out in 64 bits, so
+// precision is full at any distance and nothing is ever rebased. An instance made with CreateInstance lies in cell
+// (0, 0, 0): its transform is relative to the world's origin.
 struct CameraSpec {
-    Math::Mat4 transform{1.0f}; // camera to world
+    Math::Mat4 transform{1.0f}; // camera to the scene's space
     float fovDegrees = 75.0f;   // vertical
     float zNear = 0.05f;
     float zFar = 4000.0f;
+    Core::WorldPosition origin; // where the scene's space starts; the world's origin by default
 };
 
 // How the scene is drawn (REN-4): Godot's viewport debug draw modes, the basic ones. Unshaded draws
@@ -129,6 +136,21 @@ struct RenderStats {
     RenderInfo shadow;               // the directional shadow's passes
     RenderInfo debug;                // the part of visible the debug layers drew
     std::uint32_t debugVertices = 0; // debug vertices drawn (lines, triangles, text quads, cached meshes)
+    // Render cells given a camera-relative offset this frame (REN-5): one per cell that holds an instance within
+    // the camera's reach; instances in cells out of reach are culled without one.
+    std::uint32_t cellOffsets = 0;
+};
+
+// What PresentShapes did with a frame's shape instances (REN-5).
+struct ShapePresentStats {
+    // False when the list's revision was the one last applied: nothing was read or written.
+    bool applied = false;
+    // True when the whole list was compared by RenderInstanceId (a new layout, or a base this renderer did not
+    // apply); false when only the list's changed indices were read.
+    bool comparedAll = false;
+    std::uint32_t created = 0; // instances made for shapes seen for the first time
+    std::uint32_t updated = 0; // instances moved, resized, turned, recolored or given another kind
+    std::uint32_t freed = 0;   // instances of shapes no longer in the list
 };
 
 } // namespace Runic::Renderer

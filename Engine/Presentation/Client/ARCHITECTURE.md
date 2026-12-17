@@ -5,10 +5,12 @@ CLI-9
 
 Source: RunicDocs › Architecture › Client runtime (Game on Engine); Render data, extraction and world UI (Engine, Game)
 › Extraction; Repositories, build targets and processes (Engine modules); Modules, work packages and the
-implementation contract (CLI-1, CLI-2); Engine gameplay APIs (Engine) › Mechanism and policy (input mapping with
+implementation contract (CLI-1, CLI-2); Development › Slice 8 · Moving entities; Engine gameplay APIs (Engine) › Mechanism and policy (input mapping with
 modifiers). Status: **CLI-1 implemented** (slice 5, on the preview branch `preview/slices-3-11`): the Presentation
 layer, the extractor registry, the debug-shape extractor and the client camera. **CLI-2 implemented** (slice 7, same
-branch): input mapping, actions, presets and the command builder. Each with its acceptance tests. The folder map is
+branch): input mapping, actions, presets and the command builder. Each with its acceptance tests. **CLI-1 reviewed**
+(Phase A, slice 8): kept, with the frame read by Runic::Renderer instead of GodotBridge and shapes placed in render
+cells (REN-5). CLI-2's text below still names Godot's input path; its review rewrites it. The folder map is
 [README.md](README.md); the slice briefs and walkthroughs are
 [preview/slice-05-moving-entities.md](../../../preview/slice-05-moving-entities.md) and
 [preview/slice-07-physics.md](../../../preview/slice-07-physics.md).
@@ -17,8 +19,8 @@ branch): input mapping, actions, presets and the command builder. Each with its 
 
 The client runtime: everything the client does between its world and the screen. CLI-1 builds the Presentation layer,
 which once per frame places the camera, runs the registered extractors over the client world and publishes one
-RenderFrame of plain render data; only GodotBridge reads that frame. The first extractor draws entities as debug
-shapes the presenter keeps between frames. CLI-2 adds the Input layer: the keys and mouse buttons Godot's UI did not
+RenderFrame of plain render data; only the renderer reads that frame (Runic::Renderer's presenter and debug layer, in
+the client program). The first extractor draws entities as debug shapes the presenter keeps between frames. CLI-2 adds the Input layer: the keys and mouse buttons Godot's UI did not
 consume become the actions the Game names, through bindings with modifiers and chords in presets the Game defines,
 and command builders turn the actions into the commands the simulation applies. Later packages add the Prediction
 layer (CLI-3), the mesh, skinned, anchor, light and field extractors with interpolation (CLI-4 to CLI-8)
@@ -37,9 +39,10 @@ Namespace `Runic::Client`. Headers are included by their path under `Public/`. N
 | `InputMapping.hpp` | `ActionId`, `InputDevice`, `InputKey` (`KeyInput`, `MouseInput`), `kMaxChordKeys` (4), `InputBinding` (`Bind`, `Chord`), `InputPreset`, `InputMap` (`AddAction`, `FindAction`, `ActionName`, `ActionCount`, `AddPreset`, `UsePreset`, `ActivePreset`, `Bindings`, `Feed`, `ReleaseAll`, `IsHeld`, `Presses`, `Releases`, `WasPressed`, `WasReleased`, `EndFrame`); `MovementActions`, `MovementDirection`, `WorldMovement` | CLI-2 |
 | `InputLayer.hpp` | `InputLayer` (an `Application::Layer`: `Map`, `AddCommandBuilder`), `CommandBuilder`, `kInputLayerName` (`Input`) | CLI-2 |
 
-**The frame rule:** a frame is the camera's. Its origin is the camera's eye, every position in it is a 32-bit offset
-from that origin, and the frame alone describes what is drawn: GodotBridge needs nothing else, and nothing above the
-Presentation layer reads the world. The layer empties the frame's debug geometry before its extractors run (the slot
+**The frame rule:** a frame is the camera's. Its origin is the camera's eye; the camera and the debug geometry are
+32-bit offsets from that origin, and each shape instance is a render cell and a 32-bit offset inside it (Core's
+`RenderCell.hpp`), so a shape never follows the camera. The frame alone describes what is drawn: the renderer needs
+nothing else, and nothing above the Presentation layer reads the world. The layer empties the frame's debug geometry before its extractors run (the slot
 still holds what it carried three frames ago); every other kind is emptied by its one writer.
 
 **The shape rule:** an entity is drawn as a debug shape when it has a `Spatial::WorldTransform`, a `DebugShape` and a
@@ -77,7 +80,8 @@ simulation's command queues: input changes the world only in the Commands phase 
 ## Does not own
 
 - The RenderData types, the exchange and the shape-instance writer (Runic::Core, CORE-3 and the slice 5 addition).
-- Drawing: GodotBridge reads the frames (GDB-2's debug view, GDB-3's presenter).
+- Drawing: Runic::Renderer, in the client program that reads the frames (REN-4's debug layer, REN-5's presenter and
+  its camera-relative cells).
 - The client world's content: in slice 5 a program's local `SimulationRuntime` (Runic::Simulation); later the world
   replication fills (Network, SIM-6) and the Prediction layer (CLI-3).
 - Where an entity's `RenderInstanceId` comes from: the program or game that makes the entity; later the replicated
@@ -97,14 +101,14 @@ comes through Application.
 
 ## Forbidden dependencies
 
-Everything outside the row: GodotBridge and Godot (the Client never includes a Godot header: it writes plain data),
+Everything outside the row: Runic::Renderer, Window and Godot (the Client writes plain data; the program draws it),
 Physics, the other SimulationCore and WorldSystems modules except through the Simulation, the Tools, RunicPlatform and
 RunicGame. No third-party library.
 
 ## Threading and tick model
 
 - The Presentation layer runs on the thread that runs the application's loop, after the layers below it (the
-  Simulation layer, later Network and Prediction) and before the GodotLayer. It is the exchange's one writer.
+  Simulation layer, later Network and Prediction) and before the layer that draws. It is the exchange's one writer.
 - Extractors read the world between simulation steps, when nothing changes it; they never write it. Their queries
   hold changes back while they iterate, so a stray write would wait, but none is made.
 - Parallel extraction on the worker pool, into per-worker arenas merged in a fixed order, is a later extension
@@ -123,7 +127,9 @@ extractor writes into it stays valid until the slot is written again.
 ## Integration points
 
 - A client program makes a `RenderData::RenderFrameExchange`, pushes a `PresentationLayer` above its world's layers
-  and below the GodotLayer, hands the GodotLayer the same exchange, and registers extractors at setup: the Engine's
+  and below the layer that draws, which reads the newest frame and hands it to the renderer
+  (`SceneRenderer::PresentShapes(frame.shapes)`, `Render` with the frame's camera and its origin), and registers
+  extractors at setup: the Engine's
   `DebugShapeExtractor` under `kDebugShapeExtractorName`, and its own under `game:` names.
 - Entities become visible by getting a `DebugShape` and a `RenderIdentity` (`RegisterClientComponents` registers
   them).
@@ -153,7 +159,7 @@ extractor writes into it stays valid until the slot is written again.
 
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
-| CLI-1 | Presentation layer and extractor registry; the first extractor writes entities as debug shapes; camera | Entities are drawn from the RenderFrame only | **Implemented** (slice 5, preview branch): `RunicClientTests` passes with the 21 tests below (18 where asserts are compiled out); awaiting the owner's review |
+| CLI-1 | Presentation layer and extractor registry; the first extractor writes entities as debug shapes; camera | Entities are drawn from the RenderFrame only | **Implemented** (slice 5, preview branch): `RunicClientTests` passes with the 21 tests below (18 where asserts are compiled out). Reviewed in Phase A's slice 8: kept; shapes in render cells; RunicClient's `--moving-entities` draws entities from the RenderFrame only (CTest `programs.runic_client_moving`) |
 | CLI-2 | Input mapping, actions and command builder over the AppEvents the GodotLayer forwards: modifiers, chords, press and release events, and the layouts and presets the Game defines | Key presses become movement commands; a modifier plus a key maps to its own action; input Godot's UI consumed never reaches them | **Implemented** (slice 7, preview branch): `RunicClientTests` passes with the 9 tests below added; RunicClient's CTests `godot.runic_client_input` (a click on Godot's button never becomes the click action; one beside it does) and `godot.runic_client_walk` pass; awaiting the owner's review |
 | CLI-3 | Prediction layer | | Not started (slice 14) |
 | CLI-4 to CLI-8 | Mesh, skinned, anchor, light and field extractors | | Not started (slices 22, 23, 23a, 25a, 42a) |
@@ -161,8 +167,8 @@ extractor writes into it stays valid until the slot is written again.
 
 CLI-1's acceptance tests (`RunicClientTests`): `ExtractorRegistry.*` (each extractor runs once per frame in
 registration order; found and described by name; timings and frames recorded) and `ExtractorRegistryDeathTest.*`;
-`DebugShapeExtractor.*` (an entity thousands of km from the world's origin is drawn at its place relative to the
-camera, with its ID, kind, size and color; the offset turns with the entity; only entities with all three components
+`DebugShapeExtractor.*` (an entity thousands of km from the world's origin is drawn at its exact place, as its render
+cell and the offset inside it, with its ID, kind, size and color; the offset turns with the entity; only entities with all three components
 are drawn; the draw distance; a still world keeps its revision while the camera moves; a moving entity is listed as
 changed); `ClientCamera.*` (the default view; exact far from the origin; straight down; following an entity until it
 is gone) and `ClientCameraDeathTest.*`; `PresentationLayer.*` (one frame per update, seen from the camera; debug

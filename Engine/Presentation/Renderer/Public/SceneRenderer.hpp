@@ -13,6 +13,7 @@
 
 #include "RenderData/DebugGeometry.hpp"
 #include "RenderData/DebugMeshes.hpp"
+#include "RenderData/ShapeInstances.hpp"
 #include "RenderDevice.hpp"
 #include "Result.hpp"
 #include "SceneTypes.hpp"
@@ -62,10 +63,21 @@ class SceneRenderer {
     // The target's color texture (R8G8B8A8, sRGB-encoded values): read it back, or sample it.
     TextureId GetRenderTargetTexture(RenderTargetId target) const;
 
-    // Records the scene seen by camera into the target: cull, shadows, depth prepass, opaque pass,
-    // background, tonemap. The device submits it with its frame (Flush or SwapBuffers).
+    // Records the scene seen by camera into the target: cell offsets from camera.origin (REN-5), cull, shadows,
+    // depth prepass, opaque pass, background, tonemap. The device submits it with its frame (Flush or SwapBuffers).
     void Render(RenderTargetId target, const CameraSpec &camera);
     const RenderStats &LastRenderStats() const;
+
+    // ---- the presenter (REN-5) ---------------------------------------------------------------
+    // Applies a frame's shape instances (Core's ShapeInstanceList) straight to the instance storage, keyed by their
+    // RenderInstanceId: a shape seen for the first time becomes an instance, one that changed is updated in place,
+    // one no longer listed is freed. A list whose revision was the last applied is not read; one whose base was the
+    // last applied is read only at its changed indices; any other is compared whole. Each shape keeps its render
+    // cell, so a camera that moves changes nothing here. Shapes are drawn lit with one material per color, from a
+    // unit mesh per kind (a capsule's mesh per diameter and height, never scaled into an ellipsoid).
+    ShapePresentStats PresentShapes(const RenderData::ShapeInstanceList &shapes);
+    // The instances the presenter holds.
+    std::uint32_t PresentedShapeCount() const;
 
     // ---- debug layers and view modes (REN-4) -------------------------------------------------
     // The debug shapes every following Render draws, until replaced: Core's DebugGeometry (lines,

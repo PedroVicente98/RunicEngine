@@ -1,20 +1,23 @@
 # Runic::Renderer — module contract
 
-Group: Presentation · Headless: **no** · Target: `Runic::Renderer` (`runic_renderer`) · Packages: REN-1 to REN-4
-(then REN-5 to REN-13)
+Group: Presentation · Headless: **no** · Target: `Runic::Renderer` (`runic_renderer`) · Packages: REN-1 to REN-5
+(then REN-6 to REN-13)
 
 Source: RunicDocs › Architecture › Repositories, build targets and processes (Engine modules: Runic::Renderer);
 Godot-derived code (Engine) (The boundary of every derived module; What we take); Standalone runtime and editor
 (Engine); Concurrency and names (threads that touch the GPU); Modules, work packages and the implementation contract
-(REN-1 to REN-4); Render data, extraction and world UI (Debug layers first); Debug drawing (Engine) (Drawing
+(REN-1 to REN-5); Render data, extraction and world UI (Debug layers first; RenderData in Core: camera-relative per cell; The
+presenter); Client runtime (the renderer; precision); Debug drawing (Engine) (Drawing
 DebugGeometry on the renderer); Development › Slice 2 · Render device, Slice 3 · Shaders, Slice 4 · First lit scene,
-Slice 5 · Debug drawing and the overlay. Status: **REN-1 implemented** (Phase A, slice 2); **REN-2 implemented**
-(Phase A, slice 3); **REN-3 implemented** (Phase A, slice 4); **REN-4 implemented** (Phase A, slice 5). The folder map
+Slice 5 · Debug drawing and the overlay, Slice 8 · Moving entities. Status: **REN-1 implemented** (Phase A, slice 2); **REN-2 implemented**
+(Phase A, slice 3); **REN-3 implemented** (Phase A, slice 4); **REN-4 implemented** (Phase A, slice 5); **REN-5 contract** (Phase A, slice 8). The folder
+map
 and the Origin table are in [README.md](README.md); the packages are
 [RunicEngine#204](https://github.com/PedroVicente98/RunicEngine/issues/204),
 [RunicEngine#205](https://github.com/PedroVicente98/RunicEngine/issues/205),
-[RunicEngine#206](https://github.com/PedroVicente98/RunicEngine/issues/206) and
-[RunicEngine#207](https://github.com/PedroVicente98/RunicEngine/issues/207).
+[RunicEngine#206](https://github.com/PedroVicente98/RunicEngine/issues/206),
+[RunicEngine#207](https://github.com/PedroVicente98/RunicEngine/issues/207) and
+[RunicEngine#258](https://github.com/PedroVicente98/RunicEngine/issues/258).
 
 ## Purpose
 
@@ -89,6 +92,16 @@ RenderingServer and its RSG globals (the renderer context):
   `RenderStats` (objects, primitives and draw calls for the camera's passes, the shadow's and the debug layer's part;
   the debug vertices drawn), and `BlitRenderTargetToScreen` (a target drawn over a screen's open draw list, as Godot's
   `blit_render_targets_to_screen` does, so a program shows its scene and may draw an overlay in the same list).
+- REN-5, the presenter and camera-relative cells:
+  - `CameraSpec::origin`: the 64-bit place the scene's space starts at. The camera's transform and the debug geometry
+    are relative to it; an instance keeps its render cell (Core's `RenderData::RenderCell`, 64 m) and its transform
+    inside the cell, and `Render` adds one offset per visible cell, worked out in 64 bits from the origin. An instance
+    made with `CreateInstance` lies in cell (0, 0, 0). Nothing is rebased: a camera that moves changes no instance.
+  - `PresentShapes(ShapeInstanceList)`: Core's shape instances straight into the instance storage, keyed by their
+    `RenderInstanceId`; created, updated in place or freed by what the list's revision, base and changed indices say
+    (`ShapePresentStats`); `PresentedShapeCount`. Shapes draw lit from a unit mesh per kind (a capsule's mesh per
+    diameter and height) with one material per color.
+  - `RenderStats::cellOffsets`: the cells given an offset in the last frame.
 
 Material shaders (code in Godot's shading language) compile at run time inside the module (`Source/Shaders/`,
 `CompileMaterialShader`): REN-2 builds and tests the path with a test template; REN-3's scene renderer is its first
@@ -120,6 +133,9 @@ user and brings the real templates and identifier actions. A material that does 
   DebugGeometry (positions and colors uploaded as they are), the text's quads with an 8×8 bitmap font, the cached
   debug meshes uploaded when the library's revision changes, the debug materials (Godot's gizmo materials: unshaded,
   vertex color, one with depth test and one without), the overdraw material and the blit to a screen.
+- The presenter (REN-5, `Source/Scene/`): the map from `RenderInstanceId` to the instance it made, each shape as it
+  was last applied, the last revision applied, the unit meshes per shape kind, the capsule meshes per size and the
+  materials per color; and `CellOffsets`, the offset of each cell a frame uses.
 - The scene renderer (REN-3, `Source/Scene/`): the handles of `SceneRenderer` (shaders, materials, instances, lights),
   the frustum culling of the view and of the sun's shadow (`SceneCull`), the scene shader with its variants and
   pipelines (`SceneShaderForwardClustered`), the scene data, the render buffers per render target, the directional
@@ -149,7 +165,8 @@ module but Core and Math: `_runic_check_boundary_includes` fails configure other
 
 ## Threading and tick model
 
-One thread owns a device and calls every function; until REN-5 it is the main thread (the threading page's P2). The
+One thread owns a device and calls every function: the main thread in Stage A (the threading page's P2), REN-5's
+presenter included (`PresentShapes` runs on that thread, between frames). The
 device never reads the wall clock. `GetBufferData`, `GetTextureData`, `Flush`, `FreeScreen`, a swapchain rebuild and the
 wait at the start of a frame (for the frame `framesInFlight` frames back) are the only waits for the GPU.
 The shader code holds no shared mutable state: a preprocessor, parser or compiler object belongs to one thread, and
@@ -177,8 +194,10 @@ images into textures, parameters into the material), and a material keeps its sh
   renders (`render_reference.sh`, on lavapipe under an X server such as Xvfb), writing the reference image, its raw
   pixels and `scene.txt`, every number the Runic test builds the same scene from. The match is 99% of the pixels
   within 8/255 on every channel (the owner's tolerance, 2026-12-11).
-- REN-4 draws debug geometry through the scene renderer; REN-5 feeds it the presenter's change lists and moves it to
-  the render thread; REN-6 adds Godot's other lights and effects to the same passes.
+- REN-4 draws debug geometry through the scene renderer; REN-5 feeds it the presenter's change lists: a client
+  program reads the newest RenderFrame (Core's `RenderFrameExchange`), calls `PresentShapes(frame.shapes)` and
+  `Render` with the frame's camera, its origin the frame's; reading frames on a render thread of its own comes with
+  the package that moves rendering there (an open item); REN-6 adds Godot's other lights and effects to the same passes.
 
 ## Godot-derived code
 
@@ -256,6 +275,7 @@ Changes in the debug layer and the view modes (REN-4):
 | REN-2 | Shaders: Godot's shader language, preprocessor and compiler in Runic types; the built-in GLSL compiled to SPIR-V at build time; a pipeline cache; compiler errors with their line | Every built-in shader compiles at build time; a material shader compiles at run time and a broken one reports its line | **Implemented** (Phase A, slice 3): 37 tests in `RunicRendererTests` (`GlslCompiler.*`, `ShaderTemplate.*`, `ShaderExpression.*`, `ShaderPreprocessor.*`, `ShaderLanguage.*`, `ShaderCompiler.*`, `MaterialShader.*`, `BakedShader.*`, `ShaderReflection.*`, `PipelineCache.*`; the GPU ones with validation clean on Intel (Mesa), NVIDIA and lavapipe), `renderer.shader_bake_reports_errors` and `renderer.shader_bake_names_the_line`, the build itself (the built-in, test and RunicClient shaders are baked) |
 | REN-3 | Storage and the scene renderer: meshes, materials, textures, lights and render targets; culling and the Forward+ path; reference scenes rendered by Godot 4.7.2 as the check | A cube on a plane with a sun shadow matches Godot 4.7.2's image of the same scene within the tolerance | **Implemented** (Phase A, slice 4): `SceneRenderer.*` (6 tests: the reference match, culling, material errors and parameters, mesh bounds, render targets) and `DeviceResources.*` (5) in `RunicRendererTests`, with validation clean on Intel (Mesa), NVIDIA and lavapipe; the first lit scene matches Godot's image on 99.997% of the pixels on Intel and NVIDIA and on all of them on lavapipe (the tolerance asks 99%) |
 | REN-4 | Debug drawing on the Runic renderer: Core's DebugGeometry (CORE-3) drawn batched with depth-tested and overlay materials; toggled layers; the basic view modes (wireframe, overdraw, unshaded) and the draw counters | Every debug shape and text draws batched in one frame; layers and view modes toggle; the counters show objects, primitives and draw calls | **Implemented** (Phase A, slice 5): `DebugLayerTest.*` (10 tests) (shapes and text batched, depth and overlay, opacity, text, cached meshes, a hidden layer, the three view modes, the render info), the render info of the first lit scene in `SceneRenderer.*`, `DeviceResources.DrawsOnlyInsideTheScissor` and `AWireframePipelineDrawsEdges`, `OffscreenScreen.ShowsASceneRendererTarget`; 81 tests in `RunicRendererTests` pass with validation (synchronization included) clean on Intel (Mesa), NVIDIA and lavapipe |
+| REN-5 | Presenter into the renderer: the presenter's change lists go straight into storage by RenderInstanceId; instances keep 64-bit positions per cell, with one camera-relative offset per visible cell each frame; no rebase | 50,000 static instances cost nothing per frame unless they change; a 20 km walk shows no jitter and no hitch; the cost per changed instance is measured and recorded | **Contract** (Phase A, slice 8): `CellOffsets.*` and `Presenter.*` in `Tests/PresenterTests.cpp` |
 
 ## Future extensions
 
