@@ -14,7 +14,7 @@
 
 // The Presentation layer (RunicDocs › Client runtime): once per frame, after the layers below it
 // have brought the client world up to date, it places the camera, writes one RenderFrame through
-// its extractors and publishes it. The GodotLayer above it reads that frame, and only that frame:
+// its extractors and publishes it. The layer above it that draws reads that frame, and only that frame:
 // nothing above this layer reads the world.
 
 namespace Runic::Client {

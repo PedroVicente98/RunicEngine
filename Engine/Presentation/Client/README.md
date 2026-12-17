@@ -15,7 +15,7 @@ CLI-1 implemented (slice 5), CLI-2 implemented (slice 7); contract in [ARCHITECT
 | [`Source/PresentationLayer/`](Source/PresentationLayer/README.md) | The Presentation layer: interpolation, camera and render extraction into the RenderFrame each frame. | CLI-1 (slice 5) |
 | [`Source/Extraction/`](Source/Extraction/README.md) | The extractor registry and the Engine extractors: entities as debug shapes first, then mesh instances, skinned instances, world anchors, lights, environment and volumes, water surfaces and field grids. | CLI-1 (slice 5), CLI-4 (slice 22), CLI-5 (slice 23), CLI-6 (slice 23a), CLI-7 (slice 25a), CLI-8 (slice 42a) |
 | [`Source/Camera/`](Source/Camera/README.md) | The client camera. | CLI-1 (slice 5) |
-| [`Source/InputMapping/`](Source/InputMapping/README.md) | Input mapping, actions and the command builder over the AppEvents the GodotLayer forwards (modifiers, chords, press and release, layouts and presets the Game defines). | CLI-2 (slice 7) |
+| [`Source/InputMapping/`](Source/InputMapping/README.md) | Input mapping, actions and the command builder over the AppEvents the window layer forwards: keys by place or letter, contexts (modifiers, chords, press and release, layouts and presets the Game defines). | CLI-2 (slice 7) |
 | `Tests/` | GoogleTest tests, registered with CTest; one test executable per module. | every package |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The module contract: purpose, public API, ownership, allowed and forbidden dependencies, threading, work packages and their status. | exists (CLI-1 and CLI-2 contract) |
 | [`CMakeLists.txt`](CMakeLists.txt) | One `runic_add_module(...)` call. | exists (CLI-1) |

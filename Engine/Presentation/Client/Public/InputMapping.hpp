@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "AppEvent.hpp"
@@ -14,10 +15,16 @@
 #include "Result.hpp"
 #include "WorldSpace.hpp"
 
-// Input mapping (CLI-2): the keys and mouse buttons the GodotLayer forwards as AppEvents (only the
-// input Godot's UI did not consume) become actions the Game names, and command builders turn
-// actions into commands. The Engine names no action and binds no key: actions, bindings and
-// presets are the Game's data.
+// Input mapping (CLI-2): the keys and mouse buttons the window layer forwards as AppEvents (only
+// what no layer above the Input layer handled, such as the development overlay's UI) become actions
+// the Game names, and command builders turn actions into commands. The Engine names no action and
+// binds no key: actions, bindings and presets are the Game's data.
+//
+// A key is bound by its place on the keyboard (its scancode: SDL's, the USB usage, named after the
+// US layout), so "forward" on W's place stays under the player's left hand on AZERTY (Z) or Dvorak
+// (,). A binding may ask for the letter instead (the key code the current layout gives), for when
+// the letter matters (I for the inventory). The name shown for a key comes from the layout when it
+// is shown, by whoever shows it; nothing here stores it.
 //
 // A binding holds while every key of its chord is down and at least its modifiers are held. When
 // two bindings hold at once and one is more specific (its keys and its modifiers include the
@@ -25,6 +32,9 @@
 // chord Q+E is not also Q's or E's, while W still walks with Shift held when nothing binds
 // Shift+W. An action is held while one of its bindings counts; its presses and releases since the
 // last frame are counted, so a tap shorter than a frame is not lost.
+//
+// An InputMap is one input context's action map; the Input layer keeps the stack of contexts
+// (InputLayer.hpp), which starts with one.
 
 namespace Runic::Client {
 
@@ -32,17 +42,21 @@ struct ActionTag;
 // An action of an InputMap: what a binding does ("game:jump"). 0 is none.
 using ActionId = Core::Id<ActionTag, std::uint32_t>;
 
-// What a binding presses: a key (the window layer's key code, KeyEvent::key) or a mouse button.
-enum class InputDevice : std::uint8_t { Key, MouseButton };
+// What a binding presses: a key by its place (KeyEvent::scancode), a key by the letter it types in
+// the current layout (KeyEvent::key), or a mouse button.
+enum class InputDevice : std::uint8_t { Key, Letter, MouseButton };
 
 struct InputKey {
     InputDevice device = InputDevice::Key;
-    std::uint32_t code = Application::kNoKey;
+    std::uint32_t code = Application::kNoScancode; // the scancode, the key code or the button
 
     friend constexpr bool operator==(InputKey, InputKey) noexcept = default;
 };
 
-constexpr InputKey KeyInput(std::uint32_t key) noexcept { return {InputDevice::Key, key}; }
+// A key by its place on the keyboard: a scancode (W's place on a US keyboard is 26).
+constexpr InputKey KeyInput(std::uint32_t scancode) noexcept { return {InputDevice::Key, scancode}; }
+// A key by what it types in the current layout: a key code (lower-case letters are their characters).
+constexpr InputKey LetterInput(std::uint32_t key) noexcept { return {InputDevice::Letter, key}; }
 constexpr InputKey MouseInput(Application::MouseButton button) noexcept {
     return {InputDevice::MouseButton, static_cast<std::uint32_t>(button)};
 }
@@ -121,7 +135,10 @@ class InputMap {
     std::vector<ActionState> m_Actions; // ActionId n is m_Actions[n - 1]
     std::vector<InputPreset> m_Presets;
     std::size_t m_Active = 0;     // m_Presets[m_Active - 1]; 0 before UsePreset
-    std::vector<InputKey> m_Down; // keys down now
+    std::vector<InputKey> m_Down; // keys down now: a key event puts its place and its letter here
+    // The letter each key down typed when it was pressed, by its place, so its release lets go of
+    // the same letter even if the layout changed in between.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> m_Letters;
     std::uint32_t m_Modifiers = Application::kNoModifiers;
     // Scratch for Remap, kept so mapping an event allocates nothing once warm.
     std::vector<std::uint32_t> m_Holding; // indices of the bindings that hold

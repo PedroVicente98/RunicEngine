@@ -46,7 +46,7 @@ class ClientCamera {
     Core::WorldPosition Eye() const noexcept { return m_Eye; }
     Core::WorldPosition Target() const noexcept { return m_Target; }
     // The camera as seen from a frame whose origin is origin: its position relative to it, its
-    // rotation (looking down -Z, as in Godot) and its lens.
+    // rotation (looking down -Z) and its lens.
     RenderData::Camera ViewFrom(Core::WorldPosition origin) const noexcept;
 
   private:

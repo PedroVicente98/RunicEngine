@@ -1,6 +1,6 @@
 # Runic::Client › Source/InputMapping
 
-Input mapping, actions and the command builder over the AppEvents the GodotLayer forwards (modifiers, chords, press and release, layouts and presets the Game defines).
+Input mapping, actions and the command builder over the AppEvents the window layer forwards: keys by place or letter, contexts (modifiers, chords, press and release, layouts and presets the Game defines).
 
 - **Filled by:** CLI-2 (slice 7)
 - **Status:** CLI-2 (slice 7) wrote `InputMap.cpp` (actions, presets, bindings with modifiers and chords where the more specific binding wins, presses and releases per frame, the movement helpers) and `InputLayer.cpp` (the Input layer and its command builders)

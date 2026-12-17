@@ -1,6 +1,6 @@
 // CLI-2: input mapping, actions and the command builder. Key presses become movement commands; a
-// modifier plus a key is its own action; input the UI consumed (or a layer above handled) never
-// reaches the actions.
+// modifier plus a key is its own action; input a layer above handled (a UI) never reaches the
+// actions. Keys are bound by place or by letter; contexts stack, starting with one.
 
 #include "InputLayer.hpp"
 #include "InputMapping.hpp"
@@ -29,20 +29,31 @@ using Application::MouseButtonEvent;
 
 namespace {
 
-// Godot's key numbering: printable keys are their upper-case code points.
-constexpr std::uint32_t kKeyW = 'W';
-constexpr std::uint32_t kKeyA = 'A';
-constexpr std::uint32_t kKeyS = 'S';
-constexpr std::uint32_t kKeyD = 'D';
-constexpr std::uint32_t kKeyQ = 'Q';
-constexpr std::uint32_t kKeyE = 'E';
-constexpr std::uint32_t kKey1 = '1';
+// Keys as the window layer reports them: the key's place (its scancode, the USB usage named after
+// the US layout) and the letter it types in the current layout (its key code).
+struct TestKey {
+    std::uint32_t scancode;
+    std::uint32_t letter;
+};
+constexpr TestKey kKeyW{26, 'w'};
+constexpr TestKey kKeyA{4, 'a'};
+constexpr TestKey kKeyS{22, 's'};
+constexpr TestKey kKeyD{7, 'd'};
+constexpr TestKey kKeyQ{20, 'q'};
+constexpr TestKey kKeyE{8, 'e'};
+constexpr TestKey kKey1{30, '1'};
+constexpr TestKey kKeyI{12, 'i'};
 
-AppEvent Press(std::uint32_t key, std::uint32_t modifiers = Application::kNoModifiers) {
-    return AppEvent{KeyEvent{key, modifiers, true, false}};
+constexpr InputKey Place(TestKey key) { return KeyInput(key.scancode); }
+
+AppEvent Press(TestKey key, std::uint32_t modifiers = Application::kNoModifiers) {
+    return AppEvent{KeyEvent{key.letter, modifiers, true, false, key.scancode}};
 }
-AppEvent Release(std::uint32_t key, std::uint32_t modifiers = Application::kNoModifiers) {
-    return AppEvent{KeyEvent{key, modifiers, false, false}};
+AppEvent Release(TestKey key, std::uint32_t modifiers = Application::kNoModifiers) {
+    return AppEvent{KeyEvent{key.letter, modifiers, false, false, key.scancode}};
+}
+AppEvent Repeat(TestKey key) {
+    return AppEvent{KeyEvent{key.letter, Application::kNoModifiers, true, true, key.scancode}};
 }
 
 // The movement actions on W, A, S and D, in a preset.
@@ -52,8 +63,8 @@ void AddWalking(InputMap &map, MovementActions &move) {
     move.left = map.AddAction("engine:test_left").Value();
     move.right = map.AddAction("engine:test_right").Value();
     InputPreset preset{"engine:test_wasd",
-                       {Bind(move.forward, KeyInput(kKeyW)), Bind(move.back, KeyInput(kKeyS)),
-                        Bind(move.left, KeyInput(kKeyA)), Bind(move.right, KeyInput(kKeyD))}};
+                       {Bind(move.forward, Place(kKeyW)), Bind(move.back, Place(kKeyS)), Bind(move.left, Place(kKeyA)),
+                        Bind(move.right, Place(kKeyD))}};
     ASSERT_TRUE(map.AddPreset(preset).HasValue());
     ASSERT_TRUE(map.UsePreset("engine:test_wasd").HasValue());
 }
@@ -80,18 +91,19 @@ class QuietContext final : public Application::LayerContext {
     Application::CommandLine m_Command;
 };
 
-// A layer that stands for Godot's UI above the Input layer: it handles the key it owns.
+// A layer that stands for a UI above the Input layer (the overlay's, a game's): it handles the key
+// it owns.
 class KeyTakingLayer final : public Application::Layer {
   public:
-    explicit KeyTakingLayer(std::uint32_t key) : Layer("engine:test_ui"), m_Key(key) {}
+    explicit KeyTakingLayer(TestKey key) : Layer("engine:test_ui"), m_Key(key) {}
     void OnEvent(AppEvent &event) override {
-        if (const auto *key = event.As<KeyEvent>(); key != nullptr && key->key == m_Key) {
+        if (const auto *key = event.As<KeyEvent>(); key != nullptr && key->scancode == m_Key.scancode) {
             event.handled = true;
         }
     }
 
   private:
-    std::uint32_t m_Key;
+    TestKey m_Key;
 };
 
 } // namespace
@@ -115,10 +127,12 @@ TEST(InputMapping, KeyPressesBecomeMovementCommands) {
     // The camera looks along +X from the west: forward is +X, right is +Z.
     const Core::WorldPosition eye{-10.0, 5.0, 0.0};
     const Core::WorldPosition target{0.0, 0.0, 0.0};
-    input.AddCommandBuilder(
-        "engine:test_walk", [&](const InputMap &map, const Application::FrameTime &) {
-            walks.Push({WorldMovement(MovementDirection(map, move), eye, target)});
-        });
+    ASSERT_TRUE(input
+                    .AddCommandBuilder("engine:test_walk",
+                                       [&](const InputMap &map, const Application::FrameTime &) {
+                                           walks.Push({WorldMovement(MovementDirection(map, move), eye, target)});
+                                       })
+                    .HasValue());
 
     AppEvent forward = Press(kKeyW);
     input.OnEvent(forward);
@@ -149,9 +163,9 @@ TEST(InputMapping, AModifierPlusAKeyMapsToItsOwnAction) {
     AddWalking(map, move);
     const ActionId first = map.AddAction("engine:test_skill_1").Value();
     const ActionId sixth = map.AddAction("engine:test_skill_6").Value();
-    InputPreset skills{"engine:test_skills",
-                       {Bind(first, KeyInput(kKey1)), Bind(sixth, KeyInput(kKey1), kModifierShift),
-                        Bind(move.forward, KeyInput(kKeyW))}};
+    InputPreset skills{
+        "engine:test_skills",
+        {Bind(first, Place(kKey1)), Bind(sixth, Place(kKey1), kModifierShift), Bind(move.forward, Place(kKeyW))}};
     ASSERT_TRUE(map.AddPreset(skills).HasValue());
     ASSERT_TRUE(map.UsePreset("engine:test_skills").HasValue());
 
@@ -177,10 +191,9 @@ TEST(InputMapping, AChordIsItsOwnActionAndNotAlsoItsKeys) {
     const ActionId q = map.AddAction("engine:test_q").Value();
     const ActionId e = map.AddAction("engine:test_e").Value();
     const ActionId both = map.AddAction("engine:test_q_and_e").Value();
-    const std::array<InputKey, 2> chord{KeyInput(kKeyQ), KeyInput(kKeyE)};
+    const std::array<InputKey, 2> chord{Place(kKeyQ), Place(kKeyE)};
     ASSERT_TRUE(
-        map.AddPreset({"engine:test_chords",
-                       {Bind(q, KeyInput(kKeyQ)), Bind(e, KeyInput(kKeyE)), Chord(both, chord)}})
+        map.AddPreset({"engine:test_chords", {Bind(q, Place(kKeyQ)), Bind(e, Place(kKeyE)), Chord(both, chord)}})
             .HasValue());
     ASSERT_TRUE(map.UsePreset("engine:test_chords").HasValue());
 
@@ -209,8 +222,8 @@ TEST(InputMapping, ATapShorterThanAFrameIsNotLostAndRepeatsAreNotPresses) {
     EXPECT_EQ(map.Presses(move.forward), 0u);
 
     map.Feed(Press(kKeyW));
-    map.Feed(AppEvent{KeyEvent{kKeyW, Application::kNoModifiers, true, true}}); // a repeat
-    map.Feed(AppEvent{KeyEvent{kKeyW, Application::kNoModifiers, true, true}});
+    map.Feed(Repeat(kKeyW)); // a repeat
+    map.Feed(Repeat(kKeyW));
     EXPECT_EQ(map.Presses(move.forward), 1u);
     EXPECT_TRUE(map.IsHeld(move.forward));
 }
@@ -232,8 +245,8 @@ TEST(InputMapping, MouseButtonsBindLikeKeys) {
 }
 
 TEST(InputMapping, InputALayerAboveHandledNeverReachesTheActions) {
-    // In the client the GodotLayer posts only what Godot's UI did not consume; a layer above the
-    // Input layer that handles an event stops it the same way.
+    // A layer above the Input layer that handles an event (the overlay's UI, a game's) keeps it
+    // from the actions.
     Application::LayerStack stack;
     auto owned = std::make_unique<InputLayer>();
     InputLayer &input = *owned;
@@ -264,7 +277,7 @@ TEST(InputMapping, LosingFocusReleasesEveryAction) {
     input.OnEvent(unfocused);
     EXPECT_FALSE(input.Map().IsHeld(move.forward));
     EXPECT_TRUE(input.Map().WasReleased(move.forward));
-    // The release Godot gave its UI never comes; pressing W again is a new press.
+    // The release the window never saw never comes; pressing W again is a new press.
     AppEvent again = Press(kKeyW);
     input.OnEvent(again);
     EXPECT_TRUE(input.Map().WasPressed(move.forward));
@@ -280,19 +293,16 @@ TEST(InputMapping, PresetsAreTheGamesAndAreChecked) {
     EXPECT_EQ(map.ActionName(move.left), "engine:test_left");
 
     EXPECT_FALSE(map.AddPreset({"engine:test_wasd", {}}).HasValue()); // taken
-    EXPECT_FALSE(map.AddPreset({"engine:test_ghost", {Bind(ActionId(99), KeyInput(kKeyW))}})
-                     .HasValue()); // no such action
+    EXPECT_FALSE(map.AddPreset({"engine:test_ghost", {Bind(ActionId(99), Place(kKeyW))}}).HasValue()); // no such action
     InputBinding empty;
     empty.action = move.forward;
     EXPECT_FALSE(map.AddPreset({"engine:test_empty", {empty}}).HasValue()); // no key
-    const std::array<InputKey, 2> twice{KeyInput(kKeyW), KeyInput(kKeyW)};
+    const std::array<InputKey, 2> twice{Place(kKeyW), Place(kKeyW)};
     EXPECT_FALSE(map.AddPreset({"engine:test_twice", {Chord(move.forward, twice)}}).HasValue());
     EXPECT_FALSE(map.UsePreset("engine:test_missing").HasValue());
 
-    // Another preset: the arrows of a left-handed player (any key codes the Game picks).
-    constexpr std::uint32_t kKeyI = 'I';
-    ASSERT_TRUE(map.AddPreset({"engine:test_left_handed", {Bind(move.forward, KeyInput(kKeyI))}})
-                    .HasValue());
+    // Another preset: the keys of a left-handed player (any keys the Game picks).
+    ASSERT_TRUE(map.AddPreset({"engine:test_left_handed", {Bind(move.forward, Place(kKeyI))}}).HasValue());
     map.Feed(Press(kKeyW));
     ASSERT_TRUE(map.IsHeld(move.forward));
     ASSERT_TRUE(map.UsePreset("engine:test_left_handed").HasValue());
@@ -322,4 +332,97 @@ TEST(InputMapping, MovementFollowsTheCamerasHeading) {
     const Math::Vec3 right = WorldMovement(Math::Vec2(1.0f, 0.0f), eye, target);
     EXPECT_NEAR(right.x, 1.0f, 1e-6f);
     EXPECT_EQ(WorldMovement(Math::Vec2(0.0f), eye, target), Math::Vec3(0.0f));
+}
+
+TEST(InputMapping, AKeyIsBoundByItsPlaceWhateverTheLayout) {
+    InputMap map;
+    MovementActions move;
+    AddWalking(map, move);
+    // On a French (AZERTY) keyboard the key in W's US place types z: it still walks forward.
+    constexpr TestKey kAzertyZ{kKeyW.scancode, 'z'};
+    map.Feed(Press(kAzertyZ));
+    EXPECT_TRUE(map.IsHeld(move.forward));
+    map.Feed(Release(kAzertyZ));
+    EXPECT_FALSE(map.IsHeld(move.forward));
+    // The key that types w there sits in Z's US place, which nothing binds.
+    constexpr TestKey kAzertyW{29, 'w'};
+    map.Feed(Press(kAzertyW));
+    EXPECT_FALSE(map.IsHeld(move.forward));
+}
+
+TEST(InputMapping, ABindingMayAskForTheLetterInstead) {
+    InputMap map;
+    const ActionId inventory = map.AddAction("engine:test_inventory").Value();
+    ASSERT_TRUE(map.AddPreset({"engine:test_letters", {Bind(inventory, LetterInput(kKeyI.letter))}}).HasValue());
+    ASSERT_TRUE(map.UsePreset("engine:test_letters").HasValue());
+    map.Feed(Press(kKeyI));
+    EXPECT_TRUE(map.IsHeld(inventory));
+    map.Feed(Release(kKeyI));
+    EXPECT_FALSE(map.IsHeld(inventory));
+    // On a layout that puts i somewhere else, the letter follows it.
+    constexpr TestKey kElsewhere{kKeyQ.scancode, kKeyI.letter};
+    map.Feed(Press(kElsewhere));
+    EXPECT_TRUE(map.IsHeld(inventory));
+    // Its release lets go of the letter it typed when pressed, even if the layout changed since.
+    map.Feed(Release(TestKey{kKeyQ.scancode, kKeyQ.letter}));
+    EXPECT_FALSE(map.IsHeld(inventory));
+}
+
+TEST(InputMapping, ContextsStackStartingWithOne) {
+    InputLayer input("engine:test_walk_context");
+    EXPECT_EQ(input.ContextCount(), 1u);
+    EXPECT_EQ(input.FindContext("engine:test_walk_context"), &input.Map());
+    MovementActions move;
+    AddWalking(input.Map(), move);
+
+    Core::Result<InputMap *> pushed = input.PushContext("engine:test_menu");
+    ASSERT_TRUE(pushed.HasValue());
+    InputMap &menu = *pushed.Value();
+    EXPECT_EQ(input.ContextCount(), 2u);
+    EXPECT_FALSE(input.PushContext("engine:test_menu").HasValue()); // the name is taken
+    EXPECT_FALSE(input.PushContext("menu").HasValue());             // no namespace
+    const ActionId close = menu.AddAction("engine:test_close").Value();
+    ASSERT_TRUE(menu.AddPreset({"engine:test_menu_keys", {Bind(close, Place(kKeyE))}}).HasValue());
+    ASSERT_TRUE(menu.UsePreset("engine:test_menu_keys").HasValue());
+
+    // Each builder reads the map of its own context.
+    int walkBuilds = 0;
+    int closes = 0;
+    ASSERT_TRUE(input
+                    .AddCommandBuilder("engine:test_walk",
+                                       [&](const InputMap &map, const Application::FrameTime &) {
+                                           walkBuilds += map.IsHeld(move.forward) ? 1 : 0;
+                                       })
+                    .HasValue());
+    ASSERT_TRUE(
+        input
+            .AddCommandBuilder(
+                "engine:test_close",
+                [&](const InputMap &map, const Application::FrameTime &) { closes += map.WasPressed(close) ? 1 : 0; },
+                "engine:test_menu")
+            .HasValue());
+    EXPECT_FALSE(
+        input
+            .AddCommandBuilder(
+                "engine:test_ghost", [](const InputMap &, const Application::FrameTime &) {}, "engine:test_missing")
+            .HasValue());
+
+    // Every context in the stack receives every event.
+    AppEvent forward = Press(kKeyW);
+    input.OnEvent(forward);
+    AppEvent closing = Press(kKeyE);
+    input.OnEvent(closing);
+    input.OnUpdate({});
+    EXPECT_EQ(walkBuilds, 1);
+    EXPECT_EQ(closes, 1);
+
+    // Popping the top context releases its actions and stops its builders; the first stays.
+    EXPECT_FALSE(input.PopContext("engine:test_walk_context").HasValue()); // not the top
+    ASSERT_TRUE(input.PopContext("engine:test_menu").HasValue());
+    EXPECT_EQ(input.ContextCount(), 1u);
+    EXPECT_EQ(input.FindContext("engine:test_menu"), nullptr);
+    input.OnUpdate({});
+    EXPECT_EQ(closes, 1);
+    EXPECT_EQ(walkBuilds, 2);
+    EXPECT_FALSE(input.PopContext("engine:test_walk_context").HasValue()); // never the first
 }

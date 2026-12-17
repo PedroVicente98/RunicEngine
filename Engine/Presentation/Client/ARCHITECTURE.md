@@ -10,7 +10,9 @@ modifiers). Status: **CLI-1 implemented** (slice 5, on the preview branch `previ
 layer, the extractor registry, the debug-shape extractor and the client camera. **CLI-2 implemented** (slice 7, same
 branch): input mapping, actions, presets and the command builder. Each with its acceptance tests. **CLI-1 reviewed**
 (Phase A, slice 8): kept, with the frame read by Runic::Renderer instead of GodotBridge and shapes placed in render
-cells (REN-5). CLI-2's text below still names Godot's input path; its review rewrites it. The folder map is
+cells (REN-5). **CLI-2 reviewed** (Phase A, slice 10): keys bound by their place (scancode) or, when asked, by the letter the
+layout gives; input contexts in a stack that starts with one; the AppEvents come from the window layer (SDL3)
+instead of Godot. The folder map is
 [README.md](README.md); the slice briefs and walkthroughs are
 [preview/slice-05-moving-entities.md](../../../preview/slice-05-moving-entities.md) and
 [preview/slice-07-physics.md](../../../preview/slice-07-physics.md).
@@ -20,8 +22,8 @@ cells (REN-5). CLI-2's text below still names Godot's input path; its review rew
 The client runtime: everything the client does between its world and the screen. CLI-1 builds the Presentation layer,
 which once per frame places the camera, runs the registered extractors over the client world and publishes one
 RenderFrame of plain render data; only the renderer reads that frame (Runic::Renderer's presenter and debug layer, in
-the client program). The first extractor draws entities as debug shapes the presenter keeps between frames. CLI-2 adds the Input layer: the keys and mouse buttons Godot's UI did not
-consume become the actions the Game names, through bindings with modifiers and chords in presets the Game defines,
+the client program). The first extractor draws entities as debug shapes the presenter keeps between frames. CLI-2 adds the Input layer: the keys and mouse buttons no layer above it handled
+(a UI) become the actions the Game names, in input contexts, through bindings with modifiers and chords in presets the Game defines,
 and command builders turn the actions into the commands the simulation applies. Later packages add the Prediction
 layer (CLI-3), the mesh, skinned, anchor, light and field extractors with interpolation (CLI-4 to CLI-8)
 and the RunicBot runtime (CLI-9).
@@ -36,8 +38,8 @@ Namespace `Runic::Client`. Headers are included by their path under `Public/`. N
 | `DebugShapes.hpp` | The components `DebugShape` (kind, size, offset, color) and `RenderIdentity` (the entity's `RenderInstanceId`), their names `engine:debug_shape` and `engine:render_identity`, `RegisterClientComponents`; `DebugShapeExtractor` (`engine:debug_shapes`) and `DebugShapeStats` | CLI-1 |
 | `ClientCamera.hpp` | `CameraLens`, `kDefaultEye`, `kDefaultTarget`, `ClientCamera` (`LookAt`, `Follow`, `StopFollowing`, `SetLens`, `Update`, `Eye`, `Target`, `ViewFrom`) | CLI-1 |
 | `PresentationLayer.hpp` | `PresentationLayer` (an `Application::Layer`: `Extractors`, `Camera`, `FramesWritten`), `PresentationLayerSpec` (frames, world, metrics), `kPresentationLayerName` | CLI-1 |
-| `InputMapping.hpp` | `ActionId`, `InputDevice`, `InputKey` (`KeyInput`, `MouseInput`), `kMaxChordKeys` (4), `InputBinding` (`Bind`, `Chord`), `InputPreset`, `InputMap` (`AddAction`, `FindAction`, `ActionName`, `ActionCount`, `AddPreset`, `UsePreset`, `ActivePreset`, `Bindings`, `Feed`, `ReleaseAll`, `IsHeld`, `Presses`, `Releases`, `WasPressed`, `WasReleased`, `EndFrame`); `MovementActions`, `MovementDirection`, `WorldMovement` | CLI-2 |
-| `InputLayer.hpp` | `InputLayer` (an `Application::Layer`: `Map`, `AddCommandBuilder`), `CommandBuilder`, `kInputLayerName` (`Input`) | CLI-2 |
+| `InputMapping.hpp` | `ActionId`, `InputDevice` (`Key`, `Letter`, `MouseButton`), `InputKey` (`KeyInput` by place, `LetterInput` by letter, `MouseInput`), `kMaxChordKeys` (4), `InputBinding` (`Bind`, `Chord`), `InputPreset`, `InputMap` (`AddAction`, `FindAction`, `ActionName`, `ActionCount`, `AddPreset`, `UsePreset`, `ActivePreset`, `Bindings`, `Feed`, `ReleaseAll`, `IsHeld`, `Presses`, `Releases`, `WasPressed`, `WasReleased`, `EndFrame`); `MovementActions`, `MovementDirection`, `WorldMovement` | CLI-2 |
+| `InputLayer.hpp` | `InputLayer` (an `Application::Layer`: `Map`, `PushContext`, `PopContext`, `FindContext`, `ContextCount`, `AddCommandBuilder`), `CommandBuilder`, `kInputLayerName` (`Input`), `kFirstInputContextName` (`engine:default`) | CLI-2 |
 
 **The frame rule:** a frame is the camera's. Its origin is the camera's eye; the camera and the debug geometry are
 32-bit offsets from that origin, and each shape instance is a render cell and a 32-bit offset inside it (Core's
@@ -59,8 +61,20 @@ than a frame is a press and a release; a key's repeats are not presses. The Engi
 actions are registered by `namespace:name`, and the Game's presets bind them; the player picks a preset, and
 switching releases everything.
 
-**The input rule** (CLI-2): the Input layer sits below the GodotLayer, which posts only what Godot's UI did not
-consume, and it ignores an event a layer above handled; it handles none itself. Losing the window's focus releases
+**The key rule** (CLI-2; RunicDocs › UI, input and animation › Input): a key is bound by its place on the keyboard,
+its scancode (SDL's, the USB usage named after the US layout), so a binding to W's place lands under the same finger
+on AZERTY (where it types Z) and on any other layout. A binding may ask for the letter instead, the key code the
+current layout gives, when the letter matters (I for an inventory). A key event puts both its place and its letter
+down; its release lets go of the letter it typed when pressed. The name shown for a key comes from the layout when it
+is shown, by whoever shows it; the map stores no name.
+
+**The context rule** (CLI-2): an `InputMap` is one input context's action map. The Input layer keeps a stack of active
+contexts, `namespace:name` each, that starts with one and whose first is never popped. Every context in the stack
+receives every event; popping one releases its actions and stops its builders. Priorities and a context that consumes
+input (RunicDocs: Unreal's Enhanced Input) come later without changing this API.
+
+**The input rule** (CLI-2): the Input layer sits below the layers that draw UI (the development overlay, later the
+Game's UI) and ignores an event a layer above handled; it handles none itself. Losing the window's focus releases
 every action, since the releases of keys held then may go to the UI and never come. Once per update the layer runs its
 command builders in the order they were added, then ends the map's frame. A builder only pushes commands into the
 simulation's command queues: input changes the world only in the Commands phase (SIM-2's command rule).
@@ -86,8 +100,8 @@ simulation's command queues: input changes the world only in the Commands phase 
   replication fills (Network, SIM-6) and the Prediction layer (CLI-3).
 - Where an entity's `RenderInstanceId` comes from: the program or game that makes the entity; later the replicated
   `GlobalEntityId`.
-- Key codes: the GodotLayer passes Godot's (GodotBridge's input sink), and the Game's presets use them. Which key a
-  player's keyboard layout puts where is Godot's: a binding to W follows the letter.
+- Key events and their scancodes and key codes: the window layer (Runic::Window, SDL3) posts them. A key's name in the
+  player's layout, for showing it: the program that shows it (a `KeyName` in Window is a later Window addition).
 - The commands and what they mean: each game or program defines its commands, its builders and the Commands-phase
   system that applies them; camera controls from input are a builder's or a program's (the RunicClient's walk scene
   follows the capsule); interpolation between snapshots (CLI-4, slice 22).
@@ -101,7 +115,7 @@ comes through Application.
 
 ## Forbidden dependencies
 
-Everything outside the row: Runic::Renderer, Window and Godot (the Client writes plain data; the program draws it),
+Everything outside the row: Runic::Renderer and Window (the Client writes plain data; the program draws it),
 Physics, the other SimulationCore and WorldSystems modules except through the Simulation, the Tools, RunicPlatform and
 RunicGame. No third-party library.
 
@@ -133,9 +147,9 @@ extractor writes into it stays valid until the slot is written again.
   `DebugShapeExtractor` under `kDebugShapeExtractorName`, and its own under `game:` names.
 - Entities become visible by getting a `DebugShape` and a `RenderIdentity` (`RegisterClientComponents` registers
   them).
-- A client program pushes an `InputLayer` below the GodotLayer, registers its actions and presets on `Map()`, picks a
-  preset and adds its command builders; each builder pushes into a `Simulation::CommandQueue` drained in the Commands
-  phase.
+- A client program pushes an `InputLayer` below the layers that draw UI, registers its actions and presets on `Map()`
+  (or on a context it pushes), picks a preset and adds its command builders; each builder pushes into a
+  `Simulation::CommandQueue` drained in the Commands phase.
 - The camera is placed with `LookAt` or made to follow an entity with `Follow`.
 - Metrics, when a registry is given:
 
@@ -160,7 +174,7 @@ extractor writes into it stays valid until the slot is written again.
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
 | CLI-1 | Presentation layer and extractor registry; the first extractor writes entities as debug shapes; camera | Entities are drawn from the RenderFrame only | **Implemented** (slice 5, preview branch): `RunicClientTests` passes with the 21 tests below (18 where asserts are compiled out). Reviewed in Phase A's slice 8: kept; shapes in render cells; RunicClient's `--moving-entities` draws entities from the RenderFrame only (CTest `programs.runic_client_moving`) |
-| CLI-2 | Input mapping, actions and command builder over the AppEvents the GodotLayer forwards: modifiers, chords, press and release events, and the layouts and presets the Game defines | Key presses become movement commands; a modifier plus a key maps to its own action; input Godot's UI consumed never reaches them | **Implemented** (slice 7, preview branch): `RunicClientTests` passes with the 9 tests below added; RunicClient's CTests `godot.runic_client_input` (a click on Godot's button never becomes the click action; one beside it does) and `godot.runic_client_walk` pass; awaiting the owner's review |
+| CLI-2 | Input mapping, actions and command builder over the AppEvents the window layer forwards: modifiers, chords, press and release events, and the layouts and presets the Game defines; keys stored as a key code plus scancode, named from the layout when shown; an API with contexts, starting with one | Key presses become movement commands; a modifier plus a key maps to its own action; input the UI consumed never reaches them | **Implemented** (slice 7, preview branch). **Reviewed in Phase A's slice 10**: keys by place or letter, contexts; `RunicClientTests` passes with the 12 tests below; RunicClient's `--walk` (CTest `programs.runic_client_walk`) walks a capsule under scripted keys |
 | CLI-3 | Prediction layer | | Not started (slice 14) |
 | CLI-4 to CLI-8 | Mesh, skinned, anchor, light and field extractors | | Not started (slices 22, 23, 23a, 25a, 42a) |
 | CLI-9 | RunicBot runtime | | Not started (slice 38) |
@@ -181,14 +195,14 @@ simulation applies in its Commands phase, relative to the camera, diagonals of l
 its own action, and a key with a modifier nothing binds still maps; a chord is its own action and not also its keys**;
 a tap shorter than a frame is not lost and repeats are not presses; mouse buttons bind like keys; **input a layer above
 handled never reaches the actions**; losing focus releases every action; presets are checked and switching releases
-everything; movement follows the camera's heading 8,600 km out).
+everything; movement follows the camera's heading 8,600 km out; a key is bound by its place whatever the layout; a
+binding may ask for the letter instead; contexts stack, starting with one).
 
-Decisions taken in CLI-2 that await the owner (also in the slice brief): the more specific binding wins (rather than an
-exact modifier match); a chord holds while its keys are down, in any order; "layouts" are read as keyboard layouts,
-which need nothing here because Godot passes the logical key (a binding by physical position would need GodotBridge to
-pass the physical code too, an interface change); a preset is one flat list of bindings and one preset is active
-(contexts that stack, such as a vehicle's bindings over the walk's, are left for when a slice needs them); the Input
-layer handles no event; focus loss releases everything.
+Decisions taken in CLI-2 that await the owner (also in the slice notes): the more specific binding wins (rather than an
+exact modifier match); a chord holds while its keys are down, in any order; a preset is one flat list of bindings and
+one preset is active per context; every context in the stack receives every event until priorities come; the Input
+layer handles no event; focus loss releases everything. Phase A's slice 10: RunicDocs says "GLFW key code plus
+scancode"; the window is SDL3, so the place is SDL's scancode and the letter SDL's key code.
 
 Decisions taken in CLI-1 that await the owner (also in the slice brief): a frame's origin is the camera's eye; the
 draw distance is the lens's far plane; an entity's `RenderInstanceId` is a component (`RenderIdentity`) its maker
@@ -201,5 +215,5 @@ down.
 - Change-driven extractors (`ExtractRate::OnChange` in RunicDocs) for slow sources: fields, water, environment.
 - A per-kind cap and frustum culling in each extractor, beyond the distance cull.
 - Camera controls from input and a smoothed follow.
-- Stacked input contexts (a mount's or a menu's bindings over the walk's), rebinding saved per player, axes from
-  gamepads and the mouse.
+- Context priorities and consumption (a menu's bindings blocking the walk's), rebinding saved per player, axes from
+  gamepads and the mouse, the standard interactions (hold, tap, N taps; CLI-10).
