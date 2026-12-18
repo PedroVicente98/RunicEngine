@@ -3,15 +3,17 @@
 // Slice 5 (Debug drawing and the overlay): RunicClient draws a lit scene (a cube on a plane under a sun with its
 // shadow) through Runic::Renderer's SceneRenderer, with Core's debug drawing over it (a grid, shapes, filled shapes
 // with opacity, a ray turning with time, text in the world and always on top), and, in development builds, the
-// development overlay (DEV-1) above every layer. An orbit camera: drag with the right mouse button to turn, the wheel
-// to come closer. With no window (--headless) the layer draws nothing; with no Vulkan GPU it logs why and the client
-// runs on. --screenshot <file.ppm> writes the scene's last frame (without the overlay) when the client stops.
-// Slice 6 (DEV-4): in development builds the main thread joins a CPU timeline whose frames the overlay's trace window
-// shows. Slice 8 (REN-5): given a RenderFrameExchange, the layer draws the frames instead of its own scene: each frame
-// it reads the newest, hands its shape instances to the renderer's presenter, its debug geometry to the debug layer,
-// and draws it through its camera from its 64-bit origin (the moving-entities scene, --moving-entities).
-// Slice 12 (COOK-1): given a cooked world, the layer also draws its meshes, each placement an instance in its render
-// cell (--cooked).
+// development overlay (DEV-1) above every layer. Three cameras (the owner's usability pass, 18 December 2026), F4
+// switches: orbit (right drag turns, the wheel comes closer, middle drag or W A S D moves the target), fly (hold the
+// right button to look, W A S D Q E to move, Shift faster, the wheel sets the speed) and first person (the mouse is
+// held by the window; W A S D walk at eye height, Space and C up and down, Esc lets the mouse go). With no window
+// (--headless) the layer draws nothing; with no Vulkan GPU it logs why and the client runs on. --screenshot <file.ppm>
+// writes the scene's last frame (without the overlay) when the client stops. Slice 6 (DEV-4): in development builds the
+// main thread joins a CPU timeline whose frames the overlay's trace window shows. Slice 8 (REN-5): given a
+// RenderFrameExchange, the layer draws the frames instead of its own scene: each frame it reads the newest, hands its
+// shape instances to the renderer's presenter, its debug geometry to the debug layer, and draws it through its camera
+// from its 64-bit origin (the moving-entities scene, --moving-entities). Slice 12 (COOK-1): given a cooked world, the
+// layer also draws its meshes, each placement an instance in its render cell (--cooked).
 
 #include "CpuTimeline.hpp"
 #include "Layer.hpp"
@@ -21,6 +23,8 @@
 #include "SceneRenderer.hpp"
 #include "WindowLayer.hpp"
 
+#include <array>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -76,11 +80,22 @@ class DebugSceneLayer final : public Runic::Application::Layer {
     Runic::DevOverlay::DevOverlayLayer *m_Overlay = nullptr; // owned by the stack; development builds only
     Runic::Core::CpuTimeline m_Timeline;                     // the trace window's zones (DEV-4)
     std::optional<Runic::Core::CpuTimeline::ThreadScope> m_MainThread;
-    // The orbit camera.
+    // The camera (own scene): orbit around a target that pans, fly, or first person; F4 switches.
+    enum class CameraMode : std::uint8_t { Orbit, Fly, FirstPerson };
+    void SetCameraMode(CameraMode mode);
+    void MoveCamera(float seconds);
+    void ResetCamera();
+    Runic::Math::Vec3 Eye() const;
+    CameraMode m_CameraMode = CameraMode::Orbit;
+    Runic::Math::Vec3 m_OrbitTarget{};
+    Runic::Math::Vec3 m_FlyEye{};
     float m_Yaw = 0.0f;
     float m_Pitch = 0.0f;
     float m_Distance = 0.0f;
+    float m_FlySpeed = 0.0f;
     bool m_Turning = false;
+    bool m_Panning = false;
+    std::array<bool, 8> m_MoveKeys{}; // forward, back, left, right, down, up, fast, (spare)
     bool m_TextOnTop = true;
     std::string m_ScreenshotPath; // empty: none
     const CookedWorld *m_Cooked = nullptr;

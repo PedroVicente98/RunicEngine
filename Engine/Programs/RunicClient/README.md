@@ -10,7 +10,10 @@ scenes. Never shipped.
   lit cube on a plane under a sun with its shadow (REN-3), and Core's debug drawing over it (REN-4): a grid, axes,
   a capsule, a sphere, an arc volume, a box, a ray turning with time, a filled triangle and pane with opacity, labels
   in the world and a title always on top. Its OnDevUI shows the camera and a switch for the title's batch.
-- **Controls:** right mouse button drag turns the camera, the wheel zooms; F1 shows and hides the overlay, F2 the
+- **Controls:** F4 switches the camera (since 18 December 2026): orbit (right drag turns, the wheel comes closer,
+  middle drag or W A S D moves the target), fly (hold the right button to look, W A S D Q E move, Shift faster, the
+  wheel sets the speed) and first person (the mouse is held by the window; W A S D walk at eye height, Space and C up
+  and down, Esc lets the mouse go); the Debug scene window has the same switch. F1 shows and hides the overlay, F2 the
   debug shapes, F3 cycles the view mode (Normal, Unshaded, Wireframe, Overdraw). A shipping build
   (`RUNIC_ENGINE_DEVELOPMENT` off, the `shipping` preset) has no overlay and no ImGui.
 - **CPU timeline** (slice 6, DEV-4): in development builds the main thread joins a timeline and the overlay's Trace

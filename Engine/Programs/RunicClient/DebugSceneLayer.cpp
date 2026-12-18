@@ -97,6 +97,33 @@ constexpr float kMaxDistance = 40.0f;
 constexpr float kMinPitch = -0.2f;
 constexpr float kMaxPitch = 1.45f;
 constexpr float kCameraFovDegrees = 60.0f;
+// The fly and first-person cameras, and the keys by place (USB usages, as SDL's scancodes).
+constexpr float kStartFlySpeedMps = 6.0f;
+constexpr float kMinFlySpeedMps = 0.5f;
+constexpr float kMaxFlySpeedMps = 200.0f;
+constexpr float kFlySpeedPerWheelStep = 1.25f;
+constexpr float kFastMultiplier = 4.0f;
+constexpr float kEyeHeightM = 1.7f;
+constexpr float kMaxLookPitch = 1.5f; // about 86 degrees up or down
+constexpr std::uint32_t kScancodeA = 4;
+constexpr std::uint32_t kScancodeC = 6;
+constexpr std::uint32_t kScancodeD = 7;
+constexpr std::uint32_t kScancodeE = 8;
+constexpr std::uint32_t kScancodeQ = 20;
+constexpr std::uint32_t kScancodeS = 22;
+constexpr std::uint32_t kScancodeW = 26;
+constexpr std::uint32_t kScancodeEscape = 41;
+constexpr std::uint32_t kScancodeSpace = 44;
+constexpr std::uint32_t kScancodeF4 = 61;
+constexpr std::uint32_t kScancodeLeftShift = 225;
+constexpr std::uint32_t kScancodeRightShift = 229;
+enum MoveKey : std::size_t { kForward, kBack, kLeft, kRight, kDown, kUp, kFast };
+constexpr std::array<const char *, 3> kCameraModeNames = {"Orbit", "Fly", "First person"};
+constexpr const char *kCameraHelp[] = {
+    "Right drag: turn. Wheel: closer. Middle drag or W A S D: move the target.",
+    "Hold the right button: look. W A S D Q E: move. Shift: faster. Wheel: speed.",
+    "Mouse held: look. W A S D: walk. Space, C: up, down. Esc: let the mouse go.",
+};
 constexpr Vec3 kNoScale{1.0f, 1.0f, 1.0f}; // a camera's transform
 
 // The debug shapes (RunicDocs › Debug drawing: the palette means the same in every system).
@@ -216,8 +243,9 @@ Mat4 Translation(Vec3 offset) {
 } // namespace
 
 DebugSceneLayer::DebugSceneLayer(Runic::Window::WindowLayer &window, Runic::RenderData::RenderFrameExchange *frames)
-    : Layer("DebugScene"), m_Window(window), m_Frames(frames), m_Yaw(kStartYaw), m_Pitch(kStartPitch),
-      m_Distance(kStartDistance) {}
+    : Layer("DebugScene"), m_Window(window), m_Frames(frames) {
+    ResetCamera();
+}
 
 DebugSceneLayer::~DebugSceneLayer() = default;
 
@@ -371,8 +399,71 @@ CameraSpec DebugSceneLayer::Camera() const {
     }
     CameraSpec camera;
     camera.fovDegrees = kCameraFovDegrees;
-    camera.transform = LookFrom(kOrbitTarget + Direction(m_Yaw, m_Pitch) * m_Distance, kOrbitTarget);
+    const Vec3 eye = Eye();
+    camera.transform = LookFrom(eye, eye - Direction(m_Yaw, m_Pitch));
     return camera;
+}
+
+Vec3 DebugSceneLayer::Eye() const {
+    return m_CameraMode == CameraMode::Orbit ? m_OrbitTarget + Direction(m_Yaw, m_Pitch) * m_Distance : m_FlyEye;
+}
+
+void DebugSceneLayer::ResetCamera() {
+    m_OrbitTarget = kOrbitTarget;
+    m_Yaw = kStartYaw;
+    m_Pitch = kStartPitch;
+    m_Distance = kStartDistance;
+    m_FlySpeed = kStartFlySpeedMps;
+    m_FlyEye = Eye();
+}
+
+// The view stays where it is when the mode changes: fly and first person start at the orbit's eye, the orbit goes
+// back around a target in front of the eye.
+void DebugSceneLayer::SetCameraMode(CameraMode mode) {
+    if (mode == m_CameraMode) {
+        return;
+    }
+    const Vec3 eye = Eye();
+    m_CameraMode = mode;
+    if (mode == CameraMode::Orbit) {
+        m_Pitch = Runic::Math::Clamp(m_Pitch, kMinPitch, kMaxPitch);
+        m_OrbitTarget = eye - Direction(m_Yaw, m_Pitch) * m_Distance;
+    } else {
+        m_FlyEye = eye;
+        if (mode == CameraMode::FirstPerson) {
+            m_FlyEye.y = kEyeHeightM;
+        }
+    }
+    if (Runic::Window::Window *window = m_Window.GetWindow()) {
+        static_cast<void>(window->SetMouseCaptured(mode == CameraMode::FirstPerson));
+    }
+    m_Turning = false;
+    m_Panning = false;
+}
+
+void DebugSceneLayer::MoveCamera(float seconds) {
+    const auto held = [this](MoveKey key) { return m_MoveKeys[key] ? 1.0f : 0.0f; };
+    const float forward = held(kForward) - held(kBack);
+    const float sideways = held(kRight) - held(kLeft);
+    const float rise = held(kUp) - held(kDown);
+    if (forward == 0.0f && sideways == 0.0f && rise == 0.0f) {
+        return;
+    }
+    const float speed = m_FlySpeed * (m_MoveKeys[kFast] ? kFastMultiplier : 1.0f) * seconds;
+    const Vec3 look = -Direction(m_Yaw, m_Pitch);
+    const Vec3 flatLook = Runic::Math::Normalize(Vec3(look.x, 0.0f, look.z));
+    const Vec3 right = Runic::Math::Normalize(Runic::Math::Cross(flatLook, Runic::Math::kUp));
+    switch (m_CameraMode) {
+    case CameraMode::Orbit:
+        m_OrbitTarget += (flatLook * forward + right * sideways) * speed;
+        break;
+    case CameraMode::Fly:
+        m_FlyEye += (look * forward + right * sideways + Runic::Math::kUp * rise) * speed;
+        break;
+    case CameraMode::FirstPerson:
+        m_FlyEye += (flatLook * forward + right * sideways + Runic::Math::kUp * rise) * speed;
+        break;
+    }
 }
 
 void DebugSceneLayer::BuildDebugGeometry(float seconds) {
@@ -471,14 +562,81 @@ void DebugSceneLayer::OnDetach() {
 
 void DebugSceneLayer::OnEvent(Runic::Application::AppEvent &event) {
     using namespace Runic::Application;
-    if (const auto *button = event.As<MouseButtonEvent>(); button != nullptr && button->button == MouseButton::Right) {
-        m_Turning = button->pressed;
-    } else if (const auto *move = event.As<MouseMoveEvent>(); move != nullptr && m_Turning) {
-        m_Yaw -= move->deltaX * kRadiansPerPixel;
-        m_Pitch = Runic::Math::Clamp(m_Pitch + move->deltaY * kRadiansPerPixel, kMinPitch, kMaxPitch);
+    if (const auto *key = event.As<KeyEvent>(); key != nullptr) {
+        const auto set = [&](MoveKey move) { m_MoveKeys[move] = key->pressed; };
+        switch (key->scancode) {
+        case kScancodeW:
+            set(kForward);
+            break;
+        case kScancodeS:
+            set(kBack);
+            break;
+        case kScancodeA:
+            set(kLeft);
+            break;
+        case kScancodeD:
+            set(kRight);
+            break;
+        case kScancodeQ:
+        case kScancodeC:
+            set(kDown);
+            break;
+        case kScancodeE:
+        case kScancodeSpace:
+            set(kUp);
+            break;
+        case kScancodeLeftShift:
+        case kScancodeRightShift:
+            set(kFast);
+            break;
+        case kScancodeF4:
+            if (key->pressed && !key->repeat) {
+                SetCameraMode(
+                    static_cast<CameraMode>((static_cast<std::size_t>(m_CameraMode) + 1) % kCameraModeNames.size()));
+            }
+            break;
+        case kScancodeEscape:
+            if (key->pressed && m_CameraMode == CameraMode::FirstPerson) {
+                SetCameraMode(CameraMode::Fly); // lets the mouse go, keeps the view
+            }
+            break;
+        default:
+            break;
+        }
+    } else if (const auto *button = event.As<MouseButtonEvent>(); button != nullptr) {
+        if (button->button == MouseButton::Right) {
+            m_Turning = button->pressed;
+            if (m_CameraMode == CameraMode::Fly) {
+                if (Runic::Window::Window *window = m_Window.GetWindow()) {
+                    static_cast<void>(window->SetMouseCaptured(button->pressed));
+                }
+            }
+        } else if (button->button == MouseButton::Middle) {
+            m_Panning = button->pressed;
+        }
+    } else if (const auto *move = event.As<MouseMoveEvent>(); move != nullptr) {
+        const bool looking = m_CameraMode == CameraMode::FirstPerson || m_Turning;
+        if (looking) {
+            m_Yaw -= move->deltaX * kRadiansPerPixel;
+            const float pitchMin = m_CameraMode == CameraMode::Orbit ? kMinPitch : -kMaxLookPitch;
+            const float pitchMax = m_CameraMode == CameraMode::Orbit ? kMaxPitch : kMaxLookPitch;
+            m_Pitch = Runic::Math::Clamp(m_Pitch + move->deltaY * kRadiansPerPixel, pitchMin, pitchMax);
+        } else if (m_Panning && m_CameraMode == CameraMode::Orbit) {
+            // The target follows the mouse across the ground, scaled by the distance so it keeps under the cursor.
+            const Vec3 look = -Direction(m_Yaw, m_Pitch);
+            const Vec3 flatLook = Runic::Math::Normalize(Vec3(look.x, 0.0f, look.z));
+            const Vec3 right = Runic::Math::Normalize(Runic::Math::Cross(flatLook, Runic::Math::kUp));
+            const float scale = m_Distance * kRadiansPerPixel;
+            m_OrbitTarget += (right * -move->deltaX + flatLook * move->deltaY) * scale;
+        }
     } else if (const auto *wheel = event.As<MouseWheelEvent>(); wheel != nullptr) {
-        m_Distance =
-            Runic::Math::Clamp(m_Distance * std::pow(kDistancePerWheelStep, wheel->deltaY), kMinDistance, kMaxDistance);
+        if (m_CameraMode == CameraMode::Orbit) {
+            m_Distance = Runic::Math::Clamp(m_Distance * std::pow(kDistancePerWheelStep, wheel->deltaY), kMinDistance,
+                                            kMaxDistance);
+        } else {
+            m_FlySpeed = Runic::Math::Clamp(m_FlySpeed * std::pow(kFlySpeedPerWheelStep, wheel->deltaY),
+                                            kMinFlySpeedMps, kMaxFlySpeedMps);
+        }
     }
 }
 
@@ -490,6 +648,7 @@ void DebugSceneLayer::OnUpdate(const Runic::Application::FrameTime &time) {
         return; // the frames bring their own debug geometry
     }
     RUNIC_ZONE("Client.DebugScene.Update");
+    MoveCamera(std::chrono::duration<float>(time.delta).count());
     BuildDebugGeometry(std::chrono::duration<float>(time.sinceStart).count());
     m_Scene->SetDebugGeometry(m_Debug);
 }
@@ -546,13 +705,27 @@ void DebugSceneLayer::OnDevUI() {
             ImGui::End();
             return;
         }
-        ImGui::Text("Camera yaw %.2f pitch %.2f distance %.1f", m_Yaw, m_Pitch, m_Distance);
-        ImGui::TextDisabled("Right mouse button: turn. Wheel: zoom.");
+        ImGui::TextUnformatted("Camera (F4)");
+        for (std::size_t i = 0; i < kCameraModeNames.size(); ++i) {
+            if (ImGui::RadioButton(kCameraModeNames[i], static_cast<std::size_t>(m_CameraMode) == i)) {
+                SetCameraMode(static_cast<CameraMode>(i));
+            }
+            if (i + 1 < kCameraModeNames.size()) {
+                ImGui::SameLine();
+            }
+        }
+        ImGui::TextDisabled("%s", kCameraHelp[static_cast<std::size_t>(m_CameraMode)]);
+        const Vec3 eye = Eye();
+        ImGui::Text("Eye (%.1f, %.1f, %.1f), yaw %.2f, pitch %.2f", eye.x, eye.y, eye.z, m_Yaw, m_Pitch);
+        if (m_CameraMode == CameraMode::Orbit) {
+            ImGui::Text("Distance %.1f m", m_Distance);
+        } else {
+            ImGui::Text("Speed %.1f m/s", m_FlySpeed);
+        }
         ImGui::Checkbox("Title always on top", &m_TextOnTop);
         if (ImGui::Button("Reset camera")) {
-            m_Yaw = kStartYaw;
-            m_Pitch = kStartPitch;
-            m_Distance = kStartDistance;
+            SetCameraMode(CameraMode::Orbit);
+            ResetCamera();
         }
     }
     ImGui::End();
