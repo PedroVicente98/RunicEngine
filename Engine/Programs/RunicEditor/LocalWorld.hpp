@@ -25,6 +25,8 @@ struct LocalWorldSpec {
     // built-in entities and the first save writes it.
     std::optional<std::filesystem::path> scene;
     bool saveAtExit = false;
+    // The world runs from the start; off, it waits for Play in the toolbar (the editor's default).
+    bool play = false;
 };
 
 // Keeps the scene the world came from and saves the world back into it, and owns the frames the world's extraction

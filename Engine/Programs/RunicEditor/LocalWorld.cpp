@@ -427,7 +427,12 @@ Runic::Core::Result<LocalWorld> MakeLocalWorld(const LocalWorldSpec &spec) {
     RUNIC_LOG_INFO("RUNIC: editor: local world with {} entities", world.EntityCount());
     LocalWorld made;
     made.scene = std::make_unique<LocalWorldScene>(world, std::move(scene), spec.scene, spec.saveAtExit);
-    made.simulation = std::make_unique<Simulation::SimulationLayer>(std::move(runtime));
+    Simulation::SimulationLayerSpec layer;
+    layer.startPaused = !spec.play;
+    made.simulation = std::make_unique<Simulation::SimulationLayer>(std::move(runtime), layer);
+    if (!spec.play) {
+        made.simulation->StepOnce(); // tick 0 sets the world up (its bodies); then it waits for Play
+    }
     return made;
 }
 
