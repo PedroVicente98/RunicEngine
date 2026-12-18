@@ -3,6 +3,7 @@
 #include "EditorPanels.hpp"
 
 #include "EditorIcons.hpp"
+#include "EditorWidgets.hpp"
 #include "Math.hpp"
 #include "RenderData/Color.hpp"
 
@@ -47,10 +48,12 @@ constexpr Runic::Core::WorldPosition kCapsuleCenter{1.8, 0.9, -0.8};
 const Vec3 kUnitSize(1.0f);
 const Vec3 kCapsuleSize(0.6f, 1.8f, 0.6f);
 constexpr std::uint64_t kFirstShapeId = 1;
-constexpr float kScrollToBottom = 1.0f;
 
 // The log keeps this many lines.
-constexpr std::size_t kLogLines = 500;
+constexpr std::size_t kLogLines = 2000;
+constexpr const char *kLevelSeparator = ": ";
+constexpr float kFillRemaining = 1.0f; // ImGui: a width below zero ends that far from the right edge
+constexpr float kAllRoomLeft = 0.0f;
 
 constexpr float kHalf = 0.5f;
 constexpr float kOne = 1.0f;
@@ -252,21 +255,43 @@ void LogPanel::Sink(const Runic::Core::LogRecord &record, void *user) {
                  static_cast<int>(record.message.size()), record.message.data());
     auto &panel = *static_cast<LogPanel *>(user);
     const std::lock_guard lock(panel.m_Mutex);
-    panel.m_Lines.emplace_back(record.message);
+    panel.m_Lines.emplace_back(std::string(level) + kLevelSeparator + std::string(record.message));
+    panel.m_Added++;
     if (panel.m_Lines.size() > kLogLines) {
         panel.m_Lines.pop_front();
     }
 }
 
+// The log as one text the user selects and copies across lines (Ctrl+C, or the right-click menu), with a filter, a
+// copy button and a switch that keeps the newest line in view.
 void LogPanel::Draw() {
     const std::lock_guard lock(m_Mutex);
-    for (const std::string &line : m_Lines) {
-        ImGui::TextUnformatted(line.c_str());
+    if (ImGui::Button((EditorUI::IconText(EditorUI::kIconCopy) + " Copy").c_str())) {
+        EditorUI::CopyToClipboard(m_Text);
     }
-    if (m_Lines.size() != m_Seen) {
-        ImGui::SetScrollHereY(kScrollToBottom);
-        m_Seen = m_Lines.size();
+    ImGui::SameLine();
+    if (ImGui::Button("Clear")) {
+        m_Lines.clear();
+        m_Added++;
     }
+    ImGui::SameLine();
+    ImGui::Checkbox("Follow", &m_FollowNewest);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-kFillRemaining);
+    const bool filterChanged = ImGui::InputTextWithHint("##log_filter", "Filter", m_Filter.data(), m_Filter.size());
+    const bool arrived = m_Added != m_Shown;
+    if (arrived || filterChanged) {
+        const std::string_view filter(m_Filter.data());
+        m_Text.clear();
+        for (const std::string &line : m_Lines) {
+            if (filter.empty() || line.find(filter) != std::string::npos) {
+                m_Text += line;
+                m_Text += '\n';
+            }
+        }
+        m_Shown = m_Added;
+    }
+    EditorUI::SelectableTextBlock(kLogId, m_Text, kAllRoomLeft, m_FollowNewest && arrived);
 }
 
 // ---- About -------------------------------------------------------------------------------------------------------
@@ -280,22 +305,23 @@ AboutPanel::AboutPanel(EditorUI::EditorUILayer &shell) : m_Shell(shell) {
 }
 
 void AboutPanel::Draw() {
-    ImGui::TextUnformatted("RunicEditor (Phase A, slice 9)");
+    ImGui::TextUnformatted("RunicEditor (Phase A)");
     ImGui::Separator();
     if (const Renderer::RenderDevice *device = m_Shell.Device()) {
         const Renderer::DeviceInfo &info = device->Info();
-        ImGui::Text("GPU: %s", info.name.c_str());
-        ImGui::Text("Vulkan: %s", info.apiVersion.c_str());
-        ImGui::Text("Validation: %s", info.validation ? "on" : "off");
+        EditorUI::SelectableValue("GPU", info.name);
+        EditorUI::SelectableValue("Vulkan", info.apiVersion);
+        EditorUI::SelectableValue("Validation", info.validation ? "on" : "off");
     } else {
         ImGui::TextDisabled("No GPU");
     }
-    ImGui::Text("Panels in their own windows: %s", m_Shell.MultiViewportActive() ? "on" : "off");
-    ImGui::Text("Own title bar: %s", m_Shell.CustomTitleBarActive() ? "on" : "off");
-    ImGui::Text("Theme: %s", m_Shell.CurrentTheme().name.c_str());
-    ImGui::Text("Layouts: %s", m_Shell.Layouts().Folder().string().c_str());
+    EditorUI::SelectableValue("Panels in their own windows", m_Shell.MultiViewportActive() ? "on" : "off");
+    EditorUI::SelectableValue("Own title bar", m_Shell.CustomTitleBarActive() ? "on" : "off");
+    EditorUI::SelectableValue("Theme", m_Shell.CurrentTheme().name);
+    EditorUI::SelectableValue("Layouts", m_Shell.Layouts().Folder().string());
     const EditorUI::EditorFrameStats &frame = m_Shell.LastFrame();
-    ImGui::Text("Viewports: %u, own windows: %u", frame.viewports, frame.ownWindows);
+    EditorUI::SelectableValue("Viewports", std::to_string(frame.viewports));
+    EditorUI::SelectableValue("Own windows", std::to_string(frame.ownWindows));
 }
 
 } // namespace RunicEditor

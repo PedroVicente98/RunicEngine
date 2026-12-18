@@ -22,11 +22,16 @@ entry point. A composition root, not a module; never shipped.
 ./build/debug/bin/RunicEditor --scene <file>      # the local world from a .runicscene (a new file: the built-in world)
 ```
 
-The Project panel makes a new project from the runic-mmo template (a name such as `MyGame`, a namespace such as
-`game`, a parent folder) and opens it; the recent projects are listed there. The Outliner lists the local world's
-entities; select one to see its components in the Inspector (the spinners' angle changes as the world runs).
-Inspect › Physics lists the bodies near the Viewport's camera with their properties; Pick, then a click in the
-Viewport, selects the body under it; "See what the server sees" draws the cooked collision over the world.
+The Project panel opens a project through the system's file dialog (Open project..., or a typed path) and makes a
+new one from the runic-mmo template (a name such as `MyGame` and a folder picked with Browse...; the game namespace,
+`game` by default, sits under Advanced); opening a template instead of a project moves it into New. A project given
+with `--project` brings its `World/Local.runicscene` when it has one; the title bar shows the project's name. The
+recent projects are listed there. The Outliner lists the local world's entities; select one to see its components in
+the Inspector (the spinners' angle changes as the world runs). Inspect › Physics lists the bodies near the Viewport's
+camera with their properties; a click in the Viewport selects the body under it ("Select with a click", on by
+default; off, Pick arms one click); "See what the server sees" draws the cooked collision over the world. The Log, the
+Inspector's values, the Physics panel's values and About can be selected and copied (Ctrl+C, or "Copy all" on a right
+click); the Log has Copy, Clear, Follow and a filter.
 File › Save scene writes the world to the `--scene` file, or to `World/Local.runicscene` in the open project.
 
 Drag a panel's tab out of the window to give it its own OS window (X11, XWayland included). The layout is saved as

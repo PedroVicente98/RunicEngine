@@ -15,6 +15,7 @@
 #include "RenderData/ShapeInstances.hpp"
 #include "SceneRenderer.hpp"
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -81,7 +82,11 @@ class LogPanel final : public Runic::EditorUI::Panel {
     Runic::EditorUI::PanelSpec m_Spec;
     std::mutex m_Mutex; // lines arrive from any thread
     std::deque<std::string> m_Lines;
-    std::size_t m_Seen = 0; // to scroll to the newest line when one arrives
+    std::uint64_t m_Added = 0;        // lines the sink took, ever
+    std::uint64_t m_Shown = 0;        // m_Added when m_Text was last built
+    std::string m_Text;               // the lines as one selectable text, rebuilt when lines arrive
+    bool m_FollowNewest = true;       // keep the newest line in view
+    std::array<char, 128> m_Filter{}; // only the lines holding this text
 };
 
 class AboutPanel final : public Runic::EditorUI::Panel {

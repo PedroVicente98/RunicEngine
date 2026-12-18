@@ -162,6 +162,19 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
     RunicEditor::LocalWorldSpec worldSpec;
     if (const auto scene = command.ValueOf(kSceneFlag); scene && !scene->empty()) {
         worldSpec.scene = std::filesystem::path(std::string(*scene));
+    } else if (const auto file = command.ValueOf(kProjectFlag); file && !file->empty()) {
+        // A project opened at start brings its scene: <world folder>/Local.runicscene, when it has one.
+        if (const auto project = Runic::ProjectManager::OpenProject(std::string(*file)); project) {
+            for (const auto &[role, folder] : project.Value().data.folders) {
+                const std::filesystem::path local =
+                    project.Value().root / folder /
+                    (std::string(kLocalSceneName) + std::string(Runic::Scene::kSceneExtension));
+                std::error_code error;
+                if (role == kWorldFolderRole && std::filesystem::exists(local, error)) {
+                    worldSpec.scene = local;
+                }
+            }
+        }
     }
     worldSpec.saveAtExit = command.Has(kSaveSceneAtExitFlag);
     Runic::Core::Result<RunicEditor::LocalWorld> made = RunicEditor::MakeLocalWorld(worldSpec);
@@ -180,8 +193,10 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
     auto outliner = std::make_unique<RunicEditor::OutlinerPanel>(world->Runtime().Entities());
     const RunicEditor::OutlinerPanel &outlinerPanel = *outliner;
     // An open project gives the scene a place in its world folder.
+    EditorUI::EditorUILayer &shellLayer = *shell;
     auto project = std::make_unique<Runic::ProjectManager::ProjectPanel>(
-        recentProjects, [&scene](const Runic::ProjectManager::Project &opened) {
+        recentProjects, [&scene, &shellLayer](const Runic::ProjectManager::Project &opened) {
+            shellLayer.SetDocumentTitle(opened.data.gameName);
             for (const auto &[role, folder] : opened.data.folders) {
                 if (role == kWorldFolderRole) {
                     scene.SetDefaultPath(opened.root / folder /
@@ -190,6 +205,10 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
             }
         });
     Runic::ProjectManager::ProjectPanel &projectPanel = *project;
+    projectPanel.SetFileDialogs(
+        [&shellLayer](const Runic::Window::FileDialogSpec &dialog, EditorUI::FileDialogChosen chosen) {
+            return shellLayer.ShowFileDialog(dialog, std::move(chosen));
+        });
     // The world's shapes reach the Viewport as RunicClient's do: extracted into a RenderFrame, then presented.
     auto presentation = std::make_unique<Runic::Client::PresentationLayer>(
         Runic::Client::PresentationLayerSpec{&scene.Frames(), &world->Runtime().Entities(), nullptr});

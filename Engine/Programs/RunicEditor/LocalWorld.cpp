@@ -4,6 +4,7 @@
 
 #include "DebugShapes.hpp"
 #include "EditorIcons.hpp"
+#include "EditorWidgets.hpp"
 #include "Log.hpp"
 #include "Math.hpp"
 #include "PhysicsBridge.hpp"
@@ -474,7 +475,7 @@ void InspectorPanel::Draw() {
         return;
     }
     ImGui::Text("%s", OutlinerName(m_World, selected).c_str());
-    ImGui::TextDisabled("Entity %llu", static_cast<unsigned long long>(selected.Raw()));
+    EditorUI::SelectableValue("Entity", std::to_string(selected.Raw()));
     std::string text;
     m_World.ForEachComponentOf(selected, [&](const ECS::ComponentInfo &info, const void *component) {
         const std::string header(info.name);
@@ -484,7 +485,7 @@ void InspectorPanel::Draw() {
             }
             if (info.format != nullptr) {
                 info.format(component, text);
-                ImGui::TextUnformatted(text.c_str());
+                EditorUI::SelectableText(header, text); // values can be selected and copied
             } else {
                 ImGui::TextDisabled("%zu bytes (fields come with their descriptions, ECS-3)", info.size);
             }
