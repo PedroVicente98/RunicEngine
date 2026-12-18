@@ -7,7 +7,7 @@ IDs); Simulation core clock and threads (events flush at barriers); Modules, wor
 contract (EVT-1). Status: **EVT-1 implemented** (slice 4, on the preview branch `preview/slices-3-11`): typed event
 buffers and readers, the hub that flushes them, and event IDs, with their acceptance tests. The folder map is
 [README.md](README.md); slice 4's brief and walkthrough are
-[preview/slice-04-ecs-and-world-coordinates.md](../../../preview/slice-04-ecs-and-world-coordinates.md).
+`preview/slice-04-ecs-and-world-coordinates.md` (in the git history).
 
 ## Purpose
 

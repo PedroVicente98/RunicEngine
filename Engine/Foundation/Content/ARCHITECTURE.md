@@ -7,7 +7,7 @@ Source: RunicDocs › Architecture › Repositories, build targets and processes
 implementation contract (CNT-1, CNT-2); World authoring and cooking (stable IDs, Data/). Status: **CNT-1 implemented**
 (slice 9, on the preview branch `preview/slices-3-11`): content IDs, sources, registries and lookup, with their
 acceptance tests. The folder map is [README.md](README.md); slice 9's brief and walkthrough are
-[preview/slice-09-first-cooker-proof.md](../../../preview/slice-09-first-cooker-proof.md).
+`preview/slice-09-first-cooker-proof.md` (in the git history).
 
 ## Purpose
 
