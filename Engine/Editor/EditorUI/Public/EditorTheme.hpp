@@ -2,7 +2,8 @@
 
 // The editor's theme (EDT-1; RunicDocs › Standalone runtime and editor › The editor: Shell and styling, Theme): the
 // tokens every panel is drawn with (colors, rounding, spacing, borders, fonts and sizes), read from a JSON theme file.
-// The shell applies the theme in the code every panel shares, so no panel styles itself. The defaults are ImGui's
+// The shell applies the theme in the code every panel shares, so no panel styles itself. Three built-in themes: Stone
+// (the default since 18 December 2026, the colors of Bearded Theme Monokai Stone, the owner's VS Code theme), ImGui's
 // dark style and a light one; a theme file names the one it starts from and changes only the tokens it lists.
 
 #include <array>
@@ -57,12 +58,15 @@ inline constexpr std::size_t kThemeColorCount = 32;
 // The token's key in a theme file's "colors" object: "text", "window_background"...
 std::string_view ThemeColorKey(ThemeColor color) noexcept;
 
-// The two styles a theme starts from.
+// The styles a theme starts from. Stone is drawn over ImGui's dark style.
 inline constexpr std::string_view kThemeBaseDark = "dark";
 inline constexpr std::string_view kThemeBaseLight = "light";
+inline constexpr std::string_view kThemeBaseStone = "stone";
 
 // The default text size in pixels, ImGui's own font's.
 inline constexpr float kDefaultFontSizePx = 13.0f;
+// Stone's text size: the editor's default theme reads at VS Code's size.
+inline constexpr float kStoneFontSizePx = 15.0f;
 
 struct Theme {
     std::string name;                                  // "dark", "light", or the file's
@@ -92,12 +96,25 @@ struct Theme {
     float iconSizePx = kDefaultFontSizePx;
 };
 
-// ImGui's dark style as tokens, and a light one.
+// Stone (Bearded Theme Monokai Stone's colors, flat and rounded like VS Code), ImGui's dark style as tokens, and a
+// light one.
+Theme StoneTheme();
 Theme DarkTheme();
 Theme LightTheme();
 
+// The accent colors Stone shares with the Monokai palette, for what a panel marks on its own (a state, a warning).
+struct ThemeAccents {
+    Math::Vec4 green;  // success, the editor's mark
+    Math::Vec4 yellow; // warnings
+    Math::Vec4 red;    // errors, the close button
+    Math::Vec4 blue;   // information, the focus
+    Math::Vec4 orange;
+    Math::Vec4 purple;
+};
+ThemeAccents MonokaiAccents();
+
 // The theme file's keys.
-inline constexpr std::string_view kThemeBaseKey = "base"; // "dark" or "light": the theme it starts from
+inline constexpr std::string_view kThemeBaseKey = "base"; // "stone", "dark" or "light": the theme it starts from
 inline constexpr std::string_view kThemeNameKey = "name";
 inline constexpr std::string_view kThemeColorsKey = "colors"; // token key → "#RRGGBB" or "#RRGGBBAA"
 inline constexpr std::string_view kThemeRoundingKey = "rounding";

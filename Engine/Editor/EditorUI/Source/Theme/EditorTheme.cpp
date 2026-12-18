@@ -268,6 +268,120 @@ struct Reader {
 
 std::string_view ThemeColorKey(ThemeColor color) noexcept { return kTokens[static_cast<std::size_t>(color)].key; }
 
+namespace {
+
+// Bearded Theme Monokai Stone (MIT, github.com/BeardedBear/bearded-theme, src/variations/monokai.ts): the base
+// #2A2D33, its darker shade, border and text shades as the theme's helper derives them, and the Monokai accents.
+constexpr std::uint32_t kStoneBase = 0x2A2D33;        // panels, the editor's area
+constexpr std::uint32_t kStoneBaseDark = 0x25282D;    // title bar, side bars, tabs behind
+constexpr std::uint32_t kStoneBorder = 0x1C1E22;      // borders, separators, the dock space's empty floor
+constexpr std::uint32_t kStoneInput = 0x212328;       // a field's background
+constexpr std::uint32_t kStoneRaised = 0x363941;      // a hovered field, a button
+constexpr std::uint32_t kStoneRaisedHover = 0x40444D; // a hovered button
+constexpr std::uint32_t kStoneRaisedActive = 0x4A4F59;
+constexpr std::uint32_t kStoneSelection = 0x3B4049; // a selected row
+constexpr std::uint32_t kStoneSelectionHover = 0x444953;
+constexpr std::uint32_t kStoneSelectionActive = 0x4E5460;
+constexpr std::uint32_t kStoneText = 0xDEE0E4;
+constexpr std::uint32_t kStoneTextDim = 0x7A808C;
+constexpr std::uint32_t kStoneScrollGrab = 0x454A54;
+constexpr std::uint32_t kMonokaiGreen = 0xA9DC76;
+constexpr std::uint32_t kMonokaiYellow = 0xFFD866;
+constexpr std::uint32_t kMonokaiRed = 0xFC6A67;
+constexpr std::uint32_t kMonokaiBlue = 0x78DCE8;
+constexpr std::uint32_t kMonokaiOrange = 0xFC9867;
+constexpr std::uint32_t kMonokaiPurple = 0xAB9DF2;
+constexpr float kStoneTextSelectionAlpha = 0.35f;
+constexpr float kStoneDockPreviewAlpha = 0.45f;
+constexpr int kRedShift = 16;
+constexpr int kGreenShift = 8;
+constexpr std::uint32_t kChannelMask = 0xFF;
+// Stone's shapes: flat, slightly rounded fields, square panels, VS Code's spacing.
+constexpr float kStoneFrameRounding = 3.0f;
+constexpr float kStonePopupRounding = 4.0f;
+constexpr float kStoneScrollbarRounding = 6.0f;
+constexpr float kStoneGrabRounding = 3.0f;
+constexpr float kStoneTabRounding = 0.0f;
+constexpr float kStoneWindowRounding = 0.0f;
+constexpr float kStoneWindowPaddingPx = 10.0f;
+constexpr float kStoneFramePaddingXPx = 7.0f;
+constexpr float kStoneFramePaddingYPx = 4.0f;
+constexpr float kStoneItemSpacingXPx = 8.0f;
+constexpr float kStoneItemSpacingYPx = 6.0f;
+constexpr float kStoneScrollbarPx = 12.0f;
+constexpr float kNoBorder = 0.0f;
+constexpr float kThinBorder = 1.0f;
+
+Math::Vec4 Rgb(std::uint32_t rgb, float alpha = kOpaque) {
+    return Math::Vec4(static_cast<float>((rgb >> kRedShift) & kChannelMask) / kChannelMax,
+                      static_cast<float>((rgb >> kGreenShift) & kChannelMask) / kChannelMax,
+                      static_cast<float>(rgb & kChannelMask) / kChannelMax, alpha);
+}
+
+} // namespace
+
+ThemeAccents MonokaiAccents() {
+    return {Rgb(kMonokaiGreen), Rgb(kMonokaiYellow), Rgb(kMonokaiRed),
+            Rgb(kMonokaiBlue),  Rgb(kMonokaiOrange), Rgb(kMonokaiPurple)};
+}
+
+Theme StoneTheme() {
+    Theme theme = DarkTheme();
+    theme.name = std::string(kThemeBaseStone);
+    const auto set = [&theme](ThemeColor color, Math::Vec4 value) {
+        theme.colors[static_cast<std::size_t>(color)] = value;
+    };
+    set(ThemeColor::Text, Rgb(kStoneText));
+    set(ThemeColor::TextDisabled, Rgb(kStoneTextDim));
+    set(ThemeColor::WindowBackground, Rgb(kStoneBaseDark));
+    set(ThemeColor::PanelBackground, Rgb(kStoneBase));
+    set(ThemeColor::PopupBackground, Rgb(kStoneBaseDark));
+    set(ThemeColor::Border, Rgb(kStoneBorder));
+    set(ThemeColor::FrameBackground, Rgb(kStoneInput));
+    set(ThemeColor::FrameHovered, Rgb(kStoneRaised));
+    set(ThemeColor::FrameActive, Rgb(kStoneRaisedHover));
+    set(ThemeColor::TitleBar, Rgb(kStoneBaseDark));
+    set(ThemeColor::TitleBarActive, Rgb(kStoneBaseDark));
+    set(ThemeColor::MenuBar, Rgb(kStoneBaseDark));
+    set(ThemeColor::Button, Rgb(kStoneRaised));
+    set(ThemeColor::ButtonHovered, Rgb(kStoneRaisedHover));
+    set(ThemeColor::ButtonActive, Rgb(kStoneRaisedActive));
+    set(ThemeColor::Header, Rgb(kStoneSelection));
+    set(ThemeColor::HeaderHovered, Rgb(kStoneSelectionHover));
+    set(ThemeColor::HeaderActive, Rgb(kStoneSelectionActive));
+    set(ThemeColor::Tab, Rgb(kStoneBaseDark));
+    set(ThemeColor::TabHovered, Rgb(kStoneRaised));
+    set(ThemeColor::TabSelected, Rgb(kStoneBase));
+    set(ThemeColor::TabDimmed, Rgb(kStoneBaseDark));
+    set(ThemeColor::TabDimmedSelected, Rgb(kStoneBase));
+    set(ThemeColor::Separator, Rgb(kStoneBorder));
+    set(ThemeColor::ScrollbarBackground, Rgb(kStoneBase));
+    set(ThemeColor::ScrollbarGrab, Rgb(kStoneScrollGrab));
+    set(ThemeColor::CheckMark, Rgb(kMonokaiGreen));
+    set(ThemeColor::SliderGrab, Rgb(kMonokaiYellow));
+    set(ThemeColor::TextSelection, Rgb(kMonokaiBlue, kStoneTextSelectionAlpha));
+    set(ThemeColor::DockingPreview, Rgb(kMonokaiBlue, kStoneDockPreviewAlpha));
+    set(ThemeColor::DockingEmpty, Rgb(kStoneBorder));
+    set(ThemeColor::Accent, Rgb(kMonokaiBlue));
+    theme.windowRounding = kStoneWindowRounding;
+    theme.frameRounding = kStoneFrameRounding;
+    theme.tabRounding = kStoneTabRounding;
+    theme.popupRounding = kStonePopupRounding;
+    theme.scrollbarRounding = kStoneScrollbarRounding;
+    theme.grabRounding = kStoneGrabRounding;
+    theme.windowPadding = Math::Vec2(kStoneWindowPaddingPx, kStoneWindowPaddingPx);
+    theme.framePadding = Math::Vec2(kStoneFramePaddingXPx, kStoneFramePaddingYPx);
+    theme.itemSpacing = Math::Vec2(kStoneItemSpacingXPx, kStoneItemSpacingYPx);
+    theme.scrollbarSize = kStoneScrollbarPx;
+    theme.windowBorder = kThinBorder;
+    theme.frameBorder = kNoBorder;
+    theme.popupBorder = kThinBorder;
+    theme.tabBorder = kNoBorder;
+    theme.fontSizePx = kStoneFontSizePx;
+    theme.iconSizePx = kStoneFontSizePx;
+    return theme;
+}
+
 Theme DarkTheme() {
     ImGuiStyle style;
     ImGui::StyleColorsDark(&style);
@@ -300,9 +414,11 @@ Core::Result<Theme> ParseTheme(std::string_view json) {
         const std::string text = name != nullptr ? name : ""; // a copy: the document is freed below
         if (text == kThemeBaseLight) {
             reader.theme = LightTheme();
+        } else if (text == kThemeBaseStone) {
+            reader.theme = StoneTheme();
         } else if (text != kThemeBaseDark) {
             yyjson_doc_free(document);
-            return Core::Fail(std::format("{}: \"{}\" is not dark or light", kThemeBaseKey, text));
+            return Core::Fail(std::format("{}: \"{}\" is not stone, dark or light", kThemeBaseKey, text));
         }
     }
     reader.Members(root, {}, [&](std::string_view key, yyjson_val *value) {

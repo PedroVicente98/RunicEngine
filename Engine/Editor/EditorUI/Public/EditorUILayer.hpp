@@ -2,7 +2,8 @@
 
 // The RunicEditor's shell (EDT-1; RunicDocs › Standalone runtime and editor › The editor): an Application layer that
 // owns the editor's ImGui context, its render device and its main screen. Each frame it draws the custom title bar
-// with the menus, a dock space over the rest of the window and every open panel in it, themed; then it renders the
+// (the Runic mark, the menus, the open document's title and the window's buttons, fixed, in the theme's colors) with
+// the menus, a dock space over the rest of the window and every open panel in it, themed; then it renders the
 // main window and every panel dragged out of it, each in its own OS window with its own swapchain (multi-viewport, on
 // by default). The layout is saved per user, by name. No ImGui, SDL or Vulkan type appears here.
 //
@@ -31,7 +32,7 @@ struct EditorUILayerSpec {
     // its frames without drawing (the tests' path).
     Window::WindowLayer *window = nullptr;
     std::string applicationName = "RunicEditor";
-    Theme theme = DarkTheme();
+    Theme theme = StoneTheme();
     // Where layouts are saved; empty: UserEditorFolder()/layouts.
     std::filesystem::path layoutFolder;
     // Panels dragged out of the main window become OS windows. Off where the window system cannot place windows
@@ -42,6 +43,15 @@ struct EditorUILayerSpec {
     bool customTitleBar = true;
     Renderer::Validation validation = Renderer::kDefaultValidation; // the device's validation layer
 };
+
+// What a file dialog hands back: the path picked (FileDialogs, below).
+using FileDialogChosen = std::function<void(const std::filesystem::path &chosen)>;
+// The shell's file dialog as a function a panel of another module keeps (ProjectManager's panel).
+using FileDialogOpener = std::function<bool(const Window::FileDialogSpec &spec, FileDialogChosen chosen)>;
+
+// The title bar the editor draws (VS Code's and Godot's shape): its height and the window buttons' width, in pixels.
+inline constexpr float kTitleBarHeightPx = 34.0f;
+inline constexpr float kTitleBarButtonWidthPx = 46.0f;
 
 // What a frame of the shell did: the tests' and the program's checks.
 struct EditorFrameStats {
@@ -80,6 +90,15 @@ class EditorUILayer final : public Application::Layer {
     void FloatPanel(std::string_view id, float x, float y, float width, float height);
     // Runs the shell's menus' commands that are not panels': called with "File/Quit" and others the program adds.
     void AddMenuItem(std::string path, std::function<void()> action);
+
+    // What the editor has open (a project's name), shown in the middle of the title bar and in the OS window's title
+    // as "<title> — <applicationName>"; empty shows the application's name alone.
+    void SetDocumentTitle(std::string title);
+
+    // Opens the system's file dialog over the editor's window. chosen runs later on the main thread, at the start of
+    // a frame, with the path picked; never when the user cancels. False without a window (the tests): the caller then
+    // keeps its typed path.
+    bool ShowFileDialog(const Window::FileDialogSpec &spec, FileDialogChosen chosen);
 
     const EditorFrameStats &LastFrame() const noexcept;
     bool MultiViewportActive() const noexcept; // whether the window system allowed it

@@ -127,6 +127,20 @@ TEST(EditorTheme, TheDarkThemeIsImGuisDarkStyle) {
               dark.colors[static_cast<std::size_t>(ThemeColor::WindowBackground)]);
 }
 
+TEST(EditorTheme, StoneIsTheDefaultWithBeardedMonokaiStonesColors) {
+    const Theme stone = StoneTheme();
+    EXPECT_EQ(stone.name, "stone");
+    // Bearded Theme Monokai Stone's base #2A2D33 under the panels, its green for the check marks.
+    EXPECT_EQ(stone.colors[static_cast<std::size_t>(ThemeColor::PanelBackground)],
+              Math::Vec4(0x2A / 255.0f, 0x2D / 255.0f, 0x33 / 255.0f, 1.0f));
+    EXPECT_EQ(stone.colors[static_cast<std::size_t>(ThemeColor::CheckMark)], MonokaiAccents().green);
+    EXPECT_EQ(EditorUILayerSpec{}.theme.name, "stone");
+    const auto fromFile = ParseTheme(R"({"base": "stone", "colors": {"text": "#FFFFFF"}})");
+    ASSERT_TRUE(fromFile) << fromFile.GetError().message;
+    EXPECT_EQ(fromFile.Value().colors[static_cast<std::size_t>(ThemeColor::PanelBackground)],
+              stone.colors[static_cast<std::size_t>(ThemeColor::PanelBackground)]);
+}
+
 TEST(EditorTheme, EveryTokenHasItsOwnKey) {
     std::map<std::string, int> keys;
     for (std::size_t i = 0; i < kThemeColorCount; ++i) {
@@ -175,7 +189,7 @@ TEST(EditorTheme, AFileThatCannotBeReadSaysWhereItIsWrong) {
     EXPECT_EQ(message(R"({"colors": {"text": "red"}})"), "colors.text: \"red\" is not #RRGGBB or #RRGGBBAA");
     EXPECT_EQ(message(R"({"colors": {"glow": "#FFFFFF"}})"), "colors.glow: not a color token");
     EXPECT_EQ(message(R"({"rounding": {"frame": -1}})"), "rounding.frame: below zero");
-    EXPECT_EQ(message(R"({"base": "sepia"})"), "base: \"sepia\" is not dark or light");
+    EXPECT_EQ(message(R"({"base": "sepia"})"), "base: \"sepia\" is not stone, dark or light");
     EXPECT_EQ(message(R"({"margins": {}})"), "margins: not a theme key");
     EXPECT_EQ(message(R"({"spacing": {"item_spacing": [1]}})"), "spacing.item_spacing: not two numbers");
 }

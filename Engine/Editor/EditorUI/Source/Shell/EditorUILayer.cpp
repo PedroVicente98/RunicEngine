@@ -6,6 +6,7 @@
 #include "Backend/ImGuiDeviceRenderer.hpp"
 #include "EditorIcons.hpp"
 #include "Log.hpp"
+#include "Shell/RunicMark.hpp"
 #include "Theme/ThemeStyle.hpp"
 #include "Window.hpp"
 
@@ -16,8 +17,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -41,10 +44,16 @@ constexpr float kSideDockRatio = 0.2f;
 constexpr float kBottomDockRatio = 0.25f;
 // The title bar: the window's edges resize it, the buttons are square.
 constexpr float kResizeBorderPx = 6.0f;
-constexpr float kTitleBarButtonScale = 2.0f; // a button is this many font heights wide
 constexpr const char *kImGuiTabIdName = "#TAB"; // ImGui 1.93.1 names a window's tab with it
-constexpr float kTitleBarButtons = 3.0f;     // minimize, maximize, close
-constexpr const char *kTitleGap = " ";
+constexpr float kTitleBarButtons = 3.0f;        // minimize, maximize, close
+constexpr float kTitleMenuPaddingPx = 10.0f;    // a menu label's room left and right
+constexpr float kTitleEdgePx = 10.0f;           // between the mark and the window's edge, and around the title
+constexpr float kMarkScale = 1.35f;             // the mark is this many font heights
+constexpr float kMarkRounding = 0.22f;          // of its size
+constexpr float kMarkCellPxAt64 = 6.0f;         // a letter cell in the 64-pixel icon (RunicMark.cpp)
+constexpr float kLinePx = 1.0f;
+constexpr float kHalf = 0.5f;
+constexpr const char *kTitleJoin = " — ";
 constexpr char kMenuSeparator = '/';
 constexpr const char *kFileMenu = "File";
 constexpr const char *kWindowMenu = "Window";
@@ -104,6 +113,15 @@ struct EditorUILayer::Impl {
     std::vector<PendingFloat> pendingFloats;
     std::vector<std::pair<std::string, std::function<void()>>> menuItems;
     EditorFrameStats stats;
+
+    std::string documentTitle;
+    // File dialogs answer on any thread; their answers wait here for the next frame (shared: a dialog may answer
+    // after the layer is gone).
+    struct DialogAnswers {
+        std::mutex mutex;
+        std::vector<std::pair<FileDialogChosen, std::filesystem::path>> chosen;
+    };
+    std::shared_ptr<DialogAnswers> dialogAnswers = std::make_shared<DialogAnswers>();
 
     // The title bar's empty stretch, which drags the window (last frame's, in window coordinates).
     float titleBarHeight = 0.0f;
@@ -182,59 +200,142 @@ struct EditorUILayer::Impl {
 
     // ---- the frame ----
 
+    // The title bar (VS Code's and Godot's shape): fixed at the top, in the theme's title color, with the Runic mark,
+    // the menus, the open document's title in the middle and flat window buttons on the right, the close button red
+    // when hovered. ImGui's main menu bar holds it, so the menus open as every other menu does.
     void DrawTitleBar() {
-        if (!ImGui::BeginMainMenuBar()) {
+        const ImGuiStyle &style = ImGui::GetStyle();
+        const float fontSize = ImGui::GetFontSize();
+        const float verticalPadding = std::max(0.0f, (kTitleBarHeightPx - fontSize) * kHalf);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(kTitleMenuPaddingPx, verticalPadding));
+        ImGui::PushStyleColor(ImGuiCol_MenuBarBg, Color(ThemeColor::TitleBar));
+        const bool open = ImGui::BeginMainMenuBar();
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
+        if (!open) {
             return;
         }
-        ImGui::TextUnformatted((IconText(kIconBox) + kTitleGap + spec.applicationName).c_str());
-        if (ImGui::BeginMenu(kFileMenu)) {
+        ImGuiWindow *bar = ImGui::GetCurrentWindow();
+        ImDrawList *draw = ImGui::GetWindowDrawList();
+        const ImVec2 barMin = bar->Pos;
+        const ImVec2 barMax = bar->Pos + bar->Size;
+        titleBarHeight = bar->Size.y;
+
+        // The mark: a green rounded square with the R.
+        const float markSize = std::round(fontSize * kMarkScale);
+        const ImVec2 markMin(barMin.x + kTitleEdgePx, barMin.y + std::round((bar->Size.y - markSize) * kHalf));
+        DrawMark(draw, markMin, markSize);
+        ImGui::SetCursorScreenPos(ImVec2(markMin.x + markSize + kTitleEdgePx, barMin.y));
+
+        // Menus: their labels in the bar's own padding.
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(kTitleMenuPaddingPx, verticalPadding));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(kTitleMenuPaddingPx, style.ItemSpacing.y));
+        const bool fileMenu = ImGui::BeginMenu(kFileMenu);
+        ImGui::PopStyleVar(2);
+        if (fileMenu) {
             DrawMenuItems(kFileMenu);
             if (ImGui::MenuItem(kQuitItem) && layers != nullptr) {
                 layers->RequestStop(Application::kCleanExit);
             }
             ImGui::EndMenu();
         }
-        if (ImGui::BeginMenu(kWindowMenu)) {
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(kTitleMenuPaddingPx, verticalPadding));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(kTitleMenuPaddingPx, style.ItemSpacing.y));
+        const bool windowMenu = ImGui::BeginMenu(kWindowMenu);
+        ImGui::PopStyleVar(2);
+        if (windowMenu) {
             for (std::size_t i = 0; i < panels.Count(); ++i) {
                 const PanelSpec &panel = panels.At(i).Spec();
                 const std::string label = panel.menu.empty() ? panel.title : panel.menu;
-                bool open = panels.IsOpen(panel.id);
-                if (ImGui::MenuItem(label.c_str(), nullptr, &open)) {
-                    panels.SetOpen(panel.id, open);
+                bool panelOpen = panels.IsOpen(panel.id);
+                if (ImGui::MenuItem(label.c_str(), nullptr, &panelOpen)) {
+                    panels.SetOpen(panel.id, panelOpen);
                 }
             }
             DrawMenuItems(kWindowMenu);
             ImGui::EndMenu();
         }
-        if (ImGui::BeginMenu(kLayoutMenu)) {
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(kTitleMenuPaddingPx, verticalPadding));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(kTitleMenuPaddingPx, style.ItemSpacing.y));
+        const bool layoutMenu = ImGui::BeginMenu(kLayoutMenu);
+        ImGui::PopStyleVar(2);
+        if (layoutMenu) {
             if (ImGui::MenuItem(kSaveLayoutItem)) {
                 SaveCurrent(kDefaultLayoutName);
             }
             DrawMenuItems(kLayoutMenu);
             ImGui::EndMenu();
         }
-        dragMinX = ImGui::GetCursorPosX();
-        titleBarHeight = ImGui::GetWindowHeight();
-        // The buttons end at the menu bar's content edge; the spaces between them count too.
-        const float contentEdge = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-        dragMaxX = contentEdge;
+        const float menusEnd = ImGui::GetCursorScreenPos().x;
+        dragMinX = menusEnd - barMin.x;
+
+        // The window's buttons, flat, the full height of the bar.
+        const float buttonsWidth = customTitleBar ? kTitleBarButtonWidthPx * kTitleBarButtons : 0.0f;
+        const float buttonsStart = barMax.x - buttonsWidth;
+        dragMaxX = buttonsStart - barMin.x;
         if (customTitleBar) {
-            const float button = ImGui::GetFontSize() * kTitleBarButtonScale;
-            const float spacing = ImGui::GetStyle().ItemSpacing.x;
-            dragMaxX = contentEdge - button * kTitleBarButtons - spacing * (kTitleBarButtons - 1);
-            ImGui::SetCursorPosX(dragMaxX);
-            if (ImGui::Button(IconText(kIconMinus).c_str(), ImVec2(button, 0.0f))) {
+            const ImVec2 size(kTitleBarButtonWidthPx, bar->Size.y);
+            if (WindowButton(draw, "##minimize", ImVec2(buttonsStart, barMin.y), size, kIconMinus, false)) {
                 window->Minimize();
             }
-            if (ImGui::Button(IconText(window->IsMaximized() ? kIconMinimize : kIconMaximize).c_str(),
-                              ImVec2(button, 0.0f))) {
+            if (WindowButton(draw, "##maximize", ImVec2(buttonsStart + size.x, barMin.y), size,
+                             window->IsMaximized() ? kIconMinimize : kIconMaximize, false)) {
                 window->ToggleMaximized();
             }
-            if (ImGui::Button(IconText(kIconX).c_str(), ImVec2(button, 0.0f)) && layers != nullptr) {
+            if (WindowButton(draw, "##close", ImVec2(buttonsStart + size.x * 2.0f, barMin.y), size, kIconX, true) &&
+                layers != nullptr) {
                 layers->RequestStop(Application::kCleanExit);
             }
         }
+
+        // The title in the middle of the bar, when it fits between the menus and the buttons.
+        const std::string title =
+            documentTitle.empty() ? spec.applicationName : documentTitle + kTitleJoin + spec.applicationName;
+        const ImVec2 titleSize = ImGui::CalcTextSize(title.c_str());
+        float titleX = barMin.x + (bar->Size.x - titleSize.x) * kHalf;
+        titleX = std::max(titleX, menusEnd + kTitleEdgePx);
+        if (titleX + titleSize.x + kTitleEdgePx <= buttonsStart) {
+            draw->AddText(ImVec2(titleX, barMin.y + (bar->Size.y - titleSize.y) * kHalf),
+                          ImGui::GetColorU32(Color(ThemeColor::TextDisabled)), title.c_str());
+        }
+        // The line under the bar.
+        draw->AddLine(ImVec2(barMin.x, barMax.y - kLinePx), ImVec2(barMax.x, barMax.y - kLinePx),
+                      ImGui::GetColorU32(Color(ThemeColor::Border)), kLinePx);
         ImGui::EndMainMenuBar();
+    }
+
+    ImVec4 Color(ThemeColor token) const { return Detail::ToImGui(theme.colors[static_cast<std::size_t>(token)]); }
+
+    void DrawMark(ImDrawList *draw, ImVec2 min, float size) const {
+        const ThemeAccents accents = MonokaiAccents();
+        draw->AddRectFilled(min, ImVec2(min.x + size, min.y + size), ImGui::GetColorU32(Detail::ToImGui(accents.green)),
+                            size * kMarkRounding);
+        const float cell = size / static_cast<float>(Detail::kMarkIconPx) * kMarkCellPxAt64;
+        const float left = min.x + (size - cell * Detail::kMarkLetterColumns) * kHalf;
+        const float top = min.y + (size - cell * Detail::kMarkLetterRows) * kHalf;
+        const ImU32 letter = ImGui::GetColorU32(Color(ThemeColor::WindowBackground));
+        for (std::uint32_t row = 0; row < Detail::kMarkLetterRows; ++row) {
+            for (std::uint32_t column = 0; column < Detail::kMarkLetterColumns; ++column) {
+                if (Detail::kMarkLetter[row][column] == '#') {
+                    const ImVec2 a(left + cell * static_cast<float>(column), top + cell * static_cast<float>(row));
+                    draw->AddRectFilled(a, ImVec2(a.x + cell, a.y + cell), letter);
+                }
+            }
+        }
+    }
+
+    // A flat window button: nothing until hovered, then the theme's raised color (red for close).
+    bool WindowButton(ImDrawList *draw, const char *id, ImVec2 min, ImVec2 size, char32_t icon, bool closes) const {
+        ImGui::SetCursorScreenPos(min);
+        const bool pressed = ImGui::InvisibleButton(id, size);
+        if (ImGui::IsItemHovered()) {
+            const ImVec4 hover = closes ? Detail::ToImGui(MonokaiAccents().red) : Color(ThemeColor::FrameHovered);
+            draw->AddRectFilled(min, min + size, ImGui::GetColorU32(hover));
+        }
+        const std::string text = IconText(icon);
+        const ImVec2 textSize = ImGui::CalcTextSize(text.c_str());
+        draw->AddText(min + (size - textSize) * kHalf, ImGui::GetColorU32(Color(ThemeColor::Text)), text.c_str());
+        return pressed;
     }
 
     // The items the program added under a menu ("File/Open project").
@@ -425,6 +526,32 @@ void EditorUILayer::AddMenuItem(std::string path, std::function<void()> action) 
     m_Impl->menuItems.emplace_back(std::move(path), std::move(action));
 }
 
+void EditorUILayer::SetDocumentTitle(std::string title) {
+    m_Impl->documentTitle = std::move(title);
+    if (m_Impl->window != nullptr) {
+        m_Impl->window->SetTitle(m_Impl->documentTitle.empty()
+                                     ? m_Impl->spec.applicationName
+                                     : m_Impl->documentTitle + kTitleJoin + m_Impl->spec.applicationName);
+    }
+}
+
+bool EditorUILayer::ShowFileDialog(const Window::FileDialogSpec &spec, FileDialogChosen chosen) {
+    if (m_Impl->window == nullptr) {
+        return false;
+    }
+    std::shared_ptr<Impl::DialogAnswers> answers = m_Impl->dialogAnswers;
+    m_Impl->window->ShowFileDialog(spec, [answers, chosen = std::move(chosen)](Window::FileDialogResult result) {
+        if (!result.error.empty()) {
+            RUNIC_LOG_WARNING("RUNIC: editor: the file dialog did not open: {}", result.error);
+        }
+        if (result.path) {
+            const std::lock_guard lock(answers->mutex);
+            answers->chosen.emplace_back(chosen, std::filesystem::path(*result.path));
+        }
+    });
+    return true;
+}
+
 const EditorFrameStats &EditorUILayer::LastFrame() const noexcept { return m_Impl->stats; }
 bool EditorUILayer::MultiViewportActive() const noexcept { return m_Impl->multiViewport; }
 bool EditorUILayer::CustomTitleBarActive() const noexcept { return m_Impl->customTitleBar; }
@@ -496,6 +623,7 @@ Core::Result<void> EditorUILayer::OnAttach(Application::LayerContext &context) {
             platform.Renderer_DestroyWindow = &Impl::DestroyViewportScreen;
             impl.multiViewport = true;
         }
+        static_cast<void>(impl.window->SetIcon(Detail::RunicMarkIcon()));
         if (impl.spec.customTitleBar) {
             Impl *self = &impl;
             impl.customTitleBar =
@@ -589,6 +717,17 @@ void EditorUILayer::OnUpdate(const Application::FrameTime &time) {
     impl.frameUploaded = false;
     if (impl.context == nullptr) {
         return;
+    }
+    {
+        // The file dialogs' answers, on the main thread before the frame's panels draw.
+        std::vector<std::pair<FileDialogChosen, std::filesystem::path>> answered;
+        {
+            const std::lock_guard lock(impl.dialogAnswers->mutex);
+            answered.swap(impl.dialogAnswers->chosen);
+        }
+        for (auto &[chosen, path] : answered) {
+            chosen(path);
+        }
     }
     Impl::Current current(impl.context);
     ImGuiIO &io = ImGui::GetIO();
