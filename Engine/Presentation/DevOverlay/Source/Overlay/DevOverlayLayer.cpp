@@ -13,6 +13,7 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <cstdio>
 #include <functional>
 #include <optional>
 #include <variant>
@@ -34,12 +35,36 @@ constexpr ImVec2 kPagePosition{10.0f, 10.0f};
 // The trace window (DEV-4): a row per thread, a line per zone depth.
 constexpr const char *kTraceTitle = "Trace";
 constexpr ImVec2 kTracePosition{360.0f, 10.0f};
-constexpr ImVec2 kTraceSize{620.0f, 260.0f};
+constexpr ImVec2 kTraceSize{640.0f, 340.0f};
 constexpr float kTraceRefreshSeconds = 0.5f; // the trace shows one frame this long, so it can be read
 constexpr float kMinimumWindowPx = 120.0f;
 constexpr float kScreenMarginPx = 10.0f;
 constexpr const char *kTraceRowsId = "trace_rows";
 constexpr const char *kPauseLabel = "Pause";
+constexpr const char *kWholeFrameLabel = "Whole frame";
+constexpr const char *kWholeFrameHelp =
+    "Off: the window spans the part of the frame with work, from the first zone's start to the last one's end. On: "
+    "the whole frame, the wait for the display included.";
+constexpr const char *kZoneTableId = "trace_zones";
+constexpr const char *kZoneColumn = "Zone";
+constexpr const char *kThreadColumn = "Thread";
+constexpr const char *kStartColumn = "Start ms";
+constexpr const char *kTimeColumn = "Time ms";
+constexpr const char *kShareColumn = "% frame";
+constexpr int kZoneColumns = 5;
+constexpr float kNumberColumnPx = 70.0f;
+constexpr float kThreadColumnPx = 90.0f;
+constexpr float kTraceThreadNamePx = 72.0f; // the timeline's left column, for the threads' names
+constexpr float kRulerHeight = 18.0f;
+constexpr float kRulerTickPx = 5.0f;
+constexpr float kRulerSpacingPx = 70.0f;  // the ruler's marks are at least this far apart
+constexpr float kRowGapPx = 4.0f;         // between two threads' rows
+constexpr float kBarGapPx = 1.0f;         // between two bars that touch
+constexpr float kZoneIndentPx = 12.0f;    // per depth in the zone table
+constexpr float kTimelineMaxShare = 0.5f; // the timeline takes at most this share of the window's height
+constexpr float kPercent = 100.0f;
+constexpr ImU32 kRulerLine = IM_COL32(255, 255, 255, 60);
+constexpr ImU32 kRowLine = IM_COL32(255, 255, 255, 25);
 constexpr float kTraceLineHeight = 18.0f;
 constexpr float kTraceLabelPadding = 3.0f;       // between a bar's edge and its name
 constexpr float kTraceLabelMinimumWidth = 24.0f; // a narrower bar shows its name only on hover
@@ -123,6 +148,7 @@ struct DevOverlayLayer::Impl {
     Core::CpuFrame shownTrace; // the frame the trace window shows
     float traceAge = 0.0f;     // seconds it has been shown
     bool tracePaused = false;
+    bool traceWholeFrame = false; // the window spans the frame's work, not its wait for the display
 
     // Makes this overlay's context ImGui's current one for the scope (the editor may have its own).
     struct Current {
@@ -182,6 +208,96 @@ struct DevOverlayLayer::Impl {
         ImGui::End();
     }
 
+    // The bars: a name column, then a ruler and one row per thread, inside the window's width.
+    void DrawTimeline(const Core::CpuFrame &trace, const Detail::TraceSpan &span) {
+        const float width = ImGui::GetContentRegionAvail().x - kTraceThreadNamePx;
+        if (width <= 0.0f) {
+            return;
+        }
+        const std::vector<Detail::TraceRow> rows = Detail::LayOutTrace(trace, width, span);
+        float height = kRulerHeight;
+        for (const Detail::TraceRow &row : rows) {
+            height += float(std::max(row.lines, 1u)) * kTraceLineHeight + kRowGapPx;
+        }
+        const float shown = std::min(height, ImGui::GetContentRegionAvail().y * kTimelineMaxShare);
+        ImGui::BeginChild(kTraceRowsId, {0.0f, shown});
+        ImDrawList &draw = *ImGui::GetWindowDrawList();
+        const ImVec2 top = ImGui::GetCursorScreenPos();
+        const float left = top.x + kTraceThreadNamePx;
+        // The ruler: milliseconds from the span's start.
+        for (const Detail::RulerTick &tick : Detail::RulerTicks(span, width, kRulerSpacingPx)) {
+            const float x = left + tick.x;
+            draw.AddLine({x, top.y + kRulerHeight - kRulerTickPx}, {x, top.y + height}, kRulerLine);
+            char label[32];
+            std::snprintf(label, sizeof(label), "%.3g ms", tick.milliseconds);
+            draw.AddText({x + kTraceLabelPadding, top.y}, ImGui::GetColorU32(ImGuiCol_TextDisabled), label);
+        }
+        float y = top.y + kRulerHeight;
+        for (const Detail::TraceRow &row : rows) {
+            frame.traceThreads++;
+            const float rowHeight = float(std::max(row.lines, 1u)) * kTraceLineHeight;
+            draw.AddLine({top.x, y}, {left + width, y}, kRowLine);
+            const ImVec4 nameClip{top.x, y, left - kTraceLabelPadding, y + rowHeight};
+            draw.AddText(nullptr, 0.0f, {top.x, y + 1.0f}, ImGui::GetColorU32(ImGuiCol_Text), row.thread.data(),
+                         row.thread.data() + row.thread.size(), 0.0f, &nameClip);
+            if (row.dropped > 0 && ImGui::IsMouseHoveringRect({top.x, y}, {left, y + rowHeight})) {
+                ImGui::SetTooltip("%u zones not kept", row.dropped);
+            }
+            for (const Detail::TraceBar &bar : row.bars) {
+                frame.traceZones++;
+                const ImVec2 min{left + bar.x0, y + float(bar.depth) * kTraceLineHeight};
+                const ImVec2 max{left + std::max(bar.x1 - kBarGapPx, bar.x0 + Detail::kMinimumBarWidth),
+                                 min.y + kTraceLineHeight - kBarGapPx};
+                draw.AddRectFilled(min, max, BarColor(bar.name));
+                if (max.x - min.x >= kTraceLabelMinimumWidth) {
+                    const ImVec4 clip{min.x, min.y, max.x - kTraceLabelPadding, max.y};
+                    draw.AddText(nullptr, 0.0f, {min.x + kTraceLabelPadding, min.y + 1.0f}, kBarText, bar.name.data(),
+                                 bar.name.data() + bar.name.size(), 0.0f, &clip);
+                }
+                if (ImGui::IsMouseHoveringRect(min, max)) {
+                    ImGui::SetTooltip("%.*s  %.3f ms", int(bar.name.size()), bar.name.data(), bar.milliseconds);
+                }
+            }
+            y += rowHeight + kRowGapPx;
+        }
+        ImGui::Dummy({kTraceThreadNamePx + width, height});
+        ImGui::EndChild();
+    }
+
+    // Every zone of the frame as a table: what the bars show, with its numbers, readable at any length.
+    void DrawZoneTable(const Core::CpuFrame &trace, double frameMs) {
+        constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
+                                           ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable |
+                                           ImGuiTableFlags_SizingFixedFit;
+        if (!ImGui::BeginTable(kZoneTableId, kZoneColumns, kFlags)) {
+            return;
+        }
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableSetupColumn(kZoneColumn, ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(kThreadColumn, ImGuiTableColumnFlags_WidthFixed, kThreadColumnPx);
+        ImGui::TableSetupColumn(kStartColumn, ImGuiTableColumnFlags_WidthFixed, kNumberColumnPx);
+        ImGui::TableSetupColumn(kTimeColumn, ImGuiTableColumnFlags_WidthFixed, kNumberColumnPx);
+        ImGui::TableSetupColumn(kShareColumn, ImGuiTableColumnFlags_WidthFixed, kNumberColumnPx);
+        ImGui::TableHeadersRow();
+        for (const Detail::TraceEntry &entry : Detail::ListZones(trace)) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::Indent(float(entry.depth) * kZoneIndentPx + kZoneIndentPx);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(BarColor(entry.name)), "%.*s", int(entry.name.size()),
+                               entry.name.data());
+            ImGui::Unindent(float(entry.depth) * kZoneIndentPx + kZoneIndentPx);
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(entry.thread.data(), entry.thread.data() + entry.thread.size());
+            ImGui::TableNextColumn();
+            ImGui::Text("%.3f", entry.startMilliseconds);
+            ImGui::TableNextColumn();
+            ImGui::Text("%.3f", entry.milliseconds);
+            ImGui::TableNextColumn();
+            ImGui::Text("%.1f", frameMs > 0.0 ? entry.milliseconds / frameMs * double(kPercent) : 0.0);
+        }
+        ImGui::EndTable();
+    }
+
     void DrawTrace() {
         if (spec.timeline == nullptr) {
             return;
@@ -195,39 +311,20 @@ struct DevOverlayLayer::Impl {
         }
         const Core::CpuFrame &trace = shownTrace;
         if (BeginOverlayWindow(kTraceTitle, kTracePosition, kTraceSize, ImGuiWindowFlags_None)) {
-            ImGui::Text("CPU frame %llu: %.2f ms", static_cast<unsigned long long>(trace.index),
-                        std::chrono::duration<double, std::milli>(trace.length).count());
+            const Detail::TraceSpan span = traceWholeFrame ? Detail::WholeFrame(trace) : Detail::WorkSpan(trace);
+            const double frameMs = std::chrono::duration<double, std::milli>(trace.length).count();
+            const double spanMs = std::chrono::duration<double, std::milli>(span.end - span.begin).count();
+            ImGui::Text("Frame %llu: %.2f ms, work %.2f ms", static_cast<unsigned long long>(trace.index), frameMs,
+                        spanMs);
             ImGui::SameLine();
             ImGui::Checkbox(kPauseLabel, &tracePaused);
-            // The rows scroll inside the window, at the window's width: they never draw past its edges.
-            ImGui::BeginChild(kTraceRowsId);
-            const float width = ImGui::GetContentRegionAvail().x;
-            for (const Detail::TraceRow &row : Detail::LayOutTrace(trace, width)) {
-                frame.traceThreads++;
-                if (row.dropped > 0) {
-                    ImGui::Text("%.*s (%u zones not kept)", int(row.thread.size()), row.thread.data(), row.dropped);
-                } else {
-                    ImGui::Text("%.*s", int(row.thread.size()), row.thread.data());
-                }
-                const ImVec2 origin = ImGui::GetCursorScreenPos();
-                ImDrawList &draw = *ImGui::GetWindowDrawList();
-                for (const Detail::TraceBar &bar : row.bars) {
-                    frame.traceZones++;
-                    const ImVec2 min{origin.x + bar.x0, origin.y + float(bar.depth) * kTraceLineHeight};
-                    const ImVec2 max{origin.x + bar.x1, min.y + kTraceLineHeight - 1.0f};
-                    draw.AddRectFilled(min, max, BarColor(bar.name));
-                    if (max.x - min.x >= kTraceLabelMinimumWidth) {
-                        const ImVec4 clip{min.x, min.y, max.x - kTraceLabelPadding, max.y};
-                        draw.AddText(nullptr, 0.0f, {min.x + kTraceLabelPadding, min.y + 1.0f}, kBarText,
-                                     bar.name.data(), bar.name.data() + bar.name.size(), 0.0f, &clip);
-                    }
-                    if (ImGui::IsMouseHoveringRect(min, max)) {
-                        ImGui::SetTooltip("%.*s  %.3f ms", int(bar.name.size()), bar.name.data(), bar.milliseconds);
-                    }
-                }
-                ImGui::Dummy({width, float(row.lines) * kTraceLineHeight});
+            ImGui::SameLine();
+            ImGui::Checkbox(kWholeFrameLabel, &traceWholeFrame);
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", kWholeFrameHelp);
             }
-            ImGui::EndChild();
+            DrawTimeline(trace, span);
+            DrawZoneTable(trace, frameMs);
         }
         ImGui::End();
     }
