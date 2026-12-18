@@ -38,10 +38,14 @@ class PhysicsPanel final : public EditorUI::Panel {
     const ServerViewSettings &ServerView() const noexcept { return m_ServerView; }
     ServerViewSettings &ServerView() noexcept { return m_ServerView; }
 
-    // "Pick a body in the viewport": true from the button until the viewport's next click (FinishPick).
-    bool IsPicking() const noexcept { return m_Picking; }
+    // Whether the viewport's next click picks a body. "Select with a click" (on by default since 18 December 2026,
+    // the owner's usability pass) keeps it true; off, the "Pick a body" button makes it true until one click.
+    bool IsPicking() const noexcept { return m_ClickSelects || m_Picking; }
     void StartPick() noexcept { m_Picking = true; }
-    // The viewport's click picked body (none: it met nothing): it becomes the selection, and the pick ends.
+    bool ClickSelects() const noexcept { return m_ClickSelects; }
+    void SetClickSelects(bool on) noexcept { m_ClickSelects = on; }
+    // The viewport's click picked body (none: it met nothing, and the selection clears): it becomes the selection,
+    // and a one-click pick ends.
     void FinishPick(Physics::BodyHandle body) noexcept;
 
     // What the last Draw listed.
@@ -54,6 +58,7 @@ class PhysicsPanel final : public EditorUI::Panel {
     ServerViewSettings m_ServerView;
     bool m_ServerViewOn = true;
     bool m_Picking = false;
+    bool m_ClickSelects = true;
     std::size_t m_Listed = 0;
 };
 

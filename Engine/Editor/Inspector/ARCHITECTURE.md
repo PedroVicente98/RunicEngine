@@ -29,6 +29,7 @@ Namespace `Runic::Inspector`.
 | --- | --- | --- |
 | `PhysicsPanelModel.hpp` | `PhysicsSummary`, `InspectedProperty`, `InspectedBody`, the property names `kBody...Property`, `ServerViewSettings`, `ServerViewStats`, `PhysicsPanelModel` (`Summary`, `Bodies`, `Inspect`, `Pick`, `Select`, `Selected`, `DrawServerView`); the defaults `kDefaultBodyListLimit` (500), `kDefaultInspectRadiusM` (250 m), `kDefaultPickDistanceM` (1 km), `kSelectedBodyColor`, `kSelectionPaddingM` | EDT-3 |
 | `PhysicsPanel.hpp` | `PhysicsPanel` (an `EditorUI::Panel`: `ServerViewOn`, `SetServerViewOn`, `ServerView`, `IsPicking`, `StartPick`, `FinishPick`, `ListedBodies`), `ViewCenter`, `kPhysicsPanelId` (`engine:physics`), `kPhysicsPanelTitle`, `kPhysicsPanelMenu` | EDT-3 |
+| `PhysicsPanel.hpp` | `PhysicsPanel::ClickSelects`, `SetClickSelects`: "Select with a click in the viewport", on by default (every viewport click picks; off, the "Pick a body" button arms one click); the shapes and the selected body's values can be selected and copied | 18 December 2026 |
 
 **The inspection rule:** an inspector reads a `SimulationRuntime` between its steps, on the thread that steps it, and
 never changes it; what it selects is its own. Every position it shows is a 64-bit world position, never a float offset.

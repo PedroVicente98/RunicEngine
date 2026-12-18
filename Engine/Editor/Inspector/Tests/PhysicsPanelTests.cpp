@@ -102,6 +102,10 @@ TEST_F(PhysicsPanelTest, APickInTheViewportSelectsTheBody) {
     World world;
     PhysicsPanelModel model(world.runtime);
     PhysicsPanel panel(model, [] { return kFarAway; });
+    // A click selects by default; turned off, the "Pick a body" button arms one click.
+    EXPECT_TRUE(panel.ClickSelects());
+    EXPECT_TRUE(panel.IsPicking());
+    panel.SetClickSelects(false);
     EXPECT_FALSE(panel.IsPicking());
     panel.StartPick();
     EXPECT_TRUE(panel.IsPicking());
@@ -118,4 +122,9 @@ TEST_F(PhysicsPanelTest, APickInTheViewportSelectsTheBody) {
     panel.StartPick();
     panel.FinishPick({});
     EXPECT_FALSE(model.Selected().IsValid());
+    // With a click selecting, every click picks and picking stays on.
+    panel.SetClickSelects(true);
+    panel.FinishPick(picked);
+    EXPECT_TRUE(panel.IsPicking());
+    EXPECT_EQ(model.Selected(), world.second);
 }

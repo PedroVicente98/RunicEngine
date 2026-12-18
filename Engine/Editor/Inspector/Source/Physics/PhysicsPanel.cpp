@@ -10,6 +10,7 @@
 #include <imgui.h>
 
 #include "EditorIcons.hpp"
+#include "EditorWidgets.hpp"
 
 namespace Runic::Inspector {
 
@@ -21,6 +22,9 @@ constexpr const char *kServerViewLabel = "See what the server sees";
 constexpr const char *kOverVisualsLabel = "Over the visuals";
 constexpr const char *kFacesLabel = "Faces";
 constexpr const char *kPickLabel = "Pick a body in the viewport";
+constexpr const char *kClickSelectsLabel = "Select with a click in the viewport";
+constexpr const char *kShapeIdSuffix = "_shape";
+constexpr const char *kSelectedLabelId = "selected_body";
 constexpr const char *kPickingText = "Click a body in the viewport...";
 constexpr const char *kBodiesHeader = "Bodies near the camera";
 constexpr const char *kSelectedHeader = "Selected body";
@@ -71,10 +75,14 @@ void PhysicsPanel::Draw() {
     ImGui::SameLine();
     ImGui::Checkbox(kFacesLabel, &m_ServerView.faces);
     ImGui::EndDisabled();
-    if (m_Picking) {
-        ImGui::TextUnformatted(kPickingText);
-    } else if (ImGui::Button(kPickLabel)) {
-        StartPick();
+    ImGui::Checkbox(kClickSelectsLabel, &m_ClickSelects);
+    if (!m_ClickSelects) {
+        ImGui::SameLine();
+        if (m_Picking) {
+            ImGui::TextUnformatted(kPickingText);
+        } else if (ImGui::Button(kPickLabel)) {
+            StartPick();
+        }
     }
 
     const Physics::BodyHandle selected = m_Model.Selected();
@@ -95,7 +103,7 @@ void PhysicsPanel::Draw() {
                 m_Model.Select(body);
             }
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(inspected.shape.c_str());
+            EditorUI::SelectableText(inspected.label + kShapeIdSuffix, inspected.shape);
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(inspected.motion.c_str());
         }
@@ -109,7 +117,7 @@ void PhysicsPanel::Draw() {
         return;
     }
     const InspectedBody inspected = m_Model.Inspect(shown);
-    ImGui::TextUnformatted(inspected.label.c_str());
+    EditorUI::SelectableText(kSelectedLabelId, inspected.label);
     if (ImGui::BeginTable(kPropertiesTable, kPropertyColumns, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
         ImGui::TableSetupColumn(kPropertyColumn);
         ImGui::TableSetupColumn(kValueColumn);
@@ -118,7 +126,7 @@ void PhysicsPanel::Draw() {
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(property.name.c_str());
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(property.value.c_str());
+            EditorUI::SelectableText(property.name, property.value); // copied with Ctrl+C or the right-click menu
         }
         ImGui::EndTable();
     }
