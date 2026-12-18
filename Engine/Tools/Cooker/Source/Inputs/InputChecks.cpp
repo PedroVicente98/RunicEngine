@@ -60,7 +60,7 @@ void CheckAsset(const InputAsset &asset, std::vector<std::string> &problems) {
         problems.push_back(std::format("{}: asset {} {}", asset.source, asset.name.Text(), what));
     };
     if (!asset.id.IsValid()) {
-        problem("has no asset ID (Godot gives every imported file a UID)");
+        problem("has no asset ID (its .runicmeta gives one)");
     }
     if (Triangles(asset.surfaces) == 0) {
         problem("has no triangles");
@@ -71,28 +71,9 @@ void CheckAsset(const InputAsset &asset, std::vector<std::string> &problems) {
         }
     }
     for (std::size_t i = 0; i < asset.collisionMeshes.size(); ++i) {
-        if (const std::string fault = MeshFault(asset.collisionMeshes[i]); !fault.empty()) {
-            problem(std::format("has a collision mesh {} with {}", i, fault));
+        if (const std::string fault = MeshFault(asset.collisionMeshes[i].mesh); !fault.empty()) {
+            problem(std::format("has a collision mesh {} ({}) with {}", i, asset.collisionMeshes[i].node, fault));
         }
-    }
-    switch (asset.collision) {
-    case CollisionSource::None:
-    case CollisionSource::VisualMesh:
-        break;
-    case CollisionSource::CollisionMeshes:
-        if (Triangles(asset.collisionMeshes) == 0) {
-            problem("asks for its collision meshes, and none came with it (a collision-only mesh "
-                    "is named after the convention, ending in -rcol)");
-        }
-        break;
-    case CollisionSource::ConvexHull:
-        problem("asks for a convex hull collision, which the Cooker does not make yet (Physics "
-                "has no convex shape): use the mesh itself or collision meshes");
-        break;
-    case CollisionSource::SimplifiedMesh:
-        problem("asks for a simplified collision mesh, which needs meshoptimizer (not in this "
-                "build yet): use the mesh itself or collision meshes");
-        break;
     }
 }
 
@@ -118,11 +99,10 @@ void CheckScene(const CookScene &scene, std::vector<std::string> &problems) {
             problem(placement.node, "has a position or a rotation that is not finite (or not a "
                                     "rotation)");
         }
-        if (!Finite(placement.scale) || placement.scale.x <= 0.0f || placement.scale.y <= 0.0f ||
-            placement.scale.z <= 0.0f) {
+        if (!Finite(placement.scale) || placement.scale.x == 0.0f || placement.scale.y == 0.0f ||
+            placement.scale.z == 0.0f) {
             problem(placement.node,
-                    std::format("has the scale ({}, {}, {}): each part must be positive (a "
-                                "mirrored placement is not cooked yet)",
+                    std::format("has the scale ({}, {}, {}): no part may be zero (a negative one mirrors)",
                                 placement.scale.x, placement.scale.y, placement.scale.z));
         }
     }

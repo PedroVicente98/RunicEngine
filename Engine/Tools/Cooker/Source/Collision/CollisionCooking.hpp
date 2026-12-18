@@ -23,10 +23,15 @@ struct CleanedMesh {
     std::uint64_t dropped = 0; // degenerate triangles
 };
 
-// The meshes' triangles as one mesh, each position scaled, then welded to the tolerance's grid,
+// The meshes' triangles as one mesh, each position scaled (a mirroring scale turns each triangle back to face out),
+// then welded to the tolerance's grid,
 // degenerate triangles dropped and unused vertices removed.
 CleanedMesh CleanCollision(std::span<const InputMesh> meshes, Math::Vec3 scale,
                            float weldToleranceM);
+
+// The mesh simplified by meshoptimizer (to a quarter of its triangles, no surface moved by more than 1% of the mesh's
+// size); its vertices kept, unused ones left for CleanCollision to drop.
+InputMesh SimplifyCollision(const InputMesh &mesh, std::uint64_t &removedTriangles);
 
 // The visual mesh: the surfaces as one, normals kept or computed (area-weighted), bounds.
 Assets::CookedMesh MergeVisual(std::span<const InputMesh> surfaces);

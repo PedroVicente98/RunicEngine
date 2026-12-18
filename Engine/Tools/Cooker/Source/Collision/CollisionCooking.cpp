@@ -9,6 +9,8 @@
 #include <limits>
 #include <unordered_map>
 
+#include <meshoptimizer.h>
+
 #include "PhysicsShapes.hpp"
 #include "PhysicsWorld.hpp"
 
@@ -41,6 +43,11 @@ struct GridPointHash {
     }
 };
 
+// Simplification: down to this share of the triangles, moving no surface more than this share of the mesh's size.
+constexpr float kSimplifyTargetShare = 0.25f;
+constexpr float kSimplifyMaxErrorShare = 0.01f;
+constexpr unsigned int kSimplifyOptions = 0;
+
 GridPoint ToGrid(Math::Vec3 p, float tolerance) {
     return {std::llround(static_cast<double>(p.x) / tolerance),
             std::llround(static_cast<double>(p.y) / tolerance),
@@ -56,6 +63,8 @@ CleanedMesh CleanCollision(std::span<const InputMesh> meshes, Math::Vec3 scale,
     std::vector<Math::Vec3> welded;
     std::vector<std::uint32_t> triangles;
     std::uint64_t vertices = 0;
+    // A mirroring scale turns the triangles inside out: each is turned back so it faces out.
+    const bool mirrored = scale.x * scale.y * scale.z < 0.0f;
     for (const InputMesh &mesh : meshes) {
         std::vector<std::uint32_t> remap(mesh.positions.size());
         for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
@@ -72,8 +81,8 @@ CleanedMesh CleanCollision(std::span<const InputMesh> meshes, Math::Vec3 scale,
         for (std::size_t t = 0; t + kTriangleCorners <= mesh.indices.size();
              t += kTriangleCorners) {
             const std::uint32_t a = remap[mesh.indices[t]];
-            const std::uint32_t b = remap[mesh.indices[t + 1]];
-            const std::uint32_t c = remap[mesh.indices[t + 2]];
+            const std::uint32_t b = remap[mesh.indices[mirrored ? t + 2 : t + 1]];
+            const std::uint32_t c = remap[mesh.indices[mirrored ? t + 1 : t + 2]];
             const float area =
                 Math::Length(Math::Cross(welded[b] - welded[a], welded[c] - welded[a])) / kTwice;
             if (a == b || b == c || a == c || !(area >= kMinTriangleAreaM2)) {
@@ -157,6 +166,22 @@ Core::Result<void> JoltCheck::Check(std::string_view name, const Assets::Collisi
         return shape.GetError();
     }
     return {};
+}
+
+InputMesh SimplifyCollision(const InputMesh &mesh, std::uint64_t &removedTriangles) {
+    InputMesh out;
+    out.positions = mesh.positions;
+    out.indices.resize(mesh.indices.size());
+    const auto target =
+        static_cast<std::size_t>(static_cast<float>(mesh.indices.size() / kTriangleCorners) * kSimplifyTargetShare) *
+        kTriangleCorners;
+    float error = 0.0f;
+    const std::size_t kept = meshopt_simplify(out.indices.data(), mesh.indices.data(), mesh.indices.size(),
+                                              &mesh.positions[0].x, mesh.positions.size(), sizeof(Math::Vec3), target,
+                                              kSimplifyMaxErrorShare, kSimplifyOptions, &error);
+    out.indices.resize(kept);
+    removedTriangles += (mesh.indices.size() - kept) / kTriangleCorners;
+    return out;
 }
 
 } // namespace Runic::Cooker::Detail
