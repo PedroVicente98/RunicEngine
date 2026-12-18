@@ -14,8 +14,8 @@ cells (REN-5). **CLI-2 reviewed** (Phase A, slice 10): keys bound by their place
 layout gives; input contexts in a stack that starts with one; the AppEvents come from the window layer (SDL3)
 instead of Godot. The folder map is
 [README.md](README.md); the slice briefs and walkthroughs are
-[preview/slice-05-moving-entities.md](../../../preview/slice-05-moving-entities.md) and
-[preview/slice-07-physics.md](../../../preview/slice-07-physics.md).
+`preview/slice-05-moving-entities.md` (in the git history) and
+`preview/slice-07-physics.md` (in the git history).
 
 ## Purpose
 

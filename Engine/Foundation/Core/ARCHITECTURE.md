@@ -25,9 +25,9 @@ is [README.md](README.md); the slice briefs are [RunicEngine#144](https://github
 (slice 1) and [RunicEngine#145](https://github.com/PedroVicente98/RunicEngine/issues/145) (slice 2), the plans
 [RunicEngine#9](https://github.com/PedroVicente98/RunicEngine/issues/9) (CORE-1) and
 [RunicEngine#18](https://github.com/PedroVicente98/RunicEngine/issues/18) (CORE-3). Slice 3's brief and walkthrough
-are [preview/slice-03-fixed-step-clock.md](../../../preview/slice-03-fixed-step-clock.md); slice 5's, which explains the
-addition, are [preview/slice-05-moving-entities.md](../../../preview/slice-05-moving-entities.md); slice 8's, for the
-cached meshes, [preview/slice-08-physics-view.md](../../../preview/slice-08-physics-view.md). **CPU timeline added**
+are `preview/slice-03-fixed-step-clock.md` (in the git history); slice 5's, which explains the
+addition, are `preview/slice-05-moving-entities.md` (in the git history); slice 8's, for the
+cached meshes, `preview/slice-08-physics-view.md` (in the git history). **CPU timeline added**
 (Phase A, slice 6; DEV-4's interface change, made here because every thread of every process records zones and
 Runic::DevOverlay, DEV-4's module, is a development-only presentation module no server links): `CpuTimeline.hpp`, the
 `RUNIC_ZONE` macro, Tracy in development builds, and `WorkerPoolSpec::timeline`.

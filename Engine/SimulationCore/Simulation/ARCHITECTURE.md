@@ -12,10 +12,10 @@ their barriers, command queues, and the simulation's entities, states and event 
 same branch): the physics bridge (**reviewed in Phase A's slice 10: kept**). **SIM-3 implemented** (slice 10 of the preview, slice 13 in Phase A, reviewed and kept): work inside a phase on the worker
 pool, per-worker buffers merged in a fixed order, and the physics step on the same pool. Each with its acceptance
 tests. The folder map is [README.md](README.md); the slice briefs and walkthroughs are
-[preview/slice-03-fixed-step-clock.md](../../../preview/slice-03-fixed-step-clock.md) and
-[preview/slice-05-moving-entities.md](../../../preview/slice-05-moving-entities.md),
-[preview/slice-07-physics.md](../../../preview/slice-07-physics.md) and
-[preview/slice-10-worker-pool.md](../../../preview/slice-10-worker-pool.md).
+`preview/slice-03-fixed-step-clock.md` (in the git history) and
+`preview/slice-05-moving-entities.md` (in the git history),
+`preview/slice-07-physics.md` (in the git history) and
+`preview/slice-10-worker-pool.md` (in the git history).
 
 ## Purpose
 

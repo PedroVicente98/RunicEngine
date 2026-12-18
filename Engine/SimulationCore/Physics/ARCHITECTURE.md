@@ -13,9 +13,9 @@ and the descriptions tools read. **PHYS-4 implemented** (slice 10 of the preview
 pool, and contact facts that come out the same on any number of workers. Each with its acceptance tests. **PHYS-1 and PHYS-2
 reviewed** (Phase A, slice 10): kept as they were; RunicClient's `--walk` shows them on the Runic renderer. **PHYS-3 reviewed** (Phase A, slice 11):
 kept; the Runic renderer's physics geometry layer draws its output in RunicClient and the RunicEditor. The folder map is [README.md](README.md); slice 7's brief and walkthrough are
-[preview/slice-07-physics.md](../../../preview/slice-07-physics.md); slice 8's,
-[preview/slice-08-physics-view.md](../../../preview/slice-08-physics-view.md); slice 10's,
-[preview/slice-10-worker-pool.md](../../../preview/slice-10-worker-pool.md).
+`preview/slice-07-physics.md` (in the git history); slice 8's,
+`preview/slice-08-physics-view.md` (in the git history); slice 10's,
+`preview/slice-10-worker-pool.md` (in the git history).
 
 ## Purpose
 

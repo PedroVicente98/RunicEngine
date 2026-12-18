@@ -11,8 +11,8 @@ cell and sector keys and the components that place things in the world. **WORLD-
 branch): the sparse 3D spatial index with exact queries and membership updates, authored volumes with exact point
 tests and their backends, and both in the debug view. Each with its acceptance tests. The folder map is
 [README.md](README.md); the slice briefs and walkthroughs are
-[preview/slice-04-ecs-and-world-coordinates.md](../../../preview/slice-04-ecs-and-world-coordinates.md) and
-[preview/slice-11-spatial-index.md](../../../preview/slice-11-spatial-index.md).
+`preview/slice-04-ecs-and-world-coordinates.md` (in the git history) and
+`preview/slice-11-spatial-index.md` (in the git history).
 
 ## Purpose
 

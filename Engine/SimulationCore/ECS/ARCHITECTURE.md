@@ -10,7 +10,7 @@ implementation contract (ECS-1, ECS-2). Status: **ECS-1 implemented** (slice 4, 
 `Runic::ECSNative` target, with their acceptance tests. **ECS-2 implemented** (slice 4, same branch): state
 declarations with their five storage categories, the facts of observable states and the storage benchmark. The folder
 map is [README.md](README.md); slice 4's brief and walkthrough are
-[preview/slice-04-ecs-and-world-coordinates.md](../../../preview/slice-04-ecs-and-world-coordinates.md).
+`preview/slice-04-ecs-and-world-coordinates.md` (in the git history).
 
 ## Purpose
 
