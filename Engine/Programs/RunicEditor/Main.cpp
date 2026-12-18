@@ -102,7 +102,10 @@ class EditorCheckLayer final : public Layer {
                        "frames rendered",
                        m_Frames, m_PanelsDrawn, m_OwnWindows, m_Viewport.FramesRendered());
         RUNIC_LOG_INFO("RUNIC: editor: the Outliner listed {} entities", m_Outliner.EntitiesListed());
-        RUNIC_LOG_INFO("RUNIC: editor: the Physics Panel listed {} bodies; the server view drew up to {} line vertices",
+        // The panel counts what it listed when last drawn: a tab behind another (the Inspector, by default) is never
+        // drawn, so it lists none until it is brought to the front.
+        RUNIC_LOG_INFO("RUNIC: editor: the Physics Panel listed {} bodies when last drawn (none while its tab stays "
+                       "behind another); the server view drew up to {} line vertices",
                        m_Physics.ListedBodies(), m_Viewport.MostPhysicsLineVertices());
     }
 
