@@ -204,6 +204,53 @@ TEST(DevOverlayTrace, LaysOutZonesAcrossTheFramesWidth) {
     EXPECT_TRUE(Detail::LayOutTrace(empty, 200.0f).empty());
 }
 
+TEST(DevOverlayTrace, ItSpansTheFramesWorkWithARulerAndAZoneTable) {
+    using std::chrono::microseconds;
+    using std::chrono::milliseconds;
+    // A frame that works for a millisecond, waits for the display, then runs a short zone at its end.
+    Core::CpuFrame frame;
+    frame.length = milliseconds(16);
+    Core::CpuThreadZones main;
+    main.thread = "main";
+    main.zones = {
+        {"Test.Update", microseconds(100), microseconds(300), 1},
+        {"Test.Frame", microseconds(-200), microseconds(1000), 0},
+        {"Test.Late", microseconds(15800), microseconds(15900), 0},
+    };
+    Core::CpuThreadZones worker;
+    worker.thread = "worker 1";
+    worker.zones = {{"Test.Job", microseconds(400), microseconds(1200), 0}};
+    frame.threads = {main, worker};
+
+    const Detail::TraceSpan work = Detail::WorkSpan(frame);
+    EXPECT_EQ(work.begin, Core::Duration{});
+    EXPECT_EQ(work.end, std::chrono::duration_cast<Core::Duration>(microseconds(1200)));
+
+    const std::vector<Detail::TraceRow> rows = Detail::LayOutTrace(frame, 120.0f, work);
+    ASSERT_EQ(rows.size(), 2u);
+    ASSERT_EQ(rows[0].bars.size(), 2u); // Test.Late is outside the span: no bar
+    EXPECT_FLOAT_EQ(rows[0].bars[0].x0, 10.0f);
+    EXPECT_FLOAT_EQ(rows[0].bars[1].x1, 100.0f);
+    EXPECT_FLOAT_EQ(rows[1].bars[0].x1, 120.0f);
+
+    const std::vector<Detail::RulerTick> ticks = Detail::RulerTicks(work, 120.0f, 40.0f); // 0.4 ms at least
+    ASSERT_EQ(ticks.size(), 3u);                                                          // a 0.5 ms step
+    EXPECT_DOUBLE_EQ(ticks[1].milliseconds, 0.5);
+    EXPECT_FLOAT_EQ(ticks[1].x, 50.0f);
+
+    const std::vector<Detail::TraceEntry> zones = Detail::ListZones(frame);
+    ASSERT_EQ(zones.size(), 4u);
+    EXPECT_EQ(zones[0].name, "Test.Frame"); // by start, outer first; then the next thread
+    EXPECT_EQ(zones[1].name, "Test.Update");
+    EXPECT_EQ(zones[2].name, "Test.Late");
+    EXPECT_EQ(zones[3].thread, "worker 1");
+    EXPECT_DOUBLE_EQ(zones[1].milliseconds, 0.2);
+
+    Core::CpuFrame idle;
+    idle.length = milliseconds(16);
+    EXPECT_EQ(Detail::WorkSpan(idle).end, idle.length); // no zone: the whole frame
+}
+
 TEST(DevOverlay, TheToggleKeyShowsAndHidesIt) {
     DevOverlayLayer overlay(DevOverlaySpec{});
     ListContext context;

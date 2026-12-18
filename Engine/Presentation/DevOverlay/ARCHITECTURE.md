@@ -26,7 +26,7 @@ Namespace `Runic::DevOverlay`. No ImGui type appears in a public header.
 | Header | Holds |
 | --- | --- |
 | `DevOverlayLayer.hpp` | `kScancodeF1`, `kScancodeF2`, `kScancodeF3`; `kDefaultWidth`, `kDefaultHeight`; `DevOverlaySpec` (device, screen, size without a screen, SceneRenderer, the CPU timeline, the toggle, debug-shapes and view-mode keys, visible); `DevOverlayFrame` (layers whose OnDevUI ran, the trace window's threads and zones, draw commands, vertices); `DevOverlayLayer` (`OnAttach`, `OnDetach`, `OnEvent`, `OnUpdate`, `Record` (on the screen, or on a framebuffer of a given format), `SetScreen`, `SetVisible`, `IsVisible`, `ToggleDebugLayer`, `NextViewMode`, `LastFrame`) |
-| `DevOverlayLayer.hpp` (behavior, 18 December 2026) | Every overlay window stays inside the screen and no larger than it; the page fits its content; the trace window shows one frame for half a second (no flicker), with Pause, its rows scrolling inside it; each debug layer's switch says on hover what fills it |
+| `DevOverlayLayer.hpp` (behavior, 18 December 2026) | Every overlay window stays inside the screen and no larger than it; the page fits its content; the trace window shows one frame for half a second (no flicker), with Pause; it spans the frame's work (Whole frame shows the wait for the display too) under a millisecond ruler, the threads' names in a column, and lists every zone in a table (start, time, share of the frame); each debug layer's switch says on hover what fills it |
 
 A program pushes the layer with `PushOverlay`, above every layer, so its `OnUpdate` runs last: it opens the ImGui
 frame, draws its page, calls `OnDevUI` on every layer bottom to top (`LayerContext::ForEachLayer`, DEV-1's addition to
@@ -47,11 +47,12 @@ it, `SceneRenderer::BlitRenderTargetToScreen`) and calls `Record`, which draws t
   debug vertices). Without a SceneRenderer, the frame time only.
 - **The trace window** ("Trace", DEV-4): with a `Core::CpuTimeline` in the spec, each update first ends the timeline's
   frame (`EndFrame`), so the window shows the application frame before it: a row per thread that joined the timeline
-  (the main thread, the worker pool's workers), a line per zone depth, each zone a bar across the frame's length,
-  coloured by its name, labelled where it is wide enough and named with its time on hover; zones a thread could not
-  keep are counted on its row. The window stands for the Metrics dock's trace window of RunicDocs (Tools) until the
+  (the main thread, the worker pool's workers), a line per zone depth, each zone a bar across the span shown (the
+  longest stretch of work, `Detail::WorkSpan`, or the whole frame), under a millisecond ruler, coloured by its name, labelled where it is wide enough and named with its time on hover; zones a thread could not
+  keep are counted on its row. Under the bars, a table lists every zone of the frame by thread and start, with its
+  start, time and share of the frame. The window stands for the Metrics dock's trace window of RunicDocs (Tools) until the
   editor has that dock (EDT-2). Without a timeline, no window. The geometry is `Source/Overlay/TraceLayout`
-  (`Detail::LayOutTrace`), tested without ImGui.
+  (`Detail::LayOutTrace`, `WorkSpan`, `RulerTicks`, `ListZones`), tested without ImGui.
 
 ## Owns
 
