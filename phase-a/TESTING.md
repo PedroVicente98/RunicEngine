@@ -134,7 +134,7 @@ Expect:
 ## 7. What is not done yet (expected, not a bug)
 
 - Windows and macOS have not been run. Everything was checked on Linux only (Wayland, and X11 through XWayland).
-- The editor does not load or reload game code: it is linked in (GMOD-1, slice 29).
+- The editor does not load or reload game code: it is linked in (GMOD-1, slice 22).
 - Most components have no saving: per-component functions cover only what the editor's world uses, until ECS-3.
 - No physics, import, cook, worker pool or spatial index: slices 10 to 14.
 - Open question, in the slice 9 note: a project's namespace versus content IDs (only `engine:` and `game:`). Use

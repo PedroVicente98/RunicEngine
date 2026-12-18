@@ -22,7 +22,7 @@
 //
 // The rotation is w, x, y, z, as the RunicEditor saves it. The scale is left out for 1, 1, 1; a negative one mirrors.
 // The scene's header may give its 64-bit origin (origin = [x, y, z]); positions are relative to it. engine.render_mesh
-// is the record slice 12 decided (awaiting the owner): CORE-4's RenderMesh component is slice 47's.
+// is the record slice 12 decided (awaiting the owner): CORE-4's RenderMesh component is slice 29's.
 namespace Runic::Cooker {
 
 inline constexpr std::string_view kRenderMeshComponent = "engine:render_mesh";

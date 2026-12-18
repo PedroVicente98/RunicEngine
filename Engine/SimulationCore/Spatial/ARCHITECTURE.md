@@ -21,7 +21,7 @@ says how that space is addressed: which worlds exist and how each divides its sp
 region's authored 32-bit coordinates become places in the world and back, and which components put an entity or a
 region there. WORLD-1 builds those. WORLD-2 builds on them the spatial index (which entities are near a place, in
 3D, exactly) and authored volumes (caves, rule areas, indivisible volumes: whether a place is inside them), and draws
-both in the debug view. Activation (WORLD-3, slice 21) is built on the index.
+both in the debug view. Activation (WORLD-3, slice 45) is built on the index.
 
 ## Public API
 
@@ -191,7 +191,7 @@ components belong to their entities.
 | --- | --- | --- | --- |
 | WORLD-1 | Region-local origins and conversions; the world registry (WorldId, coordinate space, origin, partition; instances as InstanceIds); Region, Sector and sparse 3D Cell keys | Conversions round-trip exactly far from the origin; a cell key round-trips at any altitude or depth; a WorldId the registry does not know is rejected | **Implemented** (slice 4, preview branch): `RunicSpatialTests` passes with the 20 tests below. Reviewed in Phase A's slice 7 against RunicDocs v5 and kept as built; its decisions below still await the owner. RunicServer's `--ecs-demo` queries entities far from the origin with their cell keys and shows an unknown WorldId rejected |
 | WORLD-2 | Sparse 3D spatial index, exact radius, box and ellipsoid queries, membership updates, authored volumes with point-in-volume queries; the volume kind picks the backend | Query results match brute force in 3D and draw in the debug view; a point inside a cave volume is reported inside it; a static rule area creates no Physics body | **Implemented** (slice 11, preview branch): `RunicSpatialTests` passes with the 21 tests below added (19 where asserts are compiled out); **reviewed in Phase A's slice 14**: kept; RunicClient's `--spatial` draws it on the Runic renderer (CTest `programs.runic_client_spatial`) |
-| WORLD-3 | Activation volumes and streaming state | See RunicDocs › Modules, work packages | Not started (slice 21) |
+| WORLD-3 | Activation volumes and streaming state | See RunicDocs › Modules, work packages | Not started (slice 45) |
 
 WORLD-1's acceptance tests: `CoordinateSpace.*` (one cell per position, with floor on negatives and exact
 boundaries; a cell round-trips from the ends of the 32-bit range, at the surface and 100,000 random addresses; every

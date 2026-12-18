@@ -59,7 +59,7 @@ ctest --preset debug -R runic_client_walk       # the scripted walk: 12.4 m, one
 2. **Every context in the stack receives every event** until priorities come; the first context is never popped.
 3. **No key names in the Client.** RunicDocs: the name comes from the layout when shown. Showing it needs the window
    (SDL's `SDL_GetKeyName`), so a `Window::KeyName` is a later Window addition (an interface change, reported here,
-   not made: one package writes one module). The controls editor (EDT-24, slice 15) is its first user.
+   not made: one package writes one module). The controls editor (EDT-24, slice 16) is its first user.
 4. **The Input layer sits under the world's layers** in `--walk`, so a frame's commands reach the same frame's ticks.
 
 ## Verification

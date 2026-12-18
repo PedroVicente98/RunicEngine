@@ -78,7 +78,7 @@ endfunction()
 runic_third_party_recipe(tracy TARGETS Tracy::TracyClient FETCH _runic_recipe_tracy DEVELOPMENT)
 
 # ---- Jolt 5.6.0: headless static library in double precision (private to Runic::Physics) ----
-# The architecture's pin (RunicDocs › Simulation core › Jolt rules), from PHYS-1 (slice 7): v5.6.0 with
+# The architecture's pin (RunicDocs › Simulation core › Jolt rules), from PHYS-1 (slice 10): v5.6.0 with
 # JPH_DOUBLE_PRECISION, so bodies sit at 64-bit world positions, and with RTTI. Jolt's asserts, floating-point
 # exceptions, object stream and profiler are off. Its debug renderer, which Physics' debug view draws through (PHYS-3,
 # slice 8), follows RUNIC_PHYSICS_DEBUG_VIEW: on unless a build turns it off (a shipping server, say).
@@ -226,7 +226,7 @@ endfunction()
 runic_third_party_recipe(spirv_reflect TARGETS spirv-reflect-static FETCH _runic_recipe_spirv_reflect PRESENTATION)
 
 # ---- font8x8 (public domain, Daniel Hepper): the 8x8 bitmap font of the debug text (private to Runic::Renderer) ----
-# REN-4 draws DebugGeometry's text with it until the MSDF world labels exist (UI-2, slice 20; RunicDocs › Debug
+# REN-4 draws DebugGeometry's text with it until the MSDF world labels exist (UI-2, slice 29; RunicDocs › Debug
 # drawing names that path). Header-only C arrays, without a CMake project: the recipe makes the interface target.
 function(_runic_recipe_font8x8)
     runic_fetch_archive(font8x8 FOLDER font8x8-8e279d2d864e79128e96188a6b9526cfa3fbfef9

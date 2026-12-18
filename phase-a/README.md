@@ -57,7 +57,7 @@ Collected here as they come up, and repeated in the slice notes.
   the named-values rule; RunicClient's triangle by eye.
 - Slice 4: the same named-values question for the scene shader's tables (explained simply in the slice note); the
   first lit scene by eye at the end of the phase, with the test guide.
-- Slice 5: debug text uses font8x8's bitmap glyphs until UI-2's MSDF labels (slice 20), or another way?; whether CI
+- Slice 5: debug text uses font8x8's bitmap glyphs until UI-2's MSDF labels (slice 29), or another way?; whether CI
   runs the new `shipping` preset; the debug scene and the overlay by eye with the test guide.
 - Slice 6: yyjson 0.12.0 as the settings files' JSON library (RunicDocs names none) and Tracy 0.15.0's pin, both to be
   added to RunicDocs' libraries with your yes; the CPU timeline's recording placed in Core rather than DevOverlay

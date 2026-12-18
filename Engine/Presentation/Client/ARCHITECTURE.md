@@ -104,7 +104,7 @@ simulation's command queues: input changes the world only in the Commands phase 
   player's layout, for showing it: the program that shows it (a `KeyName` in Window is a later Window addition).
 - The commands and what they mean: each game or program defines its commands, its builders and the Commands-phase
   system that applies them; camera controls from input are a builder's or a program's (the RunicClient's walk scene
-  follows the capsule); interpolation between snapshots (CLI-4, slice 22).
+  follows the capsule); interpolation between snapshots (CLI-4, slice 47).
 
 ## Allowed dependencies
 
@@ -175,9 +175,9 @@ extractor writes into it stays valid until the slot is written again.
 | --- | --- | --- | --- |
 | CLI-1 | Presentation layer and extractor registry; the first extractor writes entities as debug shapes; camera | Entities are drawn from the RenderFrame only | **Implemented** (slice 5, preview branch): `RunicClientTests` passes with the 21 tests below (18 where asserts are compiled out). Reviewed in Phase A's slice 8: kept; shapes in render cells; RunicClient's `--moving-entities` draws entities from the RenderFrame only (CTest `programs.runic_client_moving`) |
 | CLI-2 | Input mapping, actions and command builder over the AppEvents the window layer forwards: modifiers, chords, press and release events, and the layouts and presets the Game defines; keys stored as a key code plus scancode, named from the layout when shown; an API with contexts, starting with one | Key presses become movement commands; a modifier plus a key maps to its own action; input the UI consumed never reaches them | **Implemented** (slice 7, preview branch). **Reviewed in Phase A's slice 10**: keys by place or letter, contexts; `RunicClientTests` passes with the 12 tests below; RunicClient's `--walk` (CTest `programs.runic_client_walk`) walks a capsule under scripted keys |
-| CLI-3 | Prediction layer | | Not started (slice 14) |
-| CLI-4 to CLI-8 | Mesh, skinned, anchor, light and field extractors | | Not started (slices 22, 23, 23a, 25a, 42a) |
-| CLI-9 | RunicBot runtime | | Not started (slice 38) |
+| CLI-3 | Prediction layer | | Not started (slice 33) |
+| CLI-4 to CLI-8 | Mesh, skinned, anchor, light and field extractors | | Not started (slices 47, 32, 29, 50, 73) |
+| CLI-9 | RunicBot runtime | | Not started (slice 68) |
 
 CLI-1's acceptance tests (`RunicClientTests`): `ExtractorRegistry.*` (each extractor runs once per frame in
 registration order; found and described by name; timings and frames recorded) and `ExtractorRegistryDeathTest.*`;

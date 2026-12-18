@@ -17,8 +17,8 @@ processes › Engine modules).
 
 | Module | Target | First package | Headless |
 | --- | --- | --- | --- |
-| Text | `Runic::Text` | TXT-1 (slice 19) | no (presentation) |
-| UI | `Runic::UI` | UI-1 (slice 19) | no (presentation) |
+| Text | `Runic::Text` | TXT-1 (slice 28) | no (presentation) |
+| UI | `Runic::UI` | UI-1 (slice 28) | no (presentation) |
 | Animation | `Runic::Animation` | ANIM-1 | no (presentation) |
 | Audio | `Runic::Audio` | AUD-1 | no (presentation) |
 | Camera | `Runic::Camera` | CAM-1 | no (presentation) |

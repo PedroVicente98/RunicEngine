@@ -12,8 +12,8 @@
 // the cells of a cooked folder into its simulation's physics as static bodies — every placement's
 // cooked collision and every collider, at the cell's 64-bit origin plus their offsets — and a
 // character spawned near the first cell's origin walks on them. When the server stops it says
-// where the character ended. Until world streaming (WORLD-3, COOK-3, slice 21) owns loading cells,
-// the program does it here; the editor's GodotTools does the same for its local world.
+// where the character ended. Until world streaming (WORLD-3, COOK-3, slice 45) owns loading cells,
+// the program does it here.
 
 namespace Runic::Programs {
 

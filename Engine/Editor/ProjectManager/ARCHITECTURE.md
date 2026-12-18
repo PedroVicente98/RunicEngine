@@ -33,7 +33,7 @@ No library type appears in a public header (yyjson and ImGui are private).
 ## Does not own
 
 - The template's contents: `Templates/runic-mmo/` at the Engine's root (its README lists them).
-- Loading a project's game modules (GMOD-1, slice 29), building them, or the IDE: the template carries
+- Loading a project's game modules (GMOD-1, slice 22), building them, or the IDE: the template carries
   `CMakePresets.json` (which writes `compile_commands.json`), `go.work` and the VS Code tasks and settings, and the IDE
   runs them.
 - The local world and its docks: the RunicEditor program composes them from the Simulation and ECS modules until the

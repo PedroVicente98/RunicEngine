@@ -118,5 +118,5 @@ behind misses events (reported), instead of growing without limit.
 
 ## Future extensions
 
-- Emitting from several workers of one phase, merged in a fixed order at the barrier (SIM-3, slice 10).
+- Emitting from several workers of one phase, merged in a fixed order at the barrier (SIM-3, slice 13).
 - A metric per buffer (flushed, kept, dropped), registered by the simulation.

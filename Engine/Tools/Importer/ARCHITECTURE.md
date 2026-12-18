@@ -71,7 +71,7 @@ a normal map in two channels (RGTC or EAC). `Lossless` keeps the pixels as they 
 - Cooked formats and what runtimes load: Runic::Assets. Collision cooking and simplification for collision: the
   Cooker (it reads `ImportedAsset`s, RunicDocs: no second glTF importer).
 - Drawing a texture: the Renderer takes RGBA8 today; GPU formats are a later Renderer change.
-- Fonts and audio: IMP-2. Skinned meshes, skeletons and clips: slice 23. Materials: later.
+- Fonts and audio: IMP-2. Skinned meshes, skeletons and clips: slice 32. Materials: later.
 - Where `Build/Cache` is: the project (`.runicproject`), passed in by the caller.
 
 ## Allowed dependencies
@@ -142,5 +142,5 @@ half-float and RGBE9995 conversions Godot takes from its Math and Color are writ
 
 - Images inside a glTF, materials, and the textures they name.
 - Godot's other image formats (EXR, WebP, KTX, DDS, BMP, TGA, SVG) and its other Image operations (resize, crop, blit).
-- Skinned meshes, skeletons and clips (slice 23); fonts and audio (IMP-2); LODs.
+- Skinned meshes, skeletons and clips (slice 32); fonts and audio (IMP-2); LODs.
 - Importing in the editor's background with progress (EDT-22's asset browser).

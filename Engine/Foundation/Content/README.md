@@ -24,9 +24,9 @@ Not created yet: each folder appears with the package that fills it, which takes
 
 | Folder | Holds | Packages |
 | --- | --- | --- |
-| `Source/Schemas/` | Versioned schemas and validation for data-driven definitions. | CNT-2 (slice 20) |
-| `Source/Loading/` | Loading definitions from the project's data files into registries. | CNT-2 (slice 20) |
-| `Source/LiveReload/` | Live-reload hooks: a changed definition reloads without a restart. | CNT-2 (slice 20) |
+| `Source/Schemas/` | Versioned schemas and validation for data-driven definitions. | CNT-2 (slice 43) |
+| `Source/Loading/` | Loading definitions from the project's data files into registries. | CNT-2 (slice 43) |
+| `Source/LiveReload/` | Live-reload hooks: a changed definition reloads without a restart. | CNT-2 (slice 43) |
 
 ## How the folders fill
 

@@ -44,7 +44,7 @@ they were added.
 
 - The content ID format, its namespaces and its hash.
 - Sources (a project file and its line, or what made a definition) and the problems' sentences.
-- Registries and lookup. Later (CNT-2, slice 20): versioned schemas, validation, loading definitions from the
+- Registries and lookup. Later (CNT-2, slice 43): versioned schemas, validation, loading definitions from the
   project's data files into registries, live reload.
 
 ## Does not own
@@ -88,7 +88,7 @@ A registry owns its definitions, their IDs and their sources, and its problems. 
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
 | CNT-1 | ContentId with engine: and game: namespaces, registries, lookup | Duplicate and unknown IDs are reported with their source | **Implemented** (v4's slice 9, preview branch): `RunicContentTests` passes with the tests below. Reviewed in Phase A's slice 9 against RunicDocs v5 and kept as built: v5 moved CNT-1 from slice 12 to slice 9 for SCENE-1 (owner, 17 December 2026), and the v5 Content row and Done when are the ones it was built to |
-| CNT-2 | Versioned schemas, validation, loading, live-reload hooks | A changed definition reloads without a restart | Not started (slice 20) |
+| CNT-2 | Versioned schemas, validation, loading, live-reload hooks | A changed definition reloads without a restart | Not started (slice 43) |
 
 CNT-1's acceptance tests (`RunicContentTests`): `ContentId.*` (both namespaces parsed; why text is not an ID, with the
 fault's position, for an empty text, no namespace, another namespace, no name, an uppercase letter, a space, empty

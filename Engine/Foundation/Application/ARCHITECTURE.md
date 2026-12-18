@@ -64,7 +64,7 @@ source file, while its body stays the Engine's (`Detail::RunMain`) and `EntryPoi
 
 - The window, input and their conversion into events (Runic::Window's window layer, WIN-1).
 - Simulation order and ticks (Simulation, SIM-1): layer order never decides simulation results.
-- Metrics per layer (Core's metrics registry, CORE-2, slice 3): no layer timing is exported yet.
+- Metrics per layer (Core's metrics registry, CORE-2, slice 6): no layer timing is exported yet.
 - Configuration beyond `--quit-after` (Core, CORE-8).
 
 ## Allowed dependencies

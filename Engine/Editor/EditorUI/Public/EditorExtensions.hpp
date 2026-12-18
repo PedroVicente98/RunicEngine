@@ -3,7 +3,7 @@
 // Editor extensions (EDT-1, for GAME-1): code linked into the RunicEditor adds its own panels and menu items through
 // the panel API. A game's Editor module registers itself once, at static initialization; the RunicEditor runs every
 // registered extension when its shell is made. This is how a game's Editor module reaches the editor while it is
-// linked into the RunicEditor built in the game's tree (owner, 17 December 2026); GMOD-1 (slice 29) replaces it with
+// linked into the RunicEditor built in the game's tree (owner, 17 December 2026); GMOD-1 (slice 22) replaces it with
 // game modules the editor loads and reloads.
 //
 //   RUNIC_EDITOR_EXTENSION(kRunicGameEditor, "RunicGame", AddRunicGamePanels)

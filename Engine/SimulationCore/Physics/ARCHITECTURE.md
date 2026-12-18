@@ -184,7 +184,7 @@ it destroys every character and removes and destroys every body first. Handles a
 | PHYS-2 | CharacterVirtual integration and ground movement | A capsule walks, climbs steps and stops at walls | **Implemented** (slice 7, preview branch): `RunicPhysicsTests` passes with the 14 tests below added (13 where asserts are compiled out); **reviewed in Phase A's slice 10**: kept |
 | PHYS-3 | Debug-geometry extraction: Jolt's debug interface implemented inside Physics, written into Core DebugGeometry buffers | Bodies and shapes come out as plain lines and triangles; Physics links no renderer | **Implemented** (slice 8, preview branch): `RunicPhysicsTests` passes with the 7 tests below added (skipped where the debug view is built out); **reviewed in Phase A's slice 11**: kept; drawn by the renderer's physics layer (RunicClient `--walk`, the RunicEditor's server view) |
 | PHYS-4 | Jolt job system on the Core worker pool: a JobSystem adapter inside Physics, so Jolt never owns threads | A physics step on the pool matches a single-thread step; no thread is created outside the pool | **Implemented** (slice 10, preview branch): `RunicPhysicsTests` passes with the 5 tests below added; **reviewed in Phase A's slice 13**: kept; RunicServer's `--parallel-demo` steps its physics pile on the pool |
-| PHYS-5 | Gameplay queries | See RunicDocs › Modules, work packages | Not started (slice 15) |
+| PHYS-5 | Gameplay queries | See RunicDocs › Modules, work packages | Not started (slice 21) |
 
 PHYS-1's acceptance tests (`RunicPhysicsTests`): `CollisionLayers.*` (the Engine's layers and their table; a game's
 own layer) and `CollisionLayersDeathTest.*`; `PhysicsShapes.*` (registered once by name; degenerate shapes refused);

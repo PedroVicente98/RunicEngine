@@ -140,7 +140,7 @@ and `./build/debug/bin/RunicDevOverlayTests` (`RUNIC_GPU=<index>` picks the GPU)
 ## Open items for the owner
 
 - **Debug text** uses font8x8's bitmap glyphs. RunicDocs › Debug drawing says text uses "the MSDF label path", which
-  arrives with UI-2 (slice 20). Keep the bitmap font until then, or draw text another way?
+  arrives with UI-2 (slice 29). Keep the bitmap font until then, or draw text another way?
 - **CI**: should the `shipping` preset join the workflow (configure and build), so every push proves a shipping build
   links no ImGui?
 - **High-DPI**: the overlay works in pixels at scale 1; on a scaled display its text is small until a later package

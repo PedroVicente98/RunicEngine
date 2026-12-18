@@ -25,7 +25,7 @@ Package: GAME-1 ([RunicGame#7](https://github.com/PedroVicente98/RunicGame/issue
   - Code linked into the RunicEditor registers itself at static initialization (`RUNIC_EDITOR_EXTENSION`).
   - The RunicEditor runs every extension on its shell and logs the panels each added.
   - The Engine names no game code: a RunicEditor built in the Engine's tree has no RunicGame panel.
-  - GMOD-1 (slice 29) replaces this with loaded game modules.
+  - GMOD-1 (slice 22) replaces this with loaded game modules.
 - **RunicDocs** (`ee16830`): the Game modules row `RunicGame::Editor` depends on Runic::EditorUI, so
   `checks.catalog_sync` allows the link.
 

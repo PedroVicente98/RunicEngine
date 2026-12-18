@@ -1,5 +1,5 @@
 # Runic::Cooker (Tools, never shipped): a project's scenes and the Importer's assets into Runic's native cooked
-# formats. COOK-1 starts it (slice 9; reworked in slice 12 to read the Importer's output). Contract: ARCHITECTURE.md.
+# formats. COOK-1 starts it (v4's slice 9; reworked in slice 12 to read the Importer's output). Contract: ARCHITECTURE.md.
 # It runs inside the RunicEditor and in runic-cook. Jolt is reached through Runic::Physics; scenes are read through
 # Runic::Scene, the world transform's name comes from Runic::Spatial.
 runic_add_module(Cooker

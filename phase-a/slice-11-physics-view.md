@@ -51,7 +51,7 @@ ctest --preset debug -R "Inspector|DebugLayer|programs.runic_editor"
 
 1. **The Panel's model is not an Inspector.** RunicDocs (Concurrency and names; Tools › Inspectors; SIM-10) puts an
    Inspector in the module it inspects, registered in Core: `PhysicsInspector` is SIM-10's, in the Simulation, in
-   slice 16. Until then the Panel reads physics through `PhysicsPanelModel`, which takes another name and header so
+   slice 17. Until then the Panel reads physics through `PhysicsPanelModel`, which takes another name and header so
    SIM-10's can land without a clash. I first named it PhysicsInspector, as the preview did, and renamed it the same
    day (`b83ee80`).
 2. **The editor's bodies are made, not saved.** The local world makes them from the shapes when it is made, so the

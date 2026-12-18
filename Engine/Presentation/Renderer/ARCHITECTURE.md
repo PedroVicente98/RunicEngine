@@ -257,7 +257,7 @@ Changes in the debug layer and the view modes (REN-4):
 
 - The debug text is drawn with font8x8's 8×8 bitmap glyphs (public domain, pinned in `cmake/Dependencies.cmake`),
   billboarded at 16 pixels a glyph: RunicDocs › Debug drawing names the MSDF label path, which arrives with the world
-  labels (UI-2, slice 20). **Open question for the owner**: keep the bitmap font until UI-2, or draw text another way.
+  labels (UI-2, slice 29). **Open question for the owner**: keep the bitmap font until UI-2, or draw text another way.
 - Debug geometry goes to Godot's alpha pass as gizmos do, but its streams are refilled every frame from Core's
   DebugGeometry instead of being meshes of gizmo instances; a batch's elements sort at depth 0 (drawn last among their
   priority), the overlay batch at a higher priority than the world one. Mesh storage gains Godot's color attribute

@@ -16,7 +16,7 @@ Status: **EDT-3 implemented** (Phase A, slice 11): the Physics Panel's model, po
 The data a module offers for inspection is an Inspector, in that module and registered in Core; its editor screen is a
 Panel, in the editor (RunicDocs › Concurrency and names; Tools › Inspectors). This module holds the editor's property
 inspector and the Panels. EDT-3 adds the first, the Physics Panel, in slice 11: before Core's registry (CORE-9) and the
-Simulation's Inspectors (SIM-10, slice 16), so the Panel reads the physics through its own model,
+Simulation's Inspectors (SIM-10, slice 17), so the Panel reads the physics through its own model,
 `PhysicsPanelModel`, over a runtime in the same process. The model is not an Inspector and does not take the name:
 `PhysicsInspector` is SIM-10's, in the Simulation. When SIM-10 lands, the PhysicsInspector takes over what the model
 reads, and the Panel reads the Inspector's records (locally and through the attach); the model goes.
@@ -113,7 +113,7 @@ until CLI-11 (the preview's decision D7).
 
 ## Future extensions
 
-- SIM-10 (slice 16): the Simulation's PhysicsInspector in Core's registry (CORE-9) replaces `PhysicsPanelModel`; the
+- SIM-10 (slice 17): the Simulation's PhysicsInspector in Core's registry (CORE-9) replaces `PhysicsPanelModel`; the
   Panel reads its records, locally and through the attach.
 - Scene: a way to say a component is made at run time and never saved (an interface change for SCENE; the RunicEditor
   stands in for it in slice 11).

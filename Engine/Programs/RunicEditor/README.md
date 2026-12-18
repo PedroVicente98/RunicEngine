@@ -27,7 +27,7 @@ The tool strip under the title bar holds Play, Pause and Step for the editor's w
 Inspector, Physics panel and Viewport read. It opens paused after its first tick (the bodies exist, nothing moves);
 Play runs it at 60 Hz, Pause holds it, Step runs one tick while paused, and the right end shows Running or Paused
 with the tick. The world is a simulation inside the editor: there is no RunicServer or RunicClient process behind it
-yet (play configurations, slice 29 of RunicDocs' roadmap). Layout › Reset to the built-in layout docks every panel
+yet (play from the editor, slice 20 of RunicDocs' roadmap). Layout › Reset to the built-in layout docks every panel
 again.
 
 The Project panel opens a project through the system's file dialog (Open project..., or a typed path) and makes a

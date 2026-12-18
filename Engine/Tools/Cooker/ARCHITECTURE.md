@@ -118,7 +118,7 @@ each full cook. The input belongs to the caller.
 
 | ID | Package | Done when | Status |
 | --- | --- | --- | --- |
-| COOK-1 | First cooker proof: geometry from the Importer's output (no second glTF importer) into Jolt collision and a cell visual list; a mirrored placement cooks its own collision | A Blender mesh renders through the Runic renderer and is walkable; a mirrored placement is walkable | **Implemented** (slice 9; reworked in slice 12): `RunicCookerTests` passes with the 11 tests below; `runic-cook` cooks the test project and RunicClient `--cooked` draws it and walks on it |
+| COOK-1 | First cooker proof: geometry from the Importer's output (no second glTF importer) into Jolt collision and a cell visual list; a mirrored placement cooks its own collision | A Blender mesh renders through the Runic renderer and is walkable; a mirrored placement is walkable | **Implemented** (v4's slice 9, preview branch; reworked in Phase A's slice 12): `RunicCookerTests` passes with the 11 tests below; `runic-cook` cooks the test project and RunicClient `--cooked` draws it and walks on it |
 | COOK-2 to COOK-8 | Validation of definitions, world cooking, client export, skinned meshes, navigation tiles, water, incremental cooking at scale | See RunicDocs | Not started |
 
 COOK-1's acceptance tests (`RunicCookerTests`): `Cooker.*` (**a scene cooks into a mesh, a collision and a cell that
@@ -134,7 +134,7 @@ walkable, its mirrored copy too**; a placement naming no imported mesh is a prob
 through the Runic renderer": RunicClient `--cooked` and its CTest.
 
 Decisions taken in COOK-1 that await the owner: the Cooker reads the Importer's `ImportedAsset`s and a scene's
-`engine:render_mesh` records (slice 12; CORE-4's RenderMesh is slice 47's, and WorldTransform has no scale, so the
+`engine:render_mesh` records (slice 12; CORE-4's RenderMesh is slice 29's, and WorldTransform has no scale, so the
 scale is in the record); a convex hull is a warning, not a failure, until Physics has a convex shape;
 simplification to a quarter of the triangles within 1% of the mesh's size; collision per asset and scale, scales sharing to a thousandth; welding to a
 0.1 mm grid and dropping triangles under 10⁻⁸ m²; Jolt's acceptance through Physics; one cell per scene until COOK-3's

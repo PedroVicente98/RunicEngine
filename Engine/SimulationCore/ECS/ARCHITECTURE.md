@@ -120,7 +120,7 @@ types in `Public/`.
 - Registration (`RegisterComponent`, `MakeQuery`) happens at setup and allocates. `Create`, `Set` of a new component,
   `Remove` and `Destroy` may allocate inside Flecs when storage grows; reading and writing values in place and
   iterating a query do not.
-- Parallel iteration of a query's chunks on the worker pool arrives with SIM-3 (slice 10); `EachChunk` already hands
+- Parallel iteration of a query's chunks on the worker pool arrives with SIM-3 (slice 13); `EachChunk` already hands
   out the contiguous runs it will split.
 
 ## Data ownership
@@ -227,7 +227,7 @@ registered with the `SimulationRuntime` that runs cached queries, not a Flecs sy
 - An exit fact when a relation's target is destroyed.
 - Other value types (a decimal, a small set), and a fact for a value that changes, if a consumer needs them.
 - Splitting a query's chunks across the worker pool, with per-worker buffers for what a chunk wants to change
-  elsewhere (SIM-3, slice 10).
+  elsewhere (SIM-3, slice 13).
 - Entity names and a parent relation, when an authored hierarchy needs them.
 - Routing the library's own log and abort messages into Core's log.
 - A lookup from `Core::GlobalEntityId` to `Entity` (Network, slice 13).

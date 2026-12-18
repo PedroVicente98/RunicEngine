@@ -1,4 +1,4 @@
-# Runic::ECS (Simulation core): the EntityWorld, the Runic face of Flecs. ECS-1 (slice 4) starts it with the world
+# Runic::ECS (Simulation core): the EntityWorld, the Runic face of Flecs. ECS-1 (slice 7) starts it with the world
 # wrapper, component and query registration through Runic types, and the opt-in Runic::ECSNative target.
 # Contract: ARCHITECTURE.md.
 runic_add_module(ECS

@@ -1,5 +1,5 @@
 # RunicServer: the Engine's own game-agnostic server, on the Engine's entry point with the fixed 60 Hz loop. Created by
-# APP-1 (slice 1); SIM-1 (slice 3) puts the Simulation layer on it, with its settings from the process configuration.
+# APP-1 (slice 1); SIM-1 (slice 6) puts the Simulation layer on it, with its settings from the process configuration.
 # A composition root, not a module. Never shipped. Slice 9 (COOK-1) adds --cooked: a cooked folder's cells
 # loaded through Runic::Assets and walked on. Slice 10 (PHYS-4, SIM-3) adds --parallel-demo: a scene whose steps split
 # their work across the simulation's workers, with the same result for any worker count.
