@@ -71,5 +71,7 @@ Downloaded on configure at pinned versions (cmake/Dependencies.cmake, cmake/Runi
 | font8x8 | 8e279d2 (2017) | Public domain | Runic::Renderer (the debug text's glyphs, REN-4) |
 | Dear ImGui | 1.93.1-docking | MIT | Runic::DevOverlay (DEV-1), development builds only, and Runic::EditorUI (EDT-1, with its SDL3 backend): never shipped |
 | Lucide | 1.94.0 (the font release) | ISC | Runic::EditorUI's icon font (EDT-1): never shipped |
+| Inter | 4.1 | SIL OFL 1.1 | Runic::EditorUI's text font, Regular and SemiBold (EDT-1, 18 December 2026): never shipped |
+| JetBrains Mono | 2.304 | SIL OFL 1.1 | Runic::EditorUI's monospace font (EDT-1, 18 December 2026): never shipped |
 | Tracy | 0.15.0 | BSD-3-Clause | Runic::Core's CPU timeline (DEV-4), development builds only: never shipped |
 | GoogleTest | 1.17.0 | BSD-3-Clause | tests only, never shipped |

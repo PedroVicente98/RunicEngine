@@ -25,12 +25,15 @@ inline constexpr char32_t kIconMaximize = 0xE112;
 inline constexpr char32_t kIconMinimize = 0xE11A;
 inline constexpr char32_t kIconMinus = 0xE11C;
 inline constexpr char32_t kIconMonitor = 0xE11D;
+inline constexpr char32_t kIconPause = 0xE12E;
 inline constexpr char32_t kIconPlay = 0xE13C;
 inline constexpr char32_t kIconSave = 0xE14D;
+inline constexpr char32_t kIconServer = 0xE153;
 inline constexpr char32_t kIconScrollText = 0xE45F;
 inline constexpr char32_t kIconSettings = 0xE154;
 inline constexpr char32_t kIconSlidersHorizontal = 0xE29A;
 inline constexpr char32_t kIconSquare = 0xE167;
+inline constexpr char32_t kIconStepForward = 0xE3EA;
 inline constexpr char32_t kIconX = 0xE1B2;
 
 // The private-use range the font's icons lie in, which the shell merges into the text font.

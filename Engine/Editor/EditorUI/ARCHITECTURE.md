@@ -41,6 +41,17 @@ Namespace `Runic::EditorUI`. No ImGui, SDL, yyjson or Vulkan type appears in a p
   background is the `window_background` token, a panel's the `panel_background` token.
 - **The icon font** is Lucide 1.94.0 (ISC), compiled into the program as bytes (`lucide::font`) and merged into the
   text font, so a title or a menu entry writes an icon as a character (`IconText`).
+- **The text fonts** (owner, 18 December 2026): Inter 4.1 Regular for text and SemiBold for headings, JetBrains Mono
+  2.304 for logs and columns of numbers, all OFL 1.1, compiled in as bytes (`inter::font`, `jetbrains_mono::font`).
+  The theme's `textFont` file, when given, replaces Inter Regular. Each font gets Lucide's icons merged in, and the
+  icons' private-use range is excluded from the text fonts (Inter has glyphs there that would hide the icons).
+  `PushHeadingFont`, `PushMonospaceFont` and `PopFont` switch fonts; `SelectableTextBlock` is in the monospace font.
+- **The tool strip** (`SetToolbar`, 18 December 2026): a bar under the title bar, `kToolbarHeightPx` high, where the
+  program draws its tools each frame (the RunicEditor's Play, Pause and Step); the dock space starts below it.
+  `ToolbarButton` is a flat square icon button, lit in the accent color while active; `StateLabel` is a colored dot
+  (green running, yellow paused, red stopped) and a text.
+- **Layout › Reset to the built-in layout** docks every panel in its built-in place again, floating ones included;
+  only "Save as default" writes it.
 - **A panel's window** is named `<icon> <title>###<id>`: ImGui finds it by its ID whatever its title shows, so a
   saved layout keeps its place across renames.
 - **Layouts** are ImGui's own `.ini` text for its dock nodes and windows, stored by name in the user's folder
@@ -84,8 +95,9 @@ Namespace `Runic::EditorUI`. No ImGui, SDL, yyjson or Vulkan type appears in a p
 Any Engine module (the row's `ALLOWS_ANY_MODULE`); EDT-1 links Runic::Application, Runic::Window and Runic::Renderer
 (public: the layer, the spec's window layer, the device). Third parties, private: Dear ImGui (`imgui`), ImGui's SDL3
 backend (`imgui_sdl3`, compiled from the pinned ImGui against the pinned SDL3), SDL3 (`sdl3`, the viewports' windows),
-yyjson (`yyjson`, the theme file) and the Lucide font (`lucide`). EDT-1 added `imgui_sdl3` and `lucide` to
-`cmake/Dependencies.cmake` (pinned, SHA-256 checked) and the five IDs to the catalog row's `THIRD_PARTY`.
+yyjson (`yyjson`, the theme file), the Lucide font (`lucide`) and the Inter and JetBrains Mono fonts (`inter`,
+`jetbrains_mono`, 18 December 2026). EDT-1 added `imgui_sdl3` and `lucide` to `cmake/Dependencies.cmake` (pinned,
+SHA-256 checked) and the five IDs to the catalog row's `THIRD_PARTY`; the owner's font choice added the other two.
 
 ## Forbidden dependencies
 

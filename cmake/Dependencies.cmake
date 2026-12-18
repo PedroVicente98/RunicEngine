@@ -299,6 +299,54 @@ function(_runic_recipe_lucide)
 endfunction()
 runic_third_party_recipe(lucide TARGETS lucide::font FETCH _runic_recipe_lucide PRESENTATION DEVELOPMENT)
 
+# ---- Inter 4.1 and JetBrains Mono 2.304 (both SIL OFL 1.1): the RunicEditor's text fonts (owner, 18 December 2026) ----
+# Inter is the text font (Regular) with SemiBold for headings; JetBrains Mono is for logs, paths and numbers in columns.
+# Like Lucide, each font file is compiled into a static library as a byte array, so the editor needs no file beside it.
+function(_runic_embed_font file symbol label generated)
+    if(NOT EXISTS "${generated}" OR "${file}" IS_NEWER_THAN "${generated}")
+        file(READ "${file}" bytes HEX)
+        string(LENGTH "${bytes}" digits)
+        math(EXPR size "${digits} / 2")
+        string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${bytes}")
+        file(WRITE "${generated}"
+            "// Generated from ${label} by cmake/Dependencies.cmake.\n"
+            "#include <cstddef>\n"
+            "extern const unsigned char ${symbol}[] = {${bytes}};\n"
+            "extern const std::size_t ${symbol}Size = ${size};\n")
+    endif()
+endfunction()
+
+function(_runic_recipe_inter)
+    runic_fetch_archive(inter FOLDER inter-4.1
+        URL https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+        SHA256 9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e)
+    FetchContent_GetProperties(inter SOURCE_DIR source)
+    set(out "${CMAKE_BINARY_DIR}/generated/inter")
+    _runic_embed_font("${source}/extras/ttf/Inter-Regular.ttf" kRunicInterRegularFont
+        "Inter-Regular.ttf (Inter 4.1, OFL 1.1)" "${out}/InterRegular.cpp")
+    _runic_embed_font("${source}/extras/ttf/Inter-SemiBold.ttf" kRunicInterSemiBoldFont
+        "Inter-SemiBold.ttf (Inter 4.1, OFL 1.1)" "${out}/InterSemiBold.cpp")
+    add_library(runic_inter STATIC "${out}/InterRegular.cpp" "${out}/InterSemiBold.cpp")
+    set_target_properties(runic_inter PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(inter::font ALIAS runic_inter)
+endfunction()
+runic_third_party_recipe(inter TARGETS inter::font FETCH _runic_recipe_inter PRESENTATION DEVELOPMENT)
+
+function(_runic_recipe_jetbrains_mono)
+    runic_fetch_archive(jetbrains_mono FOLDER jetbrains-mono-2.304
+        URL https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip
+        SHA256 6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf)
+    FetchContent_GetProperties(jetbrains_mono SOURCE_DIR source)
+    set(generated "${CMAKE_BINARY_DIR}/generated/jetbrains_mono/JetBrainsMonoRegular.cpp")
+    _runic_embed_font("${source}/fonts/ttf/JetBrainsMono-Regular.ttf" kRunicJetBrainsMonoFont
+        "JetBrainsMono-Regular.ttf (JetBrains Mono 2.304, OFL 1.1)" "${generated}")
+    add_library(runic_jetbrains_mono STATIC "${generated}")
+    set_target_properties(runic_jetbrains_mono PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(jetbrains_mono::font ALIAS runic_jetbrains_mono)
+endfunction()
+runic_third_party_recipe(jetbrains_mono TARGETS jetbrains_mono::font FETCH _runic_recipe_jetbrains_mono
+    PRESENTATION DEVELOPMENT)
+
 # ---- The Runic Importer's libraries (private to Runic::Importer, IMP-1, slice 12) ----
 # RunicDocs › World authoring and cooking (the Importer: fastgltf, meshoptimizer, Godot's Image code and GPU
 # compressors) and Godot-derived code (the libraries Godot bundles come from their own releases, pinned here). Versions:
