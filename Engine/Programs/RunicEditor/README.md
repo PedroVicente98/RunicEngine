@@ -20,7 +20,15 @@ entry point. A composition root, not a module; never shipped.
 ./build/debug/bin/RunicEditor --float-panel       # moves About past the window's edge: its own OS window on X11
 ./build/debug/bin/RunicEditor --project <path>    # opens a project (its .runicproject, or the folder holding it)
 ./build/debug/bin/RunicEditor --scene <file>      # the local world from a .runicscene (a new file: the built-in world)
+./build/debug/bin/RunicEditor --play              # the world runs from the start instead of waiting for Play
 ```
+
+The tool strip under the title bar holds Play, Pause and Step for the editor's world: the simulation the Outliner,
+Inspector, Physics panel and Viewport read. It opens paused after its first tick (the bodies exist, nothing moves);
+Play runs it at 60 Hz, Pause holds it, Step runs one tick while paused, and the right end shows Running or Paused
+with the tick. The world is a simulation inside the editor: there is no RunicServer or RunicClient process behind it
+yet (play configurations, slice 29 of RunicDocs' roadmap). Layout › Reset to the built-in layout docks every panel
+again.
 
 The Project panel opens a project through the system's file dialog (Open project..., or a typed path) and makes a
 new one from the runic-mmo template (a name such as `MyGame` and a folder picked with Browse...; the game namespace,

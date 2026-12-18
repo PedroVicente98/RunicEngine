@@ -15,7 +15,7 @@ if(RUNIC_ENGINE_BUILD_TESTS)
     # present to it, unless RUNIC_TEST_REQUIRE_GPU is set (CI sets it).
     add_test(NAME programs.runic_editor
         COMMAND "${CMAKE_COMMAND}"
-            "-DCOMMAND=$<TARGET_FILE:RunicEditor>|--quit-after|120|--layouts|${_runic_editor_layouts}/offscreen"
+            "-DCOMMAND=$<TARGET_FILE:RunicEditor>|--play|--quit-after|120|--layouts|${_runic_editor_layouts}/offscreen"
             "-DEXPECT=RUNIC: RunicEditor started|RUNIC: editor: video driver offscreen|RUNIC: editor: local world with 8 entities|RUNIC: editor: 120 frames, up to [4-9] panels drawn, 0 panel window\\(s\\) of their own, [1-9][0-9]* viewport frames rendered|RUNIC: editor: the Outliner listed 8 entities|RUNIC: editor: the local world runs physics: 8 bodies|the server view drew up to [1-9][0-9]* line vertices|RUNIC: renderer: [0-9]+ frames drawn|RUNIC: Simulation layer ran 120 master ticks"
             "-DFORBID=RUNIC: renderer: validation reported|RUNIC: vulkan: "
             -P "${PROJECT_SOURCE_DIR}/tests/programs/RunProgramCheck.cmake")

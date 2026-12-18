@@ -19,11 +19,17 @@
 //   RunicEditor --float-panel            moves the About panel past the window's right edge, where it becomes its own
 //                                        window (the CTest programs.runic_editor_viewports, on X11)
 
+#include <imgui.h>
+
+#include <format>
+
 #include "Application.hpp"
 #include "DebugShapes.hpp"
 #include "EditorExtensions.hpp"
+#include "EditorIcons.hpp"
 #include "EditorPanels.hpp"
 #include "EditorUILayer.hpp"
+#include "EditorWidgets.hpp"
 #include "EntryPoint.hpp"
 #include "Layer.hpp"
 #include "LocalWorld.hpp"
@@ -61,6 +67,18 @@ constexpr std::string_view kProjectFlag = "--project";
 constexpr const char *kRecentProjectsFile = "recent_projects.json";
 constexpr std::string_view kSceneFlag = "--scene";
 constexpr std::string_view kSaveSceneAtExitFlag = "--save-scene-at-exit";
+constexpr std::string_view kPlayFlag = "--play"; // the world runs from the start instead of waiting for Play
+
+// The toolbar's play controls: the editor's world (the simulation the Outliner, Inspector and Viewport read).
+constexpr std::string_view kPlayId = "play";
+constexpr std::string_view kPauseId = "pause";
+constexpr std::string_view kStepId = "step";
+constexpr std::string_view kPlayTip = "Play: run the world's simulation";
+constexpr std::string_view kPauseTip = "Pause: hold the world at its current tick";
+constexpr std::string_view kStepTip = "Step: run one 60 Hz tick while paused";
+constexpr std::string_view kWorldLabel = "Editor world: a simulation in the editor (no server or client process yet)";
+constexpr float kPlayButtons = 3.0f;
+constexpr float kHalfWidth = 0.5f;
 constexpr const char *kSaveSceneItem = "File/Save scene";
 // Where File › Save scene writes in an open project when no --scene was given: <world folder>/Local.runicscene.
 constexpr std::string_view kWorldFolderRole = "world";
@@ -177,6 +195,7 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
         }
     }
     worldSpec.saveAtExit = command.Has(kSaveSceneAtExitFlag);
+    worldSpec.play = command.Has(kPlayFlag);
     Runic::Core::Result<RunicEditor::LocalWorld> made = RunicEditor::MakeLocalWorld(worldSpec);
     if (!made) {
         RUNIC_LOG_ERROR("RUNIC: editor: {}", made.GetError().message);
@@ -189,6 +208,33 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
         if (Runic::Core::Result<void> saved = scene.Save(); !saved) {
             RUNIC_LOG_ERROR("RUNIC: editor: {}", saved.GetError().message);
         }
+    });
+    // The play controls, centered in the tool strip as in the editors on the market; the world's state on the right.
+    Runic::Simulation::SimulationLayer &worldLayer = *world;
+    shell->SetToolbar([&worldLayer] {
+        const ImGuiStyle &style = ImGui::GetStyle();
+        const float buttons = ImGui::GetFrameHeight() * kPlayButtons + style.ItemSpacing.x * (kPlayButtons - 1.0f);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%.*s", static_cast<int>(kWorldLabel.size()), kWorldLabel.data());
+        ImGui::SameLine((ImGui::GetWindowWidth() - buttons) * kHalfWidth);
+        const bool paused = worldLayer.IsPaused();
+        if (EditorUI::ToolbarButton(kPlayId, EditorUI::kIconPlay, kPlayTip, !paused, paused)) {
+            worldLayer.SetPaused(false);
+        }
+        ImGui::SameLine();
+        if (EditorUI::ToolbarButton(kPauseId, EditorUI::kIconPause, kPauseTip, paused, !paused)) {
+            worldLayer.SetPaused(true);
+        }
+        ImGui::SameLine();
+        if (EditorUI::ToolbarButton(kStepId, EditorUI::kIconStepForward, kStepTip, false, paused)) {
+            worldLayer.StepOnce();
+        }
+        const std::string state =
+            std::format("{}  ·  tick {}", paused ? "Paused" : "Running", worldLayer.Runtime().NextMasterTick().Value());
+        const float stateWidth = ImGui::CalcTextSize(state.c_str()).x + ImGui::GetTextLineHeight() * kPlayButtons;
+        ImGui::SameLine(ImGui::GetWindowWidth() - stateWidth - style.WindowPadding.x);
+        ImGui::AlignTextToFramePadding();
+        EditorUI::StateLabel(paused ? EditorUI::StateTone::Paused : EditorUI::StateTone::Running, state);
     });
     auto outliner = std::make_unique<RunicEditor::OutlinerPanel>(world->Runtime().Entities());
     const RunicEditor::OutlinerPanel &outlinerPanel = *outliner;
