@@ -3,8 +3,10 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "AppEvent.hpp"
 #include "Result.hpp"
@@ -69,6 +71,32 @@ enum class HitTestResult : std::uint8_t {
 // Called by the window system on the main thread, with the point in window coordinates.
 using HitTest = std::function<HitTestResult(float x, float y)>;
 
+// A window's icon: RGBA8 pixels, rows from the top, width × height × 4 bytes.
+struct IconImage {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::span<const std::uint8_t> rgba;
+};
+
+// The system's file dialogs (the portal or zenity on Linux): what to pick, the filters and where to start.
+enum class FileDialogKind : std::uint8_t { OpenFile, OpenFolder, SaveFile };
+struct FileDialogFilter {
+    std::string name;     // "Runic projects"
+    std::string patterns; // extensions without the dot, separated by ';': "runicproject" or "png;jpg"
+};
+struct FileDialogSpec {
+    FileDialogKind kind = FileDialogKind::OpenFile;
+    std::vector<FileDialogFilter> filters; // files only
+    std::string startIn;                   // a folder or a file; empty: the system's choice
+};
+// The path chosen, or none when the user cancelled or the dialog could not open (then `error` says why). Called
+// once, on any thread: the system's dialog may answer from its own.
+struct FileDialogResult {
+    std::optional<std::string> path;
+    std::string error;
+};
+using FileDialogCallback = std::function<void(FileDialogResult result)>;
+
 // Receives the AppEvents a poll produces (the window layer forwards them to the host).
 class EventSink {
   public:
@@ -120,6 +148,13 @@ class Window {
 
     void SetCursor(CursorShape shape);
     void SetCursorVisible(bool visible);
+    // While on, the cursor is hidden and held in the window and mouse moves keep arriving (a first-person camera).
+    bool SetMouseCaptured(bool captured);
+    bool IsMouseCaptured() const;
+    // The icon the window system shows for this window (the task bar, the switcher); false when it cannot.
+    bool SetIcon(const IconImage &icon);
+    // Opens the system's file dialog over this window and returns at once; the callback gets the answer later.
+    void ShowFileDialog(const FileDialogSpec &spec, FileDialogCallback callback);
 
     // A borderless window's hit test (the editor's title bar); an empty function removes it.
     Core::Result<void> SetHitTest(HitTest hitTest);

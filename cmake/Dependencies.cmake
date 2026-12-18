@@ -120,8 +120,8 @@ runic_third_party_recipe(jolt TARGETS Jolt FETCH _runic_recipe_jolt)
 # RunicDocs › Decisions log › Window library (10 December 2026): SDL3 replaces GLFW for its input-method API (Chinese at
 # launch). Built static with only the subsystems the Engine uses: video (windows, the Vulkan surface, text input, the
 # hit test), joystick, gamepad, haptic (rumble), HIDAPI and sensor (gyro, touchpad, controller type). Audio, the 2D
-# renderer, the GPU API, camera, power, dialogs and the tray are off (Godot's audio code and the Runic renderer cover
-# those). OpenGL is off: the Renderer is Vulkan. On Linux, X11 and Wayland are both on, loaded at run time, with
+# renderer, the GPU API, camera, power and the tray are off (Godot's audio code and the Runic renderer cover
+# those). Dialogs are on since 18 December 2026: the editor's file dialogs (the xdg portal or zenity on Linux). OpenGL is off: the Renderer is Vulkan. On Linux, X11 and Wayland are both on, loaded at run time, with
 # D-Bus, IBus and Fcitx for input methods.
 function(_runic_recipe_sdl3)
     set(SDL_SHARED OFF)
@@ -137,7 +137,7 @@ function(_runic_recipe_sdl3)
     set(SDL_GPU OFF)
     set(SDL_CAMERA OFF)
     set(SDL_POWER OFF)
-    set(SDL_DIALOG OFF)
+    set(SDL_DIALOG ON)
     set(SDL_TRAY OFF)
     set(SDL_VIDEO ON)
     set(SDL_JOYSTICK ON)

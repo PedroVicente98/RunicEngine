@@ -13,9 +13,12 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
+#include <string>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace Runic::Window {
 
@@ -29,6 +32,8 @@ constexpr const char *kX11FirstDrivers = "x11,wayland";
 constexpr const char *kImeDrawsCandidatesOnly = "composition";
 constexpr float kMaxRumbleIntensity = 1.0f;
 constexpr float kRumbleScale = 65535.0f;
+constexpr std::size_t kRgbaBytes = 4; // an icon's pixel
+constexpr bool kPickOne = false;      // a dialog picks one file or folder
 constexpr std::size_t kCursorShapeCount = static_cast<std::size_t>(CursorShape::NotAllowed) + 1;
 
 // SDL is started by the first window and shut down with the last (main thread only).
@@ -285,6 +290,78 @@ void Window::ToggleMaximized() {
 }
 
 bool Window::IsMaximized() const { return (SDL_GetWindowFlags(m_Impl->window) & SDL_WINDOW_MAXIMIZED) != 0; }
+
+bool Window::SetMouseCaptured(bool captured) { return SDL_SetWindowRelativeMouseMode(m_Impl->window, captured); }
+
+bool Window::IsMouseCaptured() const { return SDL_GetWindowRelativeMouseMode(m_Impl->window); }
+
+bool Window::SetIcon(const IconImage &icon) {
+    if (icon.width == 0 || icon.height == 0 || icon.rgba.size() < std::size_t{icon.width} * icon.height * kRgbaBytes) {
+        return false;
+    }
+    // SDL reads the pixels while it sets the icon and keeps its own copy.
+    SDL_Surface *surface =
+        SDL_CreateSurfaceFrom(static_cast<int>(icon.width), static_cast<int>(icon.height), SDL_PIXELFORMAT_RGBA32,
+                              const_cast<std::uint8_t *>(icon.rgba.data()), static_cast<int>(icon.width * kRgbaBytes));
+    if (surface == nullptr) {
+        return false;
+    }
+    const bool set = SDL_SetWindowIcon(m_Impl->window, surface);
+    SDL_DestroySurface(surface);
+    return set;
+}
+
+namespace {
+
+// What SDL's dialog keeps until it answers: the callback and the filters' text.
+struct PendingDialog {
+    FileDialogCallback callback;
+    std::vector<std::string> names;
+    std::vector<std::string> patterns;
+    std::vector<SDL_DialogFileFilter> filters;
+};
+
+void DialogAnswered(void *user, const char *const *files, int /*filter*/) {
+    std::unique_ptr<PendingDialog> pending(static_cast<PendingDialog *>(user));
+    FileDialogResult result;
+    if (files == nullptr) {
+        result.error = SDL_GetError();
+    } else if (files[0] != nullptr) {
+        result.path = std::string(files[0]);
+    }
+    pending->callback(std::move(result));
+}
+
+} // namespace
+
+void Window::ShowFileDialog(const FileDialogSpec &spec, FileDialogCallback callback) {
+    auto pending = std::make_unique<PendingDialog>();
+    pending->callback = std::move(callback);
+    pending->names.reserve(spec.filters.size());
+    pending->patterns.reserve(spec.filters.size());
+    for (const FileDialogFilter &filter : spec.filters) {
+        pending->names.push_back(filter.name);
+        pending->patterns.push_back(filter.patterns);
+    }
+    for (std::size_t i = 0; i < spec.filters.size(); ++i) {
+        pending->filters.push_back({pending->names[i].c_str(), pending->patterns[i].c_str()});
+    }
+    const char *startIn = spec.startIn.empty() ? nullptr : spec.startIn.c_str();
+    const int filterCount = static_cast<int>(pending->filters.size());
+    const SDL_DialogFileFilter *filters = pending->filters.empty() ? nullptr : pending->filters.data();
+    PendingDialog *user = pending.release(); // DialogAnswered takes it back
+    switch (spec.kind) {
+    case FileDialogKind::OpenFolder:
+        SDL_ShowOpenFolderDialog(DialogAnswered, user, m_Impl->window, startIn, kPickOne);
+        break;
+    case FileDialogKind::SaveFile:
+        SDL_ShowSaveFileDialog(DialogAnswered, user, m_Impl->window, filters, filterCount, startIn);
+        break;
+    case FileDialogKind::OpenFile:
+        SDL_ShowOpenFileDialog(DialogAnswered, user, m_Impl->window, filters, filterCount, startIn, kPickOne);
+        break;
+    }
+}
 
 bool Window::RumbleGamepad(std::uint32_t device, float lowFrequency, float highFrequency, std::uint32_t milliseconds) {
     const auto found = m_Impl->gamepads.find(device);
