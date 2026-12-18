@@ -2,6 +2,9 @@
 // still take the mouse's selection and Ctrl+C; a right click offers "Copy all".
 
 #include "EditorWidgets.hpp"
+#include "EditorFonts.hpp"
+#include "EditorIcons.hpp"
+#include "EditorTheme.hpp"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -13,6 +16,11 @@
 namespace Runic::EditorUI {
 
 namespace {
+
+constexpr float kKeepFontSize = 0.0f;     // PushFont keeps the current size
+constexpr float kActiveFillAlpha = 0.18f; // an active tool button's fill: the accent, faint
+constexpr float kHalfOf = 0.5f;
+constexpr float kDotRadiusShare = 0.3f; // a state dot's radius, in line heights
 
 constexpr const char *kCopyAllItem = "Copy all";
 constexpr const char *kContextPopupSuffix = "##copy_menu";
@@ -64,7 +72,9 @@ void SelectableTextBlock(std::string_view id, std::string_view text, float heigh
     std::string label = "##" + std::string(id);
     std::string copy(text);
     const ImVec2 size(kFillWidth, heightPx > kAllRoomLeft ? heightPx : ImGui::GetContentRegionAvail().y);
+    PushMonospaceFont(); // a log or a message reads in columns
     ImGui::InputTextMultiline(label.c_str(), Buffer(copy), copy.size() + 1, size, ImGuiInputTextFlags_ReadOnly);
+    PopFont();
     CopyMenu(label, text);
     // While the user is not selecting in it, the area shows its last line. ImGui 1.92's multiline field scrolls in a
     // child window it names "<parent>/<label>_<field id>" (BeginChildEx).
@@ -76,6 +86,54 @@ void SelectableTextBlock(std::string_view id, std::string_view text, float heigh
         }
     }
 }
+
+namespace {
+
+// The atlas's font at index, or the current font when the atlas has fewer (a context without the shell's fonts).
+void PushFontAt(int index) {
+    ImFontAtlas *atlas = ImGui::GetIO().Fonts;
+    ImGui::PushFont(index < atlas->Fonts.Size ? atlas->Fonts[index] : nullptr, kKeepFontSize);
+}
+
+} // namespace
+
+bool ToolbarButton(std::string_view id, char32_t icon, std::string_view tooltip, bool active, bool enabled) {
+    const float side = ImGui::GetFrameHeight();
+    const std::string label = IconText(icon) + "##" + std::string(id);
+    const ImVec4 accent = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+    ImGui::PushStyleColor(ImGuiCol_Button, active ? ImVec4(accent.x, accent.y, accent.z, kActiveFillAlpha)
+                                                  : ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, active ? accent : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    ImGui::BeginDisabled(!enabled);
+    const bool clicked = ImGui::Button(label.c_str(), ImVec2(side, side));
+    ImGui::EndDisabled();
+    ImGui::PopStyleColor(2);
+    if (!tooltip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("%.*s", static_cast<int>(tooltip.size()), tooltip.data());
+    }
+    return clicked && enabled;
+}
+
+void StateLabel(StateTone tone, std::string_view text) {
+    const ThemeAccents accents = MonokaiAccents();
+    const Math::Vec4 color = tone == StateTone::Running  ? accents.green
+                             : tone == StateTone::Paused ? accents.yellow
+                                                         : accents.red;
+    const ImU32 dot = ImGui::GetColorU32(ImVec4(color.x, color.y, color.z, color.w));
+    const float height = ImGui::GetTextLineHeight();
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(at.x + height * kHalfOf, at.y + height * kHalfOf),
+                                                height * kDotRadiusShare, dot);
+    ImGui::Dummy(ImVec2(height, height));
+    ImGui::SameLine();
+    ImGui::TextUnformatted(text.data(), text.data() + text.size());
+}
+
+void PushHeadingFont() { PushFontAt(Detail::kHeadingFontIndex); }
+
+void PushMonospaceFont() { PushFontAt(Detail::kMonospaceFontIndex); }
+
+void PopFont() { ImGui::PopFont(); }
 
 void CopyToClipboard(std::string_view text) { ImGui::SetClipboardText(std::string(text).c_str()); }
 

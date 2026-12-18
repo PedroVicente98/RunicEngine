@@ -5,7 +5,7 @@ docking, multi-viewport, dock spaces, the theme, the Panel API. Group: Editor ·
 package: EDT-1 (slice 9).
 
 **May depend on** (a ceiling; `cmake/RunicModuleCatalog.cmake` enforces it): any Engine module; Dear ImGui and its
-SDL3 backend, SDL3, yyjson and the Lucide font (private).
+SDL3 backend, SDL3, yyjson, the Lucide icon font and the Inter and JetBrains Mono text fonts (private).
 
 ## Folders
 

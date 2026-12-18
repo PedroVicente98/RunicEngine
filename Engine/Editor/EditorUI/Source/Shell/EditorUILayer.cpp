@@ -28,6 +28,13 @@
 // The icon font compiled into the lucide::font library (cmake/Dependencies.cmake).
 extern const unsigned char kRunicLucideFont[];
 extern const std::size_t kRunicLucideFontSize;
+// The text fonts compiled into inter::font and jetbrains_mono::font (cmake/Dependencies.cmake).
+extern const unsigned char kRunicInterRegularFont[];
+extern const std::size_t kRunicInterRegularFontSize;
+extern const unsigned char kRunicInterSemiBoldFont[];
+extern const std::size_t kRunicInterSemiBoldFontSize;
+extern const unsigned char kRunicJetBrainsMonoFont[];
+extern const std::size_t kRunicJetBrainsMonoFontSize;
 
 namespace Runic::EditorUI {
 
@@ -46,6 +53,10 @@ constexpr float kBottomDockRatio = 0.25f;
 constexpr float kResizeBorderPx = 6.0f;
 constexpr const char *kImGuiTabIdName = "#TAB"; // ImGui 1.93.1 names a window's tab with it
 constexpr float kTitleBarButtons = 3.0f;        // minimize, maximize, close
+// The icons' codepoints, kept out of the text fonts so the merged icon font draws them (a zero ends the list).
+constexpr ImWchar kIconRange[] = {static_cast<ImWchar>(kIconFirst), static_cast<ImWchar>(kIconLast), 0};
+constexpr const char *kToolbarWindow = "##engine_toolbar";
+constexpr float kToolbarPaddingPx = 5.0f;
 constexpr float kTitleMenuPaddingPx = 10.0f;    // a menu label's room left and right
 constexpr float kTitleEdgePx = 10.0f;           // between the mark and the window's edge, and around the title
 constexpr float kMarkScale = 1.35f;             // the mark is this many font heights
@@ -59,6 +70,7 @@ constexpr const char *kFileMenu = "File";
 constexpr const char *kWindowMenu = "Window";
 constexpr const char *kLayoutMenu = "Layout";
 constexpr const char *kSaveLayoutItem = "Save as default";
+constexpr const char *kResetLayoutItem = "Reset to the built-in layout";
 constexpr const char *kQuitItem = "Quit";
 
 ImGuiDir SlotDirection(DockSlot slot) {
@@ -115,6 +127,7 @@ struct EditorUILayer::Impl {
     EditorFrameStats stats;
 
     std::string documentTitle;
+    ToolbarDraw toolbar;
     // File dialogs answer on any thread; their answers wait here for the next frame (shared: a dialog may answer
     // after the layer is gone).
     struct DialogAnswers {
@@ -146,28 +159,72 @@ struct EditorUILayer::Impl {
 
     static Impl &From(ImGuiViewport *) { return *static_cast<Impl *>(ImGui::GetIO().BackendRendererUserData); }
 
-    void LoadFonts() {
-        ImGuiIO &io = ImGui::GetIO();
-        ImFontConfig text;
-        text.SizePixels = theme.fontSizePx;
-        ImFont *font = nullptr;
-        if (!theme.textFont.empty()) {
-            font = io.Fonts->AddFontFromFileTTF(theme.textFont.c_str(), theme.fontSizePx, &text);
-            if (font == nullptr) {
-                RUNIC_LOG_WARNING("RUNIC: editor: the theme's font {} cannot be read; ImGui's own font is used",
-                                  theme.textFont);
-            }
+    // The tool strip: a bar on the main viewport's top edge, so the dock space starts below it.
+    void DrawToolbar() {
+        if (!toolbar) {
+            return;
         }
-        if (font == nullptr) {
-            io.Fonts->AddFontDefaultVector(&text); // scalable: the theme sets any size
+        constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings |
+                                            ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoScrollWithMouse;
+        const ImVec4 background = Detail::ToImGui(theme.colors[static_cast<std::size_t>(ThemeColor::TitleBar)]);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, background);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kTitleEdgePx, kToolbarPaddingPx));
+        if (ImGui::BeginViewportSideBar(kToolbarWindow, ImGui::GetMainViewport(), ImGuiDir_Up, kToolbarHeightPx,
+                                        kFlags)) {
+            toolbar();
+            const ImVec2 min = ImGui::GetWindowPos();
+            const ImVec2 max(min.x + ImGui::GetWindowWidth(), min.y + ImGui::GetWindowHeight());
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(min.x, max.y - kLinePx), ImVec2(max.x, max.y - kLinePx),
+                                                ImGui::GetColorU32(ImGuiCol_Border), kLinePx);
         }
-        // The icons merged into the text font: a title writes an icon as a character.
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor();
+    }
+
+    // Adds a font from the program's bytes (the atlas does not own them) at the theme's size.
+    static ImFont *AddEmbeddedFont(const unsigned char *bytes, std::size_t size, float sizePx) {
+        ImFontConfig config;
+        config.FontDataOwnedByAtlas = false;
+        config.SizePixels = sizePx;
+        config.GlyphExcludeRanges = kIconRange; // the text fonts' own private-use glyphs would hide the icons
+        return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char *>(bytes), static_cast<int>(size),
+                                                          sizePx, &config);
+    }
+
+    // The icons merged into the font added last: a title writes an icon as a character.
+    void MergeIcons() const {
         ImFontConfig icons;
         icons.MergeMode = true;
         icons.FontDataOwnedByAtlas = false; // the bytes are the program's
         icons.GlyphMinAdvanceX = theme.iconSizePx;
-        io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char *>(kRunicLucideFont),
-                                       static_cast<int>(kRunicLucideFontSize), theme.iconSizePx, &icons);
+        ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char *>(kRunicLucideFont),
+                                                   static_cast<int>(kRunicLucideFontSize), theme.iconSizePx, &icons);
+    }
+
+    // In Detail::k*FontIndex order: the text font (Inter unless the theme names a file), the heading font (Inter
+    // SemiBold) and the monospace font (JetBrains Mono), each with the icons.
+    void LoadFonts() {
+        ImGuiIO &io = ImGui::GetIO();
+        ImFont *font = nullptr;
+        if (!theme.textFont.empty()) {
+            ImFontConfig text;
+            text.SizePixels = theme.fontSizePx;
+            text.GlyphExcludeRanges = kIconRange;
+            font = io.Fonts->AddFontFromFileTTF(theme.textFont.c_str(), theme.fontSizePx, &text);
+            if (font == nullptr) {
+                RUNIC_LOG_WARNING("RUNIC: editor: the theme's font {} cannot be read; Inter is used", theme.textFont);
+            }
+        }
+        if (font == nullptr) {
+            AddEmbeddedFont(kRunicInterRegularFont, kRunicInterRegularFontSize, theme.fontSizePx);
+        }
+        MergeIcons();
+        AddEmbeddedFont(kRunicInterSemiBoldFont, kRunicInterSemiBoldFontSize, theme.fontSizePx);
+        MergeIcons();
+        AddEmbeddedFont(kRunicJetBrainsMonoFont, kRunicJetBrainsMonoFontSize, theme.fontSizePx);
+        MergeIcons();
     }
 
     // ---- the renderer side of ImGui's viewports: each OS window ImGui opens gets a screen ----
@@ -262,6 +319,11 @@ struct EditorUILayer::Impl {
         if (layoutMenu) {
             if (ImGui::MenuItem(kSaveLayoutItem)) {
                 SaveCurrent(kDefaultLayoutName);
+            }
+            // Every panel back in its place of the built-in layout (a floating panel docks again); saved only by
+            // "Save as default".
+            if (ImGui::MenuItem(kResetLayoutItem)) {
+                defaultLayoutWanted = true;
             }
             DrawMenuItems(kLayoutMenu);
             ImGui::EndMenu();
@@ -526,8 +588,10 @@ void EditorUILayer::AddMenuItem(std::string path, std::function<void()> action) 
     m_Impl->menuItems.emplace_back(std::move(path), std::move(action));
 }
 
-void EditorUILayer::SetDocumentTitle(std::string title) {
-    m_Impl->documentTitle = std::move(title);
+void EditorUILayer::SetDocumentTitle(std::string title) { m_Impl->documentTitle = std::move(title); }
+
+void EditorUILayer::SetToolbar(ToolbarDraw draw) {
+    m_Impl->toolbar = std::move(draw);
     if (m_Impl->window != nullptr) {
         m_Impl->window->SetTitle(m_Impl->documentTitle.empty()
                                      ? m_Impl->spec.applicationName
@@ -749,6 +813,7 @@ void EditorUILayer::OnUpdate(const Application::FrameTime &time) {
     ImGui::NewFrame();
     impl.displaySize = io.DisplaySize;
     impl.DrawTitleBar();
+    impl.DrawToolbar();
 
     const ImGuiID dockSpace = ImGui::GetID(kDockSpaceName);
     impl.defaultLayoutThisFrame = impl.defaultLayoutWanted;

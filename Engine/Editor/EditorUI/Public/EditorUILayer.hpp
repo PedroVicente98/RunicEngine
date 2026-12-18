@@ -52,6 +52,11 @@ using FileDialogOpener = std::function<bool(const Window::FileDialogSpec &spec, 
 // The title bar the editor draws (VS Code's and Godot's shape): its height and the window buttons' width, in pixels.
 inline constexpr float kTitleBarHeightPx = 34.0f;
 inline constexpr float kTitleBarButtonWidthPx = 46.0f;
+// The tool strip under the title bar (SetToolbar): its height in pixels.
+inline constexpr float kToolbarHeightPx = 38.0f;
+
+// What the program draws in the tool strip each frame, with EditorWidgets' ToolbarButton and text.
+using ToolbarDraw = std::function<void()>;
 
 // What a frame of the shell did: the tests' and the program's checks.
 struct EditorFrameStats {
@@ -94,6 +99,10 @@ class EditorUILayer final : public Application::Layer {
     // What the editor has open (a project's name), shown in the middle of the title bar and in the OS window's title
     // as "<title> — <applicationName>"; empty shows the application's name alone.
     void SetDocumentTitle(std::string title);
+
+    // The strip under the title bar, across the window, where the program puts its tools (the play controls, as the
+    // editors on the market do); the docks sit below it. Empty removes it.
+    void SetToolbar(ToolbarDraw draw);
 
     // Opens the system's file dialog over the editor's window. chosen runs later on the main thread, at the start of
     // a frame, with the path picked; never when the user cancels. False without a window (the tests): the caller then
