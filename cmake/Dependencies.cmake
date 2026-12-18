@@ -417,6 +417,10 @@ runic_third_party_recipe(libpng TARGETS PNG::PNG FETCH _runic_recipe_libpng DEVE
 # by its own CMake at build time, static, SIMD off (no assembler needed); the TurboJPEG library is imported from it.
 function(_runic_recipe_libjpeg_turbo)
     include(ExternalProject)
+    # The install prefix below is given explicitly: take CMake's newer behaviour and keep the configure quiet.
+    if(POLICY CMP0225)
+        cmake_policy(SET CMP0225 NEW)
+    endif()
     runic_fetch_archive(libjpeg_turbo FOLDER libjpeg-turbo-3.2.2
         URL https://codeload.github.com/libjpeg-turbo/libjpeg-turbo/tar.gz/refs/tags/3.2.2
         SHA256 4472c52069c5e42ceb073ecf56cfb88c832227c7e04a6d2b53fe32cd47c7e4d9
