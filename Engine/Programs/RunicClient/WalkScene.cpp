@@ -14,6 +14,7 @@
 
 #include "AppEvent.hpp"
 #include "CommandQueue.hpp"
+#include "CookedWorld.hpp"
 #include "DebugShapes.hpp"
 #include "EntityWorld.hpp"
 #include "InputMapping.hpp"
@@ -116,6 +117,8 @@ constexpr std::string_view kPresetName = "engine:demo_keys";
 constexpr std::string_view kTerrainShapeName = "engine:demo_terrain";
 constexpr std::string_view kCrateShapeName = "engine:demo_crate";
 constexpr std::string_view kBlockShapePrefix = "engine:demo_block_";
+constexpr const char *kTerrainGroundName = "terrain";
+constexpr const char *kCookedGroundName = "cooked ground";
 constexpr std::string_view kControlsText = "W A S D walk  Shift+W run  Space jump  R walk on  click mark";
 
 // Terrain colors: lower ground darker.
@@ -208,15 +211,16 @@ const char *GroundName(Physics::GroundState ground) {
 // Draws the terrain (shaded triangles and their wireframe) and the controls above the capsule.
 class TerrainExtractor final : public Client::Extractor {
   public:
-    TerrainExtractor(const TerrainMesh &mesh, const ECS::EntityWorld &world, ECS::Entity capsule)
-        : m_Mesh(mesh), m_World(world), m_Capsule(capsule) {}
+    // origin: where the mesh's vertices start (none for a cooked world, whose meshes the scene layer draws).
+    TerrainExtractor(const TerrainMesh &mesh, WorldPosition origin, const ECS::EntityWorld &world, ECS::Entity capsule)
+        : m_Mesh(mesh), m_Origin(origin), m_World(world), m_Capsule(capsule) {}
 
     void Extract(const Client::ExtractionView &view, RenderData::RenderFrame &frame) override {
         const double reach = view.drawDistanceM + kTerrainReachM;
-        if (Core::DistanceSq(kTerrainOrigin, view.origin) > reach * reach) {
+        if (Core::DistanceSq(m_Origin, view.origin) > reach * reach) {
             return; // too far to see, and too far for a float
         }
-        const Vec3 shift = Core::ToLocal(kTerrainOrigin - view.origin);
+        const Vec3 shift = Core::ToLocal(m_Origin - view.origin);
         const Vec3 lift(0.0f, kWireLiftM, 0.0f);
         DebugDraw depth(frame.debug);
         for (std::size_t i = 0; i < m_Mesh.indices.size(); i += kTriangleCorners) {
@@ -242,6 +246,7 @@ class TerrainExtractor final : public Client::Extractor {
 
   private:
     const TerrainMesh &m_Mesh;
+    WorldPosition m_Origin;
     const ECS::EntityWorld &m_World;
     ECS::Entity m_Capsule;
 };
@@ -292,7 +297,9 @@ struct WalkSceneLayer::State {
     Client::ClientCamera &camera;
     Client::InputLayer &input;
     Simulation::CommandQueue<WalkCommand> walks;
-    TerrainMesh terrain;
+    TerrainMesh terrain;  // empty on a cooked world
+    WorldPosition origin; // the terrain's, or the cooked world's first cell's
+    const char *groundName = kTerrainGroundName;
     ECS::Entity capsule;
 
     // The actions.
@@ -321,17 +328,13 @@ struct WalkSceneLayer::State {
     RenderData::DebugMeshLibrary *meshes = nullptr;
 };
 
-WalkSceneLayer::WalkSceneLayer(Simulation::SimulationRuntime &runtime, Client::ClientCamera &camera,
-                               Client::InputLayer &input)
-    : Layer(std::string(kWalkSceneLayerName)), m_State(std::make_unique<State>(runtime, camera, input)) {
-    State &state = *m_State;
-    ECS::EntityWorld &world = runtime.Entities();
-    Client::RegisterClientComponents(world);
-    Simulation::PhysicsBridge &physics = runtime.EnablePhysics();
+namespace {
+
+// The built-in ground (slice 10): the terrain, one static mesh; the blocks and the crates, drawn as shapes.
+void BuildTerrainScene(ECS::EntityWorld &world, Simulation::PhysicsBridge &physics, WalkSceneLayer::State &state) {
     Physics::PhysicsWorld &jolt = physics.World();
     const Physics::CollisionLayer still = jolt.Layers().Find(Physics::kStaticLayerName);
-
-    // The terrain: one static mesh.
+    state.origin = kTerrainOrigin;
     state.terrain = BuildTerrain();
     Physics::BodyDesc ground;
     ground.shape =
@@ -367,10 +370,50 @@ WalkSceneLayer::WalkSceneLayer(Simulation::SimulationRuntime &runtime, Client::C
         world.Set(entity, Client::RenderIdentity{Core::RenderInstanceId(kFirstCrateRenderId + i)});
         physics.AddBody(entity, crate);
     }
+}
+
+} // namespace
+
+WalkSceneLayer::WalkSceneLayer(Simulation::SimulationRuntime &runtime, Client::ClientCamera &camera,
+                               Client::InputLayer &input, const CookedWorld *cooked, Vec3 spawn)
+    : Layer(std::string(kWalkSceneLayerName)), m_State(std::make_unique<State>(runtime, camera, input)) {
+    State &state = *m_State;
+    ECS::EntityWorld &world = runtime.Entities();
+    Client::RegisterClientComponents(world);
+    Simulation::PhysicsBridge &physics = runtime.EnablePhysics();
+    Physics::PhysicsWorld &jolt = physics.World();
+    const Physics::CollisionLayer still = jolt.Layers().Find(Physics::kStaticLayerName);
+
+    if (cooked != nullptr) {
+        // Slice 12: the cooked world's bodies, each shape added once.
+        state.origin = cooked->origin;
+        state.groundName = kCookedGroundName;
+        for (const CookedWorld::Body &body : cooked->bodies) {
+            Physics::ShapeId shape = jolt.FindShape(body.shapeName);
+            if (!shape.IsValid()) {
+                auto added = jolt.AddShape(body.shapeName, body.shape);
+                if (!added) {
+                    RUNIC_LOG_ERROR("RUNIC: walk scene: {}", added.GetError().message);
+                    continue;
+                }
+                shape = added.Value();
+            }
+            Physics::BodyDesc desc;
+            desc.shape = shape;
+            desc.layer = still;
+            const ECS::Entity entity = world.Create();
+            world.Set(entity, Spatial::WorldTransform{body.position, body.rotation});
+            physics.AddBody(entity, desc);
+        }
+        RUNIC_LOG_INFO("RUNIC: walk scene: {} cooked bodies from {} cell(s) of {}", cooked->bodies.size(),
+                       cooked->cells, cooked->folder);
+    } else {
+        BuildTerrainScene(world, physics, state);
+    }
 
     // The capsule, followed by the camera.
     state.capsule = world.Create();
-    state.last = OnTerrain(kStart);
+    state.last = cooked != nullptr ? state.origin + spawn : OnTerrain(kStart);
     world.Set(state.capsule, Spatial::WorldTransform{state.last, Spatial::kNoRotation});
     world.Set(state.capsule, Client::DebugShape{RenderData::ShapeKind::Capsule, kCapsuleSize, kCapsuleOffset,
                                                 RenderData::kDebugPredicted});
@@ -459,7 +502,7 @@ WalkSceneLayer::WalkSceneLayer(Simulation::SimulationRuntime &runtime, Client::C
                            }
                            const WorldPosition now = entities->Get<Spatial::WorldTransform>(scene->capsule).position;
                            scene->walkedM += std::hypot(now.x - scene->last.x, now.z - scene->last.z);
-                           scene->highestM = std::max(scene->highestM, now.y - kTerrainOrigin.y);
+                           scene->highestM = std::max(scene->highestM, now.y - scene->origin.y);
                            scene->last = now;
                            if (scene->jumpAsked) {
                                const Physics::CharacterState moved = bridge->World().Character(character->handle);
@@ -472,14 +515,14 @@ WalkSceneLayer::WalkSceneLayer(Simulation::SimulationRuntime &runtime, Client::C
                            }
                        },
                        Simulation::RealtimePhase::Queries});
-    RUNIC_LOG_INFO("RUNIC: walk scene: a capsule on terrain at ({:.0f}, {:.0f}, {:.0f})", kTerrainOrigin.x,
-                   kTerrainOrigin.y, kTerrainOrigin.z);
+    RUNIC_LOG_INFO("RUNIC: walk scene: a capsule on {} at ({:.0f}, {:.0f}, {:.0f})", state.groundName, state.origin.x,
+                   state.origin.y, state.origin.z);
 }
 
 WalkSceneLayer::~WalkSceneLayer() = default;
 
 void WalkSceneLayer::RegisterExtractors(Client::ExtractorRegistry &registry, RenderData::DebugMeshLibrary &meshes) {
-    registry.Emplace<TerrainExtractor>(std::string(kTerrainExtractorName), m_State->terrain,
+    registry.Emplace<TerrainExtractor>(std::string(kTerrainExtractorName), m_State->terrain, m_State->origin,
                                        m_State->runtime.Entities(), m_State->capsule);
     auto physics =
         std::make_unique<PhysicsGeometryExtractor>(*m_State->runtime.FindPhysicsBridge(), meshes, m_State->serverView);
@@ -514,10 +557,10 @@ void WalkSceneLayer::OnDetach() {
         character != nullptr && physics != nullptr) {
         ground = GroundName(physics->World().Character(character->handle).ground);
     }
-    RUNIC_LOG_INFO("RUNIC: walk scene: the capsule walked {:.1f} m on terrain {:.0f} km from the origin, jumps {}, "
+    RUNIC_LOG_INFO("RUNIC: walk scene: the capsule walked {:.1f} m on {} {:.0f} km from the origin, jumps {}, "
                    "marks {}, highest {:.2f} m, ends {}",
-                   state.walkedM, std::hypot(kTerrainOrigin.x, kTerrainOrigin.z) / kMetresPerKilometre, state.jumps,
-                   state.marks, state.highestM, ground);
+                   state.walkedM, state.groundName, std::hypot(state.origin.x, state.origin.z) / kMetresPerKilometre,
+                   state.jumps, state.marks, state.highestM, ground);
     if (const PhysicsGeometryExtractor *physics = state.physicsGeometry) {
         RUNIC_LOG_INFO("RUNIC: walk scene: physics geometry up to {} line vertices and {} mesh instances of {} cached "
                        "meshes",

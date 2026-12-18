@@ -23,8 +23,15 @@
 //                                    keys (W A S D by place, Shift+W, Space, R): Jolt physics (PHYS-1, PHYS-2), the
 //                                    physics bridge (SIM-8) and input mapping (CLI-2)
 //   RunicClient --walk --walk-script presses R, Space and R by itself (the CTest programs.runic_client_walk)
+//   RunicClient --cooked <folder> [--cooked-spawn -10,1,10] [--walk-script]
+//                                    slice 12: the walk on a folder runic-cook wrote: its meshes drawn through the
+//                                    renderer in their render cells, the capsule on their cooked collision from the
+//                                    spawn point (relative to the first cell's origin), mirrored placements included
+//                                    (the CTests programs.runic_client_cooked and
+//                                    programs.runic_client_cooked_mirrored)
 
 #include "Application.hpp"
+#include "CookedWorld.hpp"
 #include "CpuTimeline.hpp"
 #include "DebugSceneLayer.hpp"
 #include "DebugShapes.hpp"
@@ -42,7 +49,9 @@
 #include "WindowLayer.hpp"
 
 #include <cstdint>
+#include <format>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -63,8 +72,22 @@ constexpr std::string_view kWalkFlag = "--walk";
 constexpr std::string_view kWalkScriptFlag = "--walk-script";
 constexpr std::string_view kServerViewFlag = "--server-view";
 constexpr std::string_view kSpatialFlag = "--spatial";
+constexpr std::string_view kCookedFlag = "--cooked";
+constexpr std::string_view kCookedSpawnFlag = "--cooked-spawn";
+constexpr const char *kCookedLayerName = "engine:cooked_world";
 // The swapchain presents with vsync; the loop's own rate is the ceiling when it does not (no GPU).
 constexpr std::uint32_t kFramesPerSecond = 60;
+
+// A layer that never attaches, with a reason: how the client stops before its first frame (a cooked folder that
+// cannot be read).
+class FailedLayer final : public Layer {
+  public:
+    FailedLayer(const char *name, std::string reason) : Layer(name), m_Reason(std::move(reason)) {}
+    Runic::Core::Result<void> OnAttach(LayerContext &) override { return Runic::Core::Fail(m_Reason); }
+
+  private:
+    std::string m_Reason;
+};
 
 // Logs the events that reach it and handles none, so a close request still stops the client.
 class EventLogLayer final : public Layer {
@@ -130,10 +153,31 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
             std::string(Runic::Client::kDebugShapeExtractorName), simulation.Entities());
         application->PushLayer(std::move(presentation));
         application->PushLayer(std::make_unique<RunicClient::DebugSceneLayer>(windowLayer, &frames));
-    } else if (command.Has(kWalkFlag)) {
+    } else if (command.Has(kWalkFlag) || command.Has(kCookedFlag)) {
         // Slice 10: the Input layer under the world, so this frame's commands reach this frame's ticks; the walk scene
         // enables physics and adds its systems before the first tick; the frames are drawn alone, as in slice 8.
+        // Slice 12: with --cooked, the walk is on a cooked world, whose meshes the scene layer draws.
         static Runic::RenderData::RenderFrameExchange frames;
+        static std::optional<RunicClient::CookedWorld> cooked; // outlives the application, as the frames do
+        Runic::Math::Vec3 spawn(0.0f);
+        if (const auto folder = command.ValueOf(kCookedFlag)) {
+            auto loaded = RunicClient::LoadCookedWorld(std::string(*folder));
+            if (!loaded) {
+                application->PushLayer(std::make_unique<FailedLayer>(kCookedLayerName, loaded.GetError().message));
+                return application;
+            }
+            cooked = std::move(loaded.Value());
+            if (const auto text = command.ValueOf(kCookedSpawnFlag)) {
+                const auto parsed = RunicClient::ParseVector(*text);
+                if (!parsed.has_value()) {
+                    application->PushLayer(std::make_unique<FailedLayer>(
+                        kCookedLayerName, std::format("{} {} is not x,y,z", kCookedSpawnFlag, *text)));
+                    return application;
+                }
+                spawn = *parsed;
+            }
+        }
+        const RunicClient::CookedWorld *world = cooked.has_value() ? &*cooked : nullptr;
         auto input = std::make_unique<Runic::Client::InputLayer>();
         Runic::Client::InputLayer &inputLayer = *input;
         application->PushLayer(std::move(input));
@@ -143,14 +187,17 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
             Runic::Client::PresentationLayerSpec{&frames, &simulation.Entities(), nullptr});
         Runic::Client::PresentationLayer &present = *presentation;
         application->PushLayer(std::make_unique<Runic::Simulation::SimulationLayer>(std::move(runtime)));
-        auto walk = std::make_unique<RunicClient::WalkSceneLayer>(simulation, present.Camera(), inputLayer);
+        auto walk =
+            std::make_unique<RunicClient::WalkSceneLayer>(simulation, present.Camera(), inputLayer, world, spawn);
         walk->RegisterExtractors(present.Extractors(), frames.Meshes());
         walk->SetServerView(command.Has(kServerViewFlag));
         present.Extractors().Emplace<Runic::Client::DebugShapeExtractor>(
             std::string(Runic::Client::kDebugShapeExtractorName), simulation.Entities());
         application->PushLayer(std::move(walk));
         application->PushLayer(std::move(presentation));
-        application->PushLayer(std::make_unique<RunicClient::DebugSceneLayer>(windowLayer, &frames));
+        auto scene = std::make_unique<RunicClient::DebugSceneLayer>(windowLayer, &frames);
+        scene->SetCookedWorld(world);
+        application->PushLayer(std::move(scene));
     } else if (command.Has(kSpatialFlag)) {
         // Slice 14: the spatial index and volumes of a local simulation, drawn as the walk is (no input, no physics).
         static Runic::RenderData::RenderFrameExchange frames;
@@ -168,7 +215,7 @@ std::unique_ptr<Application> Runic::Application::CreateApplication(const Command
         application->PushLayer(std::make_unique<RunicClient::DebugSceneLayer>(windowLayer));
     }
     application->PushLayer(std::make_unique<EventLogLayer>(windowLayer, command.Has(kTextInputFlag)));
-    if (command.Has(kWalkFlag) && command.Has(kWalkScriptFlag)) {
+    if ((command.Has(kWalkFlag) || command.Has(kCookedFlag)) && command.Has(kWalkScriptFlag)) {
         application->PushLayer(std::make_unique<RunicClient::WalkScriptLayer>());
     }
     if (command.Has(kTracyFlag)) {

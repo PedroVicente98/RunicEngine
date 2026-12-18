@@ -1,6 +1,6 @@
 # RunicServer: the Engine's own game-agnostic server, on the Engine's entry point with the fixed 60 Hz loop. Created by
 # APP-1 (slice 1); SIM-1 (slice 3) puts the Simulation layer on it, with its settings from the process configuration.
-# A composition root, not a module. Never shipped. Slice 9 (COOK-1, GDT-4) adds --cooked: a cooked folder's cells
+# A composition root, not a module. Never shipped. Slice 9 (COOK-1) adds --cooked: a cooked folder's cells
 # loaded through Runic::Assets and walked on. Slice 10 (PHYS-4, SIM-3) adds --parallel-demo: a scene whose steps split
 # their work across the simulation's workers, with the same result for any worker count.
 add_executable(RunicServer Main.cpp CookedWalk.cpp EcsDemo.cpp ParallelDemo.cpp)
@@ -41,6 +41,18 @@ if(RUNIC_ENGINE_BUILD_TESTS)
         COMMAND RunicServer --quit-after 120 --simulation.workers=0 --simulation.wokers=2)
     set_tests_properties(programs.runic_server_bad_setting PROPERTIES LABELS programs TIMEOUT 60
         PASS_REGULAR_EXPRESSION "command line --simulation.workers=0: simulation.workers: 0 is outside 1 to 64.*command line --simulation.wokers=2: unknown setting 'simulation.wokers'.*Configuration failed to attach: 2 problem\\(s\\) in the settings.*RunicServer stopped with exit code 1 after 0 frames")
+
+    # Slice 12 (COOK-1): runic-cook's test project (programs.runic_cook writes it) walked by the server: the character
+    # crosses the mirrored placement of the Importer's test region along +x and ends on its cooked collision.
+    if(RUNIC_ENGINE_BUILD_TOOLS)
+        add_test(NAME programs.runic_server_cooked
+            COMMAND "${CMAKE_COMMAND}"
+                "-DCOMMAND=$<TARGET_FILE:RunicServer>|--quit-after|300|--cooked|${CMAKE_BINARY_DIR}/runic-cook-test-project/Build/Cooked|--cooked-spawn|25,1,4"
+                "-DEXPECT=RUNIC: cooked walk: loaded 1 cells and [1-9][0-9]* bodies from|RUNIC: cooked walk: 1 cells, [1-9][0-9]* bodies from .*; the character walked 1[3-5]\\.[0-9] m on cell engine:world/test_region/cell_0_0_0 and ends at \\(3[89]\\.[0-9]+, 0\\.[0-9]+, 4\\.00\\) from its origin, on the ground"
+                -P "${PROJECT_SOURCE_DIR}/tests/programs/RunProgramCheck.cmake")
+        set_tests_properties(programs.runic_server_cooked PROPERTIES LABELS programs TIMEOUT 60
+            FIXTURES_REQUIRED runic_cooked_test_project)
+    endif()
 
     # Slice 10: the parallel demo on one, two and four workers logs the same hash of its whole scene.
     add_test(NAME programs.runic_server_parallel

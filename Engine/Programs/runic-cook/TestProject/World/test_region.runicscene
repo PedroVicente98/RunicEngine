@@ -1,0 +1,16 @@
+runic-scene 1
+kind = "region"
+next_id = 3
+origin = [8600000, 0, 0]
+
+=== entities (flecs) ===
+@id 1
+region {
+  engine.world_transform: {position: [8600000, 0, 0], rotation: [1, 0, 0, 0]}
+  engine.render_mesh: {mesh: "engine:test_region/test_region"}
+}
+@id 2
+region_mirrored {
+  engine.world_transform: {position: [8600040, 0, 0], rotation: [1, 0, 0, 0]}
+  engine.render_mesh: {mesh: "engine:test_region/test_region", scale: [-1, 1, 1]}
+}

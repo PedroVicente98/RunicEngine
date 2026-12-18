@@ -1,10 +1,12 @@
 #include "DebugSceneLayer.hpp"
 
 #include "CommandLine.hpp"
+#include "CookedWorld.hpp"
 #include "Log.hpp"
 #include "Math.hpp"
 #include "RenderData/Color.hpp"
 #include "RenderData/DebugDraw.hpp"
+#include "RenderData/RenderCell.hpp"
 
 #if RUNIC_CLIENT_DEV_OVERLAY
 #include "DevOverlayLayer.hpp"
@@ -12,9 +14,11 @@
 #include <imgui.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <fstream>
 #include <span>
 #include <string_view>
@@ -63,6 +67,8 @@ void fragment() {
 constexpr const char *kAlbedoParameter = "albedo";
 constexpr Vec4 kCubeColor{0.85f, 0.45f, 0.2f, 1.0f};
 constexpr Vec4 kGroundColor{0.35f, 0.38f, 0.42f, 1.0f};
+// Slice 12: cooked meshes have no material of their own yet (textures wait for the Renderer's formats): one stone grey.
+constexpr Vec4 kCookedColor{0.55f, 0.53f, 0.5f, 1.0f};
 
 // The scene: a cube of side 1 standing on a plane of 12 by 12 metres.
 constexpr float kCubeHalf = 0.5f;
@@ -273,6 +279,11 @@ Runic::Core::Result<void> DebugSceneLayer::CreateScene() {
             return built;
         }
     }
+    if (m_Cooked != nullptr) {
+        if (auto built = CreateCookedMeshes(); !built) {
+            return built;
+        }
+    }
 
     DirectionalLightSpec sun;
     sun.energy = kSunEnergy;
@@ -309,6 +320,35 @@ Runic::Core::Result<void> DebugSceneLayer::CreateOwnScene() {
     }
     m_Scene->CreateInstance(cubeMesh, Translation(kCubeCenter));
     m_Scene->CreateInstance(groundMesh, Mat4(1.0f));
+    return {};
+}
+
+Runic::Core::Result<void> DebugSceneLayer::CreateCookedMeshes() {
+    auto shader = m_Scene->CreateMaterialShader({kMaterialPath, kMaterialCode});
+    if (!shader) {
+        return shader.GetError();
+    }
+    const MaterialId material = m_Scene->CreateMaterial(shader.Value());
+    if (auto set = m_Scene->SetMaterialParameter(material, kAlbedoParameter, kCookedColor); !set) {
+        return set.GetError();
+    }
+    std::vector<MeshId> meshes;
+    for (const CookedWorld::Mesh &mesh : m_Cooked->meshes) {
+        const MeshSurfaceData surface{mesh.positions, mesh.normals, {}, {}, mesh.indices, material};
+        const MeshId made = m_Scene->CreateMesh({&surface, 1});
+        if (!made) {
+            return Runic::Core::Fail(std::format("the cooked mesh {} could not be created", mesh.name));
+        }
+        meshes.push_back(made);
+    }
+    for (const CookedWorld::Placed &placed : m_Cooked->placed) {
+        const Runic::RenderData::RenderCell cell = Runic::RenderData::CellOf(placed.position);
+        const Mat4 transform = Runic::Math::ComposeTransform(Runic::RenderData::OffsetInCell(placed.position, cell),
+                                                             placed.rotation, placed.scale);
+        m_Scene->CreateInstance(meshes[placed.mesh], cell, transform);
+    }
+    RUNIC_LOG_INFO("RUNIC: cooked world: {} meshes, {} instances in their render cells", meshes.size(),
+                   m_Cooked->placed.size());
     return {};
 }
 
@@ -412,6 +452,9 @@ void DebugSceneLayer::OnDetach() {
     }
     if (m_Device) {
         RUNIC_LOG_INFO("RUNIC: renderer: {} frames drawn", m_Device->FramesDrawn());
+        if (m_Cooked != nullptr) {
+            RUNIC_LOG_INFO("RUNIC: cooked world: up to {} instances visible", m_MostVisibleInstances);
+        }
         const ValidationReport report = m_Device->ValidationMessages();
         if (report.errors > 0 || report.warnings > 0) {
             RUNIC_LOG_WARNING("RUNIC: renderer: validation reported {} errors and {} warnings", report.errors,
@@ -464,6 +507,7 @@ void DebugSceneLayer::OnRender() {
         }
         m_Device->BeginLabel(kSceneLabel, kSceneLabelColor);
         m_Scene->Render(m_Target, Camera());
+        m_MostVisibleInstances = std::max(m_MostVisibleInstances, m_Scene->LastRenderStats().visibleInstances);
         const DrawListId list = m_Device->DrawListBeginForScreen(m_Screen, kBackground);
         m_Scene->BlitRenderTargetToScreen(list, m_Screen, m_Target);
 #if RUNIC_CLIENT_DEV_OVERLAY

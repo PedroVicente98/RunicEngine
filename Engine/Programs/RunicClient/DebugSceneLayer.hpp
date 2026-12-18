@@ -10,6 +10,8 @@
 // shows. Slice 8 (REN-5): given a RenderFrameExchange, the layer draws the frames instead of its own scene: each frame
 // it reads the newest, hands its shape instances to the renderer's presenter, its debug geometry to the debug layer,
 // and draws it through its camera from its 64-bit origin (the moving-entities scene, --moving-entities).
+// Slice 12 (COOK-1): given a cooked world, the layer also draws its meshes, each placement an instance in its render
+// cell (--cooked).
 
 #include "CpuTimeline.hpp"
 #include "Layer.hpp"
@@ -29,6 +31,8 @@ class DevOverlayLayer;
 
 namespace RunicClient {
 
+struct CookedWorld;
+
 class DebugSceneLayer final : public Runic::Application::Layer {
   public:
     // frames: nullptr draws the layer's own scene; otherwise the layer draws the frames, and frames outlives it.
@@ -43,7 +47,11 @@ class DebugSceneLayer final : public Runic::Application::Layer {
     void OnRender() override;
     void OnDevUI() override;
 
+    // Slice 12: the cooked world whose meshes the scene draws (it outlives the layer); call before the layer attaches.
+    void SetCookedWorld(const CookedWorld *world) noexcept { m_Cooked = world; }
+
   private:
+    Runic::Core::Result<void> CreateCookedMeshes();
     Runic::Core::Result<void> CreateScene();
     Runic::Core::Result<void> CreateOwnScene();
     void EnsureTargetSize();
@@ -75,6 +83,8 @@ class DebugSceneLayer final : public Runic::Application::Layer {
     bool m_Turning = false;
     bool m_TextOnTop = true;
     std::string m_ScreenshotPath; // empty: none
+    const CookedWorld *m_Cooked = nullptr;
+    std::uint32_t m_MostVisibleInstances = 0;
 };
 
 } // namespace RunicClient

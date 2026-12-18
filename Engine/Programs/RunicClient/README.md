@@ -36,14 +36,23 @@ scenes. Never shipped.
   box 6,400 km out, from a cave under the ground to an island in the sky; WORLD-2's sparse index holds their cells, a
   query a tick (sphere, box, ellipsoid) is checked against testing every walker, and the volumes (a cave, a rule area,
   an indivisible island, a deck that circles as a Physics sensor would) are drawn with the cells and the query.
+- **Cooked world** (slice 12, COOK-1 and IMP-1, `--cooked <folder> [--cooked-spawn x,y,z]`, `CookedWorld.hpp`,
+  `.cpp`): the walk on a folder runic-cook wrote. `LoadCookedWorld` reads every cell of its catalog through
+  Runic::Assets; the debug scene layer draws each placement's mesh through the renderer as an instance in its render
+  cell (REN-5's `CreateInstance(mesh, cell, transform)`, so 8,600 km out keeps full precision; each cooked triangle
+  reversed to the renderer's clockwise front face; one grey material until textures come), and the walk scene puts
+  the capsule on the placements' cooked collision and the colliders, from the spawn point relative to the first
+  cell's origin, instead of its built-in terrain. A mirrored placement draws and is walkable.
 - **Flags:** `--quit-after <frames>` stops it; `--headless` opens no window and draws nothing; `--screenshot
   <file.ppm>` writes the scene's last frame (without the overlay) when it stops; `--text-input` logs an input
-  method's text; `--moving-entities` draws slice 8's scene; `--walk` slice 10's; `--spatial` slice 14's; `--tracy` (development builds) starts Tracy so the Tracy profiler can connect on localhost. With no Vulkan GPU it logs why and runs on. `RUNIC_GPU=<index>` picks the GPU.
+  method's text; `--moving-entities` draws slice 8's scene; `--walk` slice 10's; `--spatial` slice 14's; `--cooked <folder>` slice 12's (`--walk-script` works with it); `--tracy` (development builds) starts Tracy so the Tracy profiler can connect on localhost. With no Vulkan GPU it logs why and runs on. `RUNIC_GPU=<index>` picks the GPU.
 - **CTest:** `programs.runic_client`, `programs.runic_client_headless`, `programs.runic_client_draws` (60 frames on
   SDL's offscreen driver with the overlay on, no validation message), `programs.runic_client_moving` (120 frames of
   the moving entities: 21 shapes made once, the walkers updated, commands applied, no validation message),
-  `programs.runic_client_walk` (headless: the scripted walk goes 12.4 m, jumps once and ends on the ground).
-- The preview's spatial scene returns on the Runic renderer in slice 14.
+  `programs.runic_client_walk` (headless: the scripted walk goes 12.4 m, jumps once and ends on the ground),
+  `programs.runic_client_spatial`, `programs.runic_client_cooked` and `programs.runic_client_cooked_mirrored` (slice
+  12: runic-cook's test project drawn on the offscreen driver and walked by the script, on the original placement and
+  on the mirrored one; each ends on the ground, no validation message).
 
 A program is a composition root, not a module: no catalog row and no `Public/`. It defines `CreateApplication` for the
 Engine's entry point and stacks layers that modules supply. See [Engine/Programs](../README.md).
