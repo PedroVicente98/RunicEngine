@@ -30,12 +30,16 @@ constexpr float kMillisecondsPerSecond = 1000.0f;
 constexpr const char *kBackendName = "runic_devoverlay";
 constexpr const char *kPageTitle = "Runic";
 constexpr ImVec2 kPagePosition{10.0f, 10.0f};
-constexpr ImVec2 kPageSize{340.0f, 0.0f}; // the height follows the content
 
 // The trace window (DEV-4): a row per thread, a line per zone depth.
 constexpr const char *kTraceTitle = "Trace";
 constexpr ImVec2 kTracePosition{360.0f, 10.0f};
-constexpr ImVec2 kTraceSize{620.0f, 0.0f}; // the height follows the threads
+constexpr ImVec2 kTraceSize{620.0f, 260.0f};
+constexpr float kTraceRefreshSeconds = 0.5f; // the trace shows one frame this long, so it can be read
+constexpr float kMinimumWindowPx = 120.0f;
+constexpr float kScreenMarginPx = 10.0f;
+constexpr const char *kTraceRowsId = "trace_rows";
+constexpr const char *kPauseLabel = "Pause";
 constexpr float kTraceLineHeight = 18.0f;
 constexpr float kTraceLabelPadding = 3.0f;       // between a bar's edge and its name
 constexpr float kTraceLabelMinimumWidth = 24.0f; // a narrower bar shows its name only on hover
@@ -49,6 +53,36 @@ constexpr std::array<ViewMode, 4> kViewModes = {ViewMode::Normal, ViewMode::Unsh
                                                 ViewMode::Overdraw};
 constexpr std::array<const char *, 4> kViewModeNames = {"Normal", "Unshaded", "Wireframe", "Overdraw"};
 constexpr std::array<const char *, Renderer::kDebugLayerCount> kDebugLayerNames = {"Shapes", "Physics geometry"};
+// What each layer holds, on hover: a layer a scene does not fill draws nothing when switched.
+constexpr std::array<const char *, Renderer::kDebugLayerCount> kDebugLayerHelp = {
+    "Debug shapes the scene's systems draw (F2).",
+    "The collision a physics world hands over: RunicClient --walk and --cooked, the editor's server view. Empty "
+    "in scenes without physics, such as the default debug scene.",
+};
+static_assert(std::ranges::none_of(kDebugLayerHelp, [](const char *help) { return help == nullptr; }),
+              "every debug layer needs its help line");
+
+// Every overlay window stays inside the screen and is never larger than it: a window that grows with its content
+// (AlwaysAutoResize) or one the screen shrank under is moved and clamped back, so nothing spills past the edges.
+bool BeginOverlayWindow(const char *title, ImVec2 position, ImVec2 size, ImGuiWindowFlags flags) {
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const ImVec2 room(std::max(kMinimumWindowPx, display.x - kScreenMarginPx * 2.0f),
+                      std::max(kMinimumWindowPx, display.y - kScreenMarginPx * 2.0f));
+    ImGui::SetNextWindowPos(position, ImGuiCond_FirstUseEver);
+    if (size.x > 0.0f) {
+        ImGui::SetNextWindowSize(ImVec2(std::min(size.x, room.x), std::min(size.y, room.y)), ImGuiCond_FirstUseEver);
+    }
+    ImGui::SetNextWindowSizeConstraints(ImVec2(kMinimumWindowPx, 0.0f), room);
+    const bool open = ImGui::Begin(title, nullptr, flags);
+    const ImVec2 at = ImGui::GetWindowPos();
+    const ImVec2 extent = ImGui::GetWindowSize();
+    const ImVec2 inside(std::clamp(at.x, 0.0f, std::max(0.0f, display.x - extent.x)),
+                        std::clamp(at.y, 0.0f, std::max(0.0f, display.y - extent.y)));
+    if (inside.x != at.x || inside.y != at.y) {
+        ImGui::SetWindowPos(inside);
+    }
+    return open;
+}
 // A layer added to the Renderer without a name here would reach ImGui as a null label.
 static_assert(std::ranges::none_of(kDebugLayerNames, [](const char *name) { return name == nullptr; }),
               "every debug layer needs its name in the overlay");
@@ -86,6 +120,9 @@ struct DevOverlayLayer::Impl {
     DevOverlayFrame frame;
     bool frameReady = false; // an ImGui frame was built and uploaded, and not yet drawn
     float frameSeconds = kFirstFrameSeconds;
+    Core::CpuFrame shownTrace; // the frame the trace window shows
+    float traceAge = 0.0f;     // seconds it has been shown
+    bool tracePaused = false;
 
     // Makes this overlay's context ImGui's current one for the scope (the editor may have its own).
     struct Current {
@@ -109,9 +146,7 @@ struct DevOverlayLayer::Impl {
     }
 
     void DrawPage() {
-        ImGui::SetNextWindowPos(kPagePosition, ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(kPageSize, ImGuiCond_FirstUseEver);
-        if (ImGui::Begin(kPageTitle)) {
+        if (BeginOverlayWindow(kPageTitle, kPagePosition, ImVec2(0.0f, 0.0f), ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::Text("Frame %.2f ms (%.0f fps)", frameSeconds * kMillisecondsPerSecond, 1.0f / frameSeconds);
             ImGui::TextDisabled("F1 overlay  F2 shapes  F3 view mode");
             if (spec.scene != nullptr) {
@@ -122,6 +157,7 @@ struct DevOverlayLayer::Impl {
                     if (ImGui::Checkbox(kDebugLayerNames[i], &shown)) {
                         spec.scene->SetDebugLayerVisible(layer, shown);
                     }
+                    ImGui::SetItemTooltip("%s", kDebugLayerHelp[i]);
                 }
                 ImGui::SeparatorText("View mode");
                 const std::size_t current = ViewModeIndex(spec.scene->GetViewMode());
@@ -151,12 +187,20 @@ struct DevOverlayLayer::Impl {
             return;
         }
         spec.timeline->EndFrame();
-        const Core::CpuFrame trace = spec.timeline->LatestFrame();
-        ImGui::SetNextWindowPos(kTracePosition, ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(kTraceSize, ImGuiCond_FirstUseEver);
-        if (ImGui::Begin(kTraceTitle)) {
+        // One frame stays on screen for kTraceRefreshSeconds (or while paused): a new frame each frame flickers.
+        traceAge += frameSeconds;
+        if (!tracePaused && (traceAge >= kTraceRefreshSeconds || shownTrace.threads.empty())) {
+            shownTrace = spec.timeline->LatestFrame();
+            traceAge = 0.0f;
+        }
+        const Core::CpuFrame &trace = shownTrace;
+        if (BeginOverlayWindow(kTraceTitle, kTracePosition, kTraceSize, ImGuiWindowFlags_None)) {
             ImGui::Text("CPU frame %llu: %.2f ms", static_cast<unsigned long long>(trace.index),
                         std::chrono::duration<double, std::milli>(trace.length).count());
+            ImGui::SameLine();
+            ImGui::Checkbox(kPauseLabel, &tracePaused);
+            // The rows scroll inside the window, at the window's width: they never draw past its edges.
+            ImGui::BeginChild(kTraceRowsId);
             const float width = ImGui::GetContentRegionAvail().x;
             for (const Detail::TraceRow &row : Detail::LayOutTrace(trace, width)) {
                 frame.traceThreads++;
@@ -183,6 +227,7 @@ struct DevOverlayLayer::Impl {
                 }
                 ImGui::Dummy({width, float(row.lines) * kTraceLineHeight});
             }
+            ImGui::EndChild();
         }
         ImGui::End();
     }

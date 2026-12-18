@@ -26,6 +26,7 @@ Namespace `Runic::DevOverlay`. No ImGui type appears in a public header.
 | Header | Holds |
 | --- | --- |
 | `DevOverlayLayer.hpp` | `kScancodeF1`, `kScancodeF2`, `kScancodeF3`; `kDefaultWidth`, `kDefaultHeight`; `DevOverlaySpec` (device, screen, size without a screen, SceneRenderer, the CPU timeline, the toggle, debug-shapes and view-mode keys, visible); `DevOverlayFrame` (layers whose OnDevUI ran, the trace window's threads and zones, draw commands, vertices); `DevOverlayLayer` (`OnAttach`, `OnDetach`, `OnEvent`, `OnUpdate`, `Record` (on the screen, or on a framebuffer of a given format), `SetScreen`, `SetVisible`, `IsVisible`, `ToggleDebugLayer`, `NextViewMode`, `LastFrame`) |
+| `DevOverlayLayer.hpp` (behavior, 18 December 2026) | Every overlay window stays inside the screen and no larger than it; the page fits its content; the trace window shows one frame for half a second (no flicker), with Pause, its rows scrolling inside it; each debug layer's switch says on hover what fills it |
 
 A program pushes the layer with `PushOverlay`, above every layer, so its `OnUpdate` runs last: it opens the ImGui
 frame, draws its page, calls `OnDevUI` on every layer bottom to top (`LayerContext::ForEachLayer`, DEV-1's addition to

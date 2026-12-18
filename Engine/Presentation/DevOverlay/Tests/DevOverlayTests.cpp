@@ -137,7 +137,14 @@ TEST(DevOverlayTrace, TheWindowShowsAFramesZonesPerThread) {
     EXPECT_EQ(overlay.LastFrame().traceZones, 3u);
     EXPECT_EQ(timeline.LatestFrame().index, 1u);
 
-    overlay.OnUpdate(FrameTime{}); // the worker left; the main thread recorded nothing this frame
+    // A frame later the window still shows the same frame: it changes twice a second, so it can be read.
+    overlay.OnUpdate(FrameTime{});
+    EXPECT_EQ(overlay.LastFrame().traceThreads, 2u);
+    EXPECT_EQ(overlay.LastFrame().traceZones, 3u);
+
+    FrameTime later;
+    later.delta = std::chrono::seconds(1);
+    overlay.OnUpdate(later); // the worker left; the main thread recorded nothing this frame
     EXPECT_EQ(overlay.LastFrame().traceThreads, 1u);
     EXPECT_EQ(overlay.LastFrame().traceZones, 0u);
     overlay.OnDetach();
@@ -379,14 +386,15 @@ TEST_F(DevOverlayOnScreen, ItsPageCoversTheTopLeftOfATexture) {
         return std::to_integer<int>(pixels[i]) + std::to_integer<int>(pixels[i + 1]) +
                std::to_integer<int>(pixels[i + 2]);
     };
-    // The page spans x 10 to 350 from y 10; its first line of text is near y 44.
-    EXPECT_GT(lit(340, 60), 0) << "the page's background";
+    // The page fits its content from x 10 and y 10 (wider than 200 pixels with its key line); its first line of
+    // text is near y 44.
+    EXPECT_GT(lit(200, 60), 0) << "the page's background";
     EXPECT_EQ(lit(600, 380), 0) << "far from the page";
     int brightest = 0;
     for (std::uint32_t x = 15; x < 300; x++) {
         brightest = std::max(brightest, lit(x, 44));
     }
-    EXPECT_GT(brightest, lit(340, 44) + 200) << "the font draws";
+    EXPECT_GT(brightest, lit(600, 44) + 200) << "the font draws";
     device->Free(framebuffer);
     device->Free(color);
     ExpectValidationClean();
