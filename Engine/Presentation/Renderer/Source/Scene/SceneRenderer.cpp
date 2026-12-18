@@ -229,6 +229,13 @@ InstanceId SceneRenderer::CreateInstance(MeshId mesh, const Math::Mat4 &transfor
     return InstanceId{m_Impl->instances.Insert({mesh, transform, {}, {}})};
 }
 
+InstanceId SceneRenderer::CreateInstance(MeshId mesh, RenderData::RenderCell cell, const Math::Mat4 &transform) {
+    if (m_Impl->meshes.GetMesh(mesh) == nullptr) {
+        return {};
+    }
+    return InstanceId{m_Impl->instances.Insert({mesh, transform, {}, cell})};
+}
+
 void SceneRenderer::SetInstanceTransform(InstanceId instance, const Math::Mat4 &transform) {
     if (Impl::Instance *stored = m_Impl->instances.Get(instance.value)) {
         stored->transform = transform;

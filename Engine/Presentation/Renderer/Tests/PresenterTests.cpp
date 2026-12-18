@@ -355,3 +355,50 @@ TEST(Presenter, AWalkOfTwentyKilometresPresentsNothingAndRebasesNothing) {
                 frames, totalUs / (frames - 1), slowestUs);
     ExpectValidationClean(*test.device);
 }
+
+// Slice 12 (COOK-1's cooked meshes in RunicClient): a mesh instance made in its render cell 8,600 km out draws as it
+// does at the origin, and a mirrored one (scale -1 on x) of a one-sided quad symmetric about x = 0 draws the same
+// image: its winding is flipped, so its faces are not culled away.
+TEST(Presenter, AMeshInstanceInItsCellFarOutAndMirroredDrawsAsItDoesAtTheOrigin) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    const Extent size{128, 96};
+    // A 2 m quad standing at z = 0, facing +z (toward the camera): clockwise seen from the front, Godot's front face.
+    const std::vector<Math::Vec3> positions{{-1, 0, 0}, {1, 0, 0}, {1, 2, 0}, {-1, 2, 0}};
+    const std::vector<Math::Vec3> normals(4, Math::Vec3(0, 0, 1));
+    const std::vector<std::uint32_t> indices{0, 2, 1, 0, 3, 2};
+    struct Case {
+        WorldPosition at;
+        Math::Vec3 scale;
+    };
+    std::vector<std::vector<std::byte>> images;
+    for (const Case &c : {Case{{0.0, 0.0, 0.0}, kUnit}, Case{{8'600'000.25, 0.0, -0.5}, kUnit},
+                          Case{{8'600'000.25, 0.0, -0.5}, {-1.0f, 1.0f, 1.0f}}, Case{{0.0, 0.0, 0.0}, Math::Vec3(0)}}) {
+        auto renderer = SceneRenderer::Create(*test.device);
+        ASSERT_TRUE(renderer) << renderer.GetError().message;
+        const RenderTargetId target = renderer.Value()->CreateRenderTarget(size);
+        // Back faces culled, so a mirrored instance drawn with its winding unflipped would vanish.
+        auto shader = renderer.Value()->CreateMaterialShader(
+            {"engine:test_quad.gdshader",
+             "shader_type spatial;\nrender_mode cull_back;\nvoid fragment() { ALBEDO = vec3(0.8, 0.5, 0.2); }\n"});
+        ASSERT_TRUE(shader) << shader.GetError().message;
+        const MaterialId material = renderer.Value()->CreateMaterial(shader.Value());
+        const MeshSurfaceData surface{positions, normals, {}, {}, indices, material};
+        const MeshId mesh = renderer.Value()->CreateMesh({&surface, 1});
+        ASSERT_TRUE(mesh);
+        renderer.Value()->CreateDirectionalLight(DirectionalLightSpec{}, Math::Mat4(1.0f)); // along -z, onto the quad
+        if (c.scale != Math::Vec3(0)) { // the last case draws nothing: the background alone
+            const RenderData::RenderCell cell = RenderData::CellOf(c.at);
+            const Math::Mat4 transform = Math::ComposeTransform(RenderData::OffsetInCell(c.at, cell), kNoTurn, c.scale);
+            ASSERT_TRUE(renderer.Value()->CreateInstance(mesh, cell, transform));
+        }
+        renderer.Value()->Render(target, CameraAt(c.at));
+        test.device->Flush();
+        EXPECT_EQ(renderer.Value()->LastRenderStats().visibleInstances, c.scale != Math::Vec3(0) ? 1u : 0u);
+        images.push_back(test.device->GetTextureData(renderer.Value()->GetRenderTargetTexture(target)));
+    }
+    EXPECT_TRUE(images[0] != images[3]) << "the quad draws nothing";
+    EXPECT_TRUE(images[0] == images[1]) << "the quad 8,600 km out does not draw as it does at the origin";
+    EXPECT_TRUE(images[0] == images[2]) << "the mirrored quad does not draw as the quad does";
+    ExpectValidationClean(*test.device);
+}

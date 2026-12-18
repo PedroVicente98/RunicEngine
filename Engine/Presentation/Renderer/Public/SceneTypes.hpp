@@ -55,6 +55,8 @@ struct ImageData {
 // One surface of a mesh (Godot's surface arrays: ARRAY_VERTEX, ARRAY_NORMAL, ARRAY_TANGENT,
 // ARRAY_TEX_UV, ARRAY_INDEX), triangles. Normals and tangents may be empty; uvs too. The storage
 // packs them as Godot does (positions as floats, normals and tangents octahedral in 16 bits).
+// Triangles are clockwise seen from the front (Godot's front face); a mesh in the other winding (glTF's, the cooked
+// formats') reverses each triangle first.
 struct MeshSurfaceData {
     std::span<const Math::Vec3> positions;
     std::span<const Math::Vec3> normals;

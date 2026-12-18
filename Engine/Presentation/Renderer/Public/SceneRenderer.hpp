@@ -13,6 +13,7 @@
 
 #include "RenderData/DebugGeometry.hpp"
 #include "RenderData/DebugMeshes.hpp"
+#include "RenderData/RenderCell.hpp"
 #include "RenderData/ShapeInstances.hpp"
 #include "RenderDevice.hpp"
 #include "Result.hpp"
@@ -50,6 +51,10 @@ class SceneRenderer {
 
     // ---- the scene ---------------------------------------------------------------------------
     InstanceId CreateInstance(MeshId mesh, const Math::Mat4 &transform);
+    // An instance in a render cell (REN-5): transform is relative to the cell's corner (RenderData::OffsetInCell), so
+    // a mesh placed thousands of kilometres out keeps full precision, as the presenter's shapes do. A transform that
+    // mirrors (a negative determinant) is drawn with its winding flipped, as Godot does.
+    InstanceId CreateInstance(MeshId mesh, RenderData::RenderCell cell, const Math::Mat4 &transform);
     void SetInstanceTransform(InstanceId instance, const Math::Mat4 &transform);
     // Draws every surface of the instance with this material instead of the surface's own (Godot's
     // material_override); none removes it.
