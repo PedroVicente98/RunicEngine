@@ -260,3 +260,43 @@ TEST(SimulationSettings, AWorkerCountThePoolCannotHaveIsReported) {
               "simulation.max_ticks_per_update: 61 is outside 1 to 60");
     EXPECT_EQ(SimulationSpecFrom(config, settings).workers, Core::kSingleWorker);
 }
+
+TEST(SimulationLayer, APausedLayerRunsNothingStepsOnDemandAndResumesWithoutCatchingUp) {
+    SimulationLayerSpec spec;
+    spec.startPaused = true;
+    Harness harness(spec);
+    EXPECT_TRUE(harness.layer->IsPaused());
+    harness.UpdateAt(0ms);
+    harness.UpdateAt(500ms);
+    EXPECT_EQ(harness.MasterTicks(), 0u); // waits for Play
+    EXPECT_EQ(harness.layer->BacklogTicks(), 0u);
+
+    harness.layer->StepOnce();
+    harness.layer->StepOnce();
+    harness.UpdateAt(600ms);
+    EXPECT_EQ(harness.MasterTicks(), 2u); // exactly the steps asked for
+    harness.UpdateAt(700ms);
+    EXPECT_EQ(harness.MasterTicks(), 2u);
+
+    harness.layer->SetPaused(false);
+    harness.UpdateAt(705ms);
+    EXPECT_EQ(harness.MasterTicks(), 2u); // the paused time is not owed
+    harness.UpdateAt(705ms + 17ms);
+    EXPECT_EQ(harness.MasterTicks(), 3u); // one step a 60 Hz period later
+    const Core::TickRate loop = Core::TickRate::Hz(60);
+    for (std::uint64_t frame = 1; frame <= 60; ++frame) { // one second more at 60 frames a second
+        harness.UpdateAt(705ms + 17ms + loop.TimeOfTick(frame));
+    }
+    EXPECT_EQ(harness.MasterTicks(), 63u);
+    EXPECT_EQ(harness.layer->BacklogTicks(), 0u);
+
+    harness.layer->SetPaused(true);
+    harness.layer->StepOnce();
+    harness.layer->SetPaused(true); // pausing again drops the steps asked for
+    harness.UpdateAt(5s);
+    EXPECT_EQ(harness.MasterTicks(), 63u);
+    harness.layer->StepOnce();
+    harness.layer->SetPaused(false); // and so does resuming
+    harness.UpdateAt(5s + 1ms);
+    EXPECT_EQ(harness.MasterTicks(), 63u);
+}

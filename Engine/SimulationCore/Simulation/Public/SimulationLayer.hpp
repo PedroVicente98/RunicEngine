@@ -27,6 +27,7 @@ inline constexpr std::string_view kBacklogMetric = "simulation.backlog_ticks";
 
 struct SimulationLayerSpec {
     std::uint32_t maxTicksPerUpdate = kDefaultMaxTicksPerUpdate;
+    bool startPaused = false; // the editor's world waits for Play
 };
 
 class SimulationLayer final : public Application::Layer {
@@ -40,6 +41,15 @@ class SimulationLayer final : public Application::Layer {
 
     // Master steps owed after the last update: 0 while the process keeps up.
     std::uint64_t BacklogTicks() const noexcept;
+
+    // A development control (the editor's Play and Pause): a paused layer runs no step and owes none, and on
+    // resuming it goes on from where it stopped, as if the paused time had not passed. The simulation's own time
+    // never jumps. Never used by a shipping server.
+    void SetPaused(bool paused) noexcept;
+    bool IsPaused() const noexcept;
+    // While paused, runs exactly one more master step at the next update (several calls, several steps, at most
+    // maxTicksPerUpdate per update). Ignored while running.
+    void StepOnce() noexcept;
 
     // The simulation's time starts with the first update after the attach: that update runs
     // master tick 0.
@@ -56,7 +66,9 @@ class SimulationLayer final : public Application::Layer {
     std::uint64_t m_TicksRun = 0; // master steps this layer has run
     std::uint64_t m_BacklogTicks = 0;
     std::uint64_t m_UpdatesBehind = 0; // updates in a row that ended with a backlog
+    std::uint64_t m_StepsRequested = 0; // StepOnce calls not run yet
     bool m_Started = false;
+    bool m_Paused = false;
 };
 
 } // namespace Runic::Simulation
