@@ -28,7 +28,7 @@ was built, how the code is organized, how to read and run it, the decisions take
 | G2 · RunicGame as a project | GAME-1 (RunicGame) | Done (17 December 2026) | [slice-G2](slice-G2-runicgame-as-a-project.md); owner test: [TESTING.md](TESTING.md) |
 | 10 · Physics | PHYS-1, PHYS-2, SIM-8, CLI-2 | Done (17 December 2026) | [slice-10](slice-10-physics.md) |
 | 11 · Physics view | PHYS-3, EDT-3 | Done (17 December 2026) | [slice-11](slice-11-physics-view.md) |
-| 12 · Import and first cook | ASSET-1, COOK-1, IMP-1 (CNT-1 moved to 9) | Not started | — |
+| 12 · Import and first cook | ASSET-1, COOK-1, IMP-1 (CNT-1 moved to 9) | Done (17 December 2026) | [slice-12](slice-12-import-and-first-cook.md) |
 | 13 · Worker pool | PHYS-4, SIM-3 | Done (17 December 2026) | [slice-13](slice-13-worker-pool.md) |
 | 14 · Spatial index | WORLD-2 | Done (17 December 2026) | [slice-14](slice-14-spatial-index.md) |
 
@@ -68,5 +68,9 @@ Collected here as they come up, and repeated in the slice notes.
   `Core::kIdentityRotation`, as in the slice note.
 - Slice 10: `Window::KeyName` for showing a key's name in the player's layout (an interface change for Window).
 - Slice 11: Scene, a way to mark a component as made at run time and never saved (the editor's physics bodies).
+- Slice 12: the `engine:render_mesh {mesh, scale}` placement record; convex collision a warning until Physics has a
+  convex shape; simplification parameters; simdutf 9.5.1 (fastgltf's) and libjpeg-turbo through ExternalProject;
+  betsy not ported; ASTC of odd sizes fails instead of resizing; textures imported but not drawn (the Renderer takes
+  RGBA8); the Renderer's new `CreateInstance(mesh, cell, transform)`; the test mesh by script, not Blender.
 - Pushes: `main` in the four repositories (the preview merges of 2026-12-10) and every `phase/a` branch are local
   only; nothing is pushed without your OK.
