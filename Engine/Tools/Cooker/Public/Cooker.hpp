@@ -10,13 +10,14 @@
 #include "CookInput.hpp"
 #include "PlainIds.hpp"
 
-// The Cooker (COOK-1, the first cooker proof): scenes Godot imported, as plain data, into Runic's
+// The Cooker (COOK-1, the first cooker proof): scenes and the Importer's assets, as plain data, into Runic's
 // native formats in a cooked folder — each asset's mesh, each asset's collision (one per placement
 // scale, so a runtime never scales a shape), each scene's cell of placements and colliders, and the
 // folder's catalog (Runic::Assets reads them all). Collision triangles are welded and cleaned, then
 // built into a Jolt shape through Runic::Physics to prove Jolt takes them. A cook either writes
 // everything or, when any input is wrong, nothing: every problem is reported, naming the scene,
-// the node or the asset and its source.
+// the entity or the asset and its source. What the Cooker cannot make yet (a convex hull) is a warning: the cook
+// goes on without it.
 
 namespace Runic::Cooker {
 
@@ -40,6 +41,8 @@ struct CookReport {
     bool succeeded = false;
     // One sentence each: the scene and the node or asset, with its source.
     std::vector<std::string> problems;
+    // What was left out and why (a convex hull: Physics has no convex shape); the cook still succeeds.
+    std::vector<std::string> warnings;
     std::uint32_t meshes = 0;
     std::uint32_t collisions = 0;
     std::uint32_t cells = 0;
@@ -49,6 +52,7 @@ struct CookReport {
     std::uint64_t collisionTrianglesOut = 0;    // what the cooked collisions hold
     std::uint64_t weldedVertices = 0;           // vertices merged into another
     std::uint64_t droppedTriangles = 0;         // degenerate: too small, or two corners welded
+    std::uint64_t simplifiedTriangles = 0;      // removed by simplification
     std::vector<std::filesystem::path> written; // relative to the output
     double seconds = 0.0;
 };
