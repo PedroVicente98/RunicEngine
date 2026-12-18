@@ -3,12 +3,14 @@
 #include "ProjectPanel.hpp"
 
 #include "EditorIcons.hpp"
+#include "EditorWidgets.hpp"
 #include "Log.hpp"
 
 #include <imgui.h>
 
 #include <array>
 #include <cstring>
+#include <format>
 #include <optional>
 
 namespace Runic::ProjectManager {
@@ -18,7 +20,14 @@ namespace {
 constexpr const char *kPanelTitle = "Project";
 constexpr const char *kPanelMenu = "Project/Project manager";
 constexpr std::size_t kTextBytes = 1024; // a path or a name typed into the panel
-constexpr const char *kDefaultNamespace = "game";
+constexpr const char *kProjectFilterName = "Runic projects";
+constexpr const char *kProjectFilterPattern = "runicproject";
+constexpr const char *kOpenButton = "Open project...";
+constexpr const char *kBrowseButton = "Browse...";
+constexpr const char *kTemplateBrowseButton = "Other template...";
+constexpr const char *kAdvancedSection = "Advanced";
+constexpr const char *kNamespaceHelp =
+    "The prefix of the game's IDs (game:sword, game:forest). Keep \"game\" unless several games share content.";
 
 using TextField = std::array<char, kTextBytes>;
 
@@ -40,6 +49,9 @@ struct ProjectPanel::State {
     TextField newName{};
     TextField newNamespace{};
     TextField newParent{};
+    std::filesystem::path templateFolder = EngineTemplatesFolder() / kDefaultTemplate;
+    EditorUI::FileDialogOpener dialogs;
+    std::string notice; // what the panel tells the user after an action that is not an error
 
     State(std::filesystem::path recentFile, std::function<void(const Project &)> openedCallback)
         : recent(std::move(recentFile)), opened(std::move(openedCallback)) {
@@ -48,7 +60,7 @@ struct ProjectPanel::State {
         spec.icon = EditorUI::kIconFolderOpen;
         spec.menu = kPanelMenu;
         spec.slot = EditorUI::DockSlot::Left;
-        Copy(newNamespace, kDefaultNamespace);
+        Copy(newNamespace, kDefaultGameNamespace);
         std::error_code error;
         Copy(newParent, std::filesystem::current_path(error).string());
     }
@@ -57,6 +69,7 @@ struct ProjectPanel::State {
         recent.Add(project.file);
         current = std::move(project);
         lastError.clear();
+        notice.clear();
         RUNIC_LOG_INFO("RUNIC: editor: project {} opened ({}){}", current->data.gameName, current->file.string(),
                        current->engine.matches ? "" : " — " + current->engine.message);
         if (opened) {
@@ -71,22 +84,22 @@ struct ProjectPanel::State {
         }
         const ProjectFile &data = current->data;
         ImGui::Text("%s %s", EditorUI::IconText(EditorUI::kIconBox).c_str(), data.gameName.c_str());
-        ImGui::TextDisabled("%s", current->file.string().c_str());
+        EditorUI::SelectableValue("File", current->file.string());
         if (current->engine.matches) {
-            ImGui::Text("Engine %s", current->engine.engine.Text().c_str());
+            EditorUI::SelectableValue("Engine", current->engine.engine.Text());
         } else {
             ImGui::TextWrapped("%s %s", EditorUI::IconText(EditorUI::kIconInfo).c_str(),
                                current->engine.message.c_str());
         }
-        ImGui::Text("Namespace: %s", data.gameNamespace.c_str());
+        EditorUI::SelectableValue("Namespace", data.gameNamespace);
         std::string modules;
         for (const std::string &module : data.modules) {
             modules += modules.empty() ? module : ", " + module;
         }
-        ImGui::TextWrapped("Modules: %s", modules.c_str());
+        EditorUI::SelectableValue("Modules", modules);
         if (ImGui::TreeNode("Folders")) {
             for (const auto &[role, folder] : data.folders) {
-                ImGui::BulletText("%s: %s", role.c_str(), folder.c_str());
+                EditorUI::SelectableValue(role, folder);
             }
             ImGui::TreePop();
         }
@@ -102,7 +115,18 @@ const EditorUI::PanelSpec &ProjectPanel::Spec() const { return m_State->spec; }
 
 const Project *ProjectPanel::Current() const noexcept { return m_State->current ? &*m_State->current : nullptr; }
 
+void ProjectPanel::SetFileDialogs(EditorUI::FileDialogOpener opener) { m_State->dialogs = std::move(opener); }
+
 Core::Result<void> ProjectPanel::Open(const std::filesystem::path &fileOrFolder) {
+    if (IsProjectTemplate(fileOrFolder)) {
+        std::error_code error;
+        const bool folder = std::filesystem::is_directory(fileOrFolder, error);
+        m_State->templateFolder = folder ? fileOrFolder : fileOrFolder.parent_path();
+        m_State->lastError.clear();
+        m_State->notice = std::format("{} is a template: give the new project a name below and press Create.",
+                                      m_State->templateFolder.filename().string());
+        return Core::Fail(m_State->notice);
+    }
     Core::Result<Project> project = OpenProject(fileOrFolder);
     if (!project) {
         m_State->lastError = project.GetError().message;
@@ -128,7 +152,17 @@ void ProjectPanel::Draw() {
     state.DrawCurrent();
 
     ImGui::SeparatorText("Open");
-    ImGui::InputText("##open_path", state.openPath.data(), state.openPath.size());
+    if (state.dialogs && ImGui::Button(kOpenButton)) {
+        Window::FileDialogSpec dialog;
+        dialog.kind = Window::FileDialogKind::OpenFile;
+        dialog.filters.push_back({kProjectFilterName, kProjectFilterPattern});
+        dialog.startIn = state.newParent.data();
+        static_cast<void>(
+            state.dialogs(dialog, [this](const std::filesystem::path &chosen) { static_cast<void>(Open(chosen)); }));
+    }
+    ImGui::SetNextItemWidth(-ImGui::CalcTextSize("Open").x - ImGui::GetStyle().FramePadding.x * 2.0f -
+                            ImGui::GetStyle().ItemSpacing.x);
+    ImGui::InputTextWithHint("##open_path", "or type a project's path", state.openPath.data(), state.openPath.size());
     ImGui::SameLine();
     if (ImGui::Button("Open")) {
         static_cast<void>(Open(state.openPath.data()));
@@ -144,16 +178,52 @@ void ProjectPanel::Draw() {
         ImGui::TreePop();
     }
 
-    ImGui::SeparatorText("New from the runic-mmo template");
-    ImGui::InputText("Name", state.newName.data(), state.newName.size());
-    ImGui::InputText("Namespace", state.newNamespace.data(), state.newNamespace.size());
+    ImGui::SeparatorText("New project");
+    EditorUI::SelectableValue("Template", state.templateFolder.filename().string());
+    if (state.dialogs) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton(kTemplateBrowseButton)) {
+            Window::FileDialogSpec dialog;
+            dialog.kind = Window::FileDialogKind::OpenFolder;
+            dialog.startIn = EngineTemplatesFolder().string();
+            static_cast<void>(state.dialogs(dialog, [this](const std::filesystem::path &chosen) {
+                static_cast<void>(Open(chosen)); // a template folder becomes the New section's template
+            }));
+        }
+    }
+    ImGui::InputTextWithHint("Name", "MyGame", state.newName.data(), state.newName.size());
     ImGui::InputText("In folder", state.newParent.data(), state.newParent.size());
+    if (state.dialogs) {
+        ImGui::SameLine();
+        if (ImGui::Button(kBrowseButton)) {
+            Window::FileDialogSpec dialog;
+            dialog.kind = Window::FileDialogKind::OpenFolder;
+            dialog.startIn = state.newParent.data();
+            static_cast<void>(state.dialogs(
+                dialog, [&state](const std::filesystem::path &chosen) { Copy(state.newParent, chosen.string()); }));
+        }
+    }
+    if (ImGui::TreeNode(kAdvancedSection)) {
+        ImGui::InputText("Namespace", state.newNamespace.data(), state.newNamespace.size());
+        ImGui::SameLine();
+        ImGui::TextDisabled("(?)");
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", kNamespaceHelp);
+        }
+        ImGui::TreePop();
+    }
     if (ImGui::Button("Create")) {
         NewProjectSpec spec;
         spec.name = state.newName.data();
         spec.gameNamespace = state.newNamespace.data();
         spec.folder = std::filesystem::path(state.newParent.data()) / spec.name;
+        spec.templateFolder = state.templateFolder;
+        state.notice.clear();
         static_cast<void>(Create(spec));
+    }
+    if (!state.notice.empty()) {
+        ImGui::Separator();
+        ImGui::TextWrapped("%s %s", EditorUI::IconText(EditorUI::kIconInfo).c_str(), state.notice.c_str());
     }
     if (!state.lastError.empty()) {
         ImGui::Separator();

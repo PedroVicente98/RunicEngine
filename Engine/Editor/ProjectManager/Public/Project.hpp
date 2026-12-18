@@ -23,8 +23,16 @@ struct Project {
     EngineCheck engine;
 };
 
-// Opens a .runicproject, or the one .runicproject in a folder.
+// Opens a .runicproject, or the one .runicproject in a folder. A template (below) is not a project: opening one fails
+// with a message that says to make a project from it.
 Core::Result<Project> OpenProject(const std::filesystem::path &fileOrFolder);
+
+// Whether a path is a project template: a template.runicproject, or the folder holding one. The project panel offers
+// New from it instead of opening it.
+bool IsProjectTemplate(const std::filesystem::path &fileOrFolder);
+
+// The game namespace a new project gets unless the user changes it (the panel shows it under Advanced).
+inline constexpr std::string_view kDefaultGameNamespace = "game";
 
 // The templates the Engine carries (<the Engine's source>/Templates) and the default one.
 inline constexpr std::string_view kDefaultTemplate = "runic-mmo";
@@ -43,7 +51,7 @@ inline constexpr std::string_view kTemplateProjectFile = "template.runicproject"
 struct NewProjectSpec {
     std::filesystem::path folder; // made by New; it must not exist or be empty
     std::string name;             // the game's name: letters and digits, starting with a capital ("MyGame")
-    std::string gameNamespace;    // lowercase letters, digits and '_' ("game")
+    std::string gameNamespace = std::string(kDefaultGameNamespace); // lowercase letters, digits and '_'
     std::filesystem::path templateFolder = EngineTemplatesFolder() / kDefaultTemplate;
     std::filesystem::path engineFolder = EngineFolder(); // relative to the project when they share a first folder
 };

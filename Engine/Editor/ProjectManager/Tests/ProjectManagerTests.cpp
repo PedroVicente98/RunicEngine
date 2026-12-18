@@ -215,6 +215,25 @@ TEST(OpenProject, OpensAFileOrTheProjectInAFolder) {
     EXPECT_NE(none.GetError().message.find("no .runicproject"), std::string::npos);
 }
 
+TEST(OpenProject, ATemplateIsNotOpenedButNamedAsATemplate) {
+    // The owner opened Templates/runic-mmo/template.runicproject and got "@RUNIC_ENGINE_VERSION@ is not a version":
+    // a template says what it is instead, by file and by folder.
+    const std::filesystem::path runicMmo = EngineTemplatesFolder() / kDefaultTemplate;
+    EXPECT_TRUE(IsProjectTemplate(runicMmo));
+    EXPECT_TRUE(IsProjectTemplate(runicMmo / kTemplateProjectFile));
+    for (const std::filesystem::path &path : {runicMmo, runicMmo / std::filesystem::path(kTemplateProjectFile)}) {
+        const auto opened = OpenProject(path);
+        ASSERT_FALSE(opened);
+        EXPECT_NE(opened.GetError().message.find("is a project template"), std::string::npos)
+            << opened.GetError().message;
+    }
+    const std::filesystem::path folder = TempFolder("not_a_template");
+    std::filesystem::create_directories(folder);
+    std::ofstream(folder / "TestGame.runicproject") << kDocsExample;
+    EXPECT_FALSE(IsProjectTemplate(folder));
+    EXPECT_EQ(NewProjectSpec{}.gameNamespace, kDefaultGameNamespace);
+}
+
 TEST(RecentProjects, KeepsTheNewestFirstAndForgetsMissingOnes) {
     const std::filesystem::path folder = TempFolder("recent");
     std::filesystem::create_directories(folder);

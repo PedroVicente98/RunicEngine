@@ -86,7 +86,20 @@ std::filesystem::path EngineFolder() { return std::filesystem::path(RUNIC_ENGINE
 
 std::filesystem::path EngineTemplatesFolder() { return EngineFolder() / kTemplatesFolderName; }
 
+bool IsProjectTemplate(const std::filesystem::path &fileOrFolder) {
+    std::error_code error;
+    if (std::filesystem::is_directory(fileOrFolder, error)) {
+        return std::filesystem::exists(fileOrFolder / kTemplateProjectFile, error);
+    }
+    return fileOrFolder.filename() == kTemplateProjectFile;
+}
+
 Core::Result<Project> OpenProject(const std::filesystem::path &fileOrFolder) {
+    if (IsProjectTemplate(fileOrFolder)) {
+        return Core::Fail(std::format("{} is a project template, not a project: make a new project from it (Project › "
+                                      "New project)",
+                                      fileOrFolder.string()));
+    }
     std::filesystem::path file = fileOrFolder;
     std::error_code error;
     if (std::filesystem::is_directory(fileOrFolder, error)) {
