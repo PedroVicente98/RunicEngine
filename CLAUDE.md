@@ -5,8 +5,9 @@ RunicEngine is the public (MIT) C++20 engine of a three-repository project:
 - **RunicEngine** (this repo) — a standalone engine: the runtime (modules in the groups Foundation, Simulation core,
   GameplayAPI, Scripting, World systems, Networking, Presentation, Tools and Editor), the entry point and layers, the
   RunicEditor in ImGui, the development programs (RunicServer, RunicClient, RunicBot, runic-cook), the Importer and
-  the Cooker, and the RunicPlatform plugin. It uses Flecs (ECS) and Jolt (physics). Godot 4.7.2's rendering, text,
-  audio and animation code is copied once and rewritten in Runic types; Godot itself is never built or linked.
+  the Cooker, and the RunicPlatform plugin. It uses Flecs (ECS) and Jolt (physics). Godot's rendering, text,
+  audio and animation code is copied once and rewritten in Runic types, one to one (base: Godot 4.8-stable, 6b1d992;
+  Phase A came from 4.7.2-stable); Godot itself is never built or linked.
 - **RunicPlatform** (`../RunicPlatform`, MIT) — the online backend that puts a game at scale: contracts, the Go SDK,
   the C++ client SDK, core services, building blocks, the Control API and console, infrastructure. It includes no
   Engine header; the Engine's RunicPlatform plugin talks to it.
@@ -19,7 +20,8 @@ development plan are written: this repository keeps no copy of them (decided 202
 GitHub, so run `git -C ../RunicDocs pull` before reading it; the local clone can lag. When RunicDocs and anything here
 disagree, RunicDocs wins: report the difference. This repository's own documents sit next to the code: each module's
 `README.md` and `ARCHITECTURE.md`, `Engine/README.md`, `cmake/README.md` and this file. Phase A's slice notes are in
-`phase-a/` on the `phase/a` branch.
+`phase-a/`. **Phase B runs on the branch `phase/b`:** its state, open items and slice notes are in `phase-b/`, and
+RunicDocs › Architecture › Continuous development (Engine) says how the run works.
 
 ## Read before changing anything
 
@@ -40,7 +42,11 @@ disagree, RunicDocs wins: report the difference. This repository's own documents
   Code); a package's commits name the package (`CORE-1: …`).
 - **Contract first.** The module's `ARCHITECTURE.md`, the public headers and the acceptance tests are written (and,
   outside a phase run, approved) before any `Source/` code. Implement **Stage A only**: what the tests need, no
-  speculative features, no placeholders in other modules.
+  speculative features, no placeholders in other modules. **Exception: modules ported from Godot** (next rule).
+- **Ports are one to one** (decided by the owner on 2026-12-26; RunicDocs › Godot-derived code › One to one). Read each
+  Godot file whole and port all of it: the scope is Godot's file, not what the first test needs, and a simplified
+  stand-in is not a port. What is missing is a row of RunicDocs' Godot parity table with its reason, and only the owner
+  excludes a technique. RunicDocs' Godot port map lists every file and where it goes.
 - **Link only the module's allowed dependencies** (the Depends on column is a ceiling). A package's Needs orders
   merges; it never grants a link. Third-party libraries are PRIVATE except the approved public-header exceptions
   below (GLM is a PUBLIC dependency of Math).
