@@ -13,9 +13,8 @@ is not in `main` yet. RunicDocs' changes go to its own branch `phase/b`.
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** slice 14a's check. All seven presets (debug, headless, asan, tsan, ci-gcc, ci-clang, release) with the
-GPU and the validation layer required; a screenshot of the runnable result (the first lit scene on 4.8); the slice note
-`phase-b/slice-14a.md`; THIRD_PARTY_NOTICES' "Godot Engine 4.7.2-stable" heading on 4.8.
+**Next step:** IMP-4 (slice 14b), mesh LODs at import: RunicDocs › Godot port map › IMP-4 lists its Godot file;
+read it whole, then the loop (contract, reference, code, compare, check, record).
 
 The first session (28 December 2026) is done: RunicDocs' `phase/b` was cut from `docs/godot-4.8-port` with the owner's
 unpushed commits brought in (below), `checks.catalog_sync` passes, and the `debug` tests pass, 753 of 753, with the GPU and
@@ -31,7 +30,7 @@ work). Commits are the contract's and the code's.
 | 14a · New Godot base | MATH-2 | Done | e0ba5f0 |
 |  | REN-14 | Done | a6a8a40, 701bf0c |
 |  | IMP-3 | Done | a59682d |
-| | Slice check: seven presets, runnable result, note | Not started | |
+| | Slice check: seven presets, runnable result, note | Done | SLICE14A |
 | 14b · The Godot port | IMP-4 | Not started | |
 |  | REN-6 checkpoint 1 · Device, shaders and storage | Not started | |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
