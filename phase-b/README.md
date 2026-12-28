@@ -13,9 +13,9 @@ is not in `main` yet. RunicDocs' changes go to its own branch `phase/b`.
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** IMP-3. The Image code's 4.8 diff (`core/io/image.cpp` +406 −171, `image.h` +45 −16) into
-`Importer/Source/Images/Image.cpp` and `Importer/Public/Image.hpp`, hunk by hunk where Runic took the code it touches
-(RunicDocs › Godot port map › Slice 14a), then every Importer origin line on 4.8.
+**Next step:** slice 14a's check. All seven presets (debug, headless, asan, tsan, ci-gcc, ci-clang, release) with the
+GPU and the validation layer required; a screenshot of the runnable result (the first lit scene on 4.8); the slice note
+`phase-b/slice-14a.md`; THIRD_PARTY_NOTICES' "Godot Engine 4.7.2-stable" heading on 4.8.
 
 The first session (28 December 2026) is done: RunicDocs' `phase/b` was cut from `docs/godot-4.8-port` with the owner's
 unpushed commits brought in (below), `checks.catalog_sync` passes, and the `debug` tests pass, 753 of 753, with the GPU and
@@ -30,7 +30,7 @@ work). Commits are the contract's and the code's.
 | --- | --- | --- | --- |
 | 14a · New Godot base | MATH-2 | Done | e0ba5f0 |
 |  | REN-14 | Done | a6a8a40, 701bf0c |
-|  | IMP-3 | Not started | |
+|  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Not started | |
 | 14b · The Godot port | IMP-4 | Not started | |
 |  | REN-6 checkpoint 1 · Device, shaders and storage | Not started | |
@@ -126,6 +126,15 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   is one library and one function.
 - **REN-14 landed as two commits** (provisional): the shaders, the scene data and the references, then the shader
   language, the device and the docs; each passes the debug tests on its own.
+- **IMP-3 ported Godot's `Image::resize` whole (provisional)**, beyond the diff: 4.8's three compressors now resize a
+  first level that is not whole blocks (nearest), and Phase A had no resize. Porting only the nearest filter would have
+  been a stand-in. Undoing it is one file (`ImageResize.cpp`).
+- **The texture import keeps Godot 4.8's defaults (provisional):** 4.8 adds `compress/high_quality_mode` (the ASTC
+  profile) and `mipmaps/preserve_alpha_test_coverage` with its threshold; the `.runicmeta` has no such settings, so the
+  Importer uses the automatic profile and keeps no coverage. Adding them is two `.runicmeta` fields (RunicDocs › Scenes,
+  prefabs and the project file names the format).
+- **The import cache's format is 2 (provisional):** 4.8's compressors write other bytes (BC1 and ETC1 no longer dither),
+  so every asset imports again once.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
@@ -135,6 +144,7 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 | First lit scene: Godot 4.8's image against the 4.7.2 reference | — | 100% of the pixels within 8/255 (largest difference 4), 79.5% identical | — | lavapipe, 26 December 2026 |
 | First lit scene: Runic against Godot 4.8's image (REN-14) | 100% within 8/255 against 4.7.2's | 100.000% within 8/255, largest difference 1/255 | the reference | lavapipe, 28 December 2026 |
 | The same on a GPU | 99.997% against 4.7.2's | 99.997% within 8/255 | the reference (rendered on lavapipe) | NVIDIA, 28 December 2026 |
+| Importing the test project again (IMP-3; its glTF and the Importer's three test images) | 4 imported | 4 imported (the cache's format 2); the mesh and the DXT5 texture the same bytes, the two DXT1 textures changed (no dithering) | — | 28 December 2026 |
 | Culling, 10,000 and 50,000 instances | | | | |
 
 ## Hours

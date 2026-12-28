@@ -5,15 +5,26 @@ derived file keeps Godot's full header and a line naming its origin (RunicDocs �
 license); each module's README lists its derived files in an Origin table. What ships carries these notices (a
 licenses file next to every executable, the editor's Help › About), added with the first shipped program.
 
-## Godot Engine 4.7.2-stable (ed1daf0b)
+## Godot Engine 4.8-stable (6b1d992)
 
-Source: https://github.com/godotengine/godot. Parts used so far: `core/math` (aabb, plane, projection, rect2, basis,
-math_funcs) in Runic::Math (slice 0); `servers/rendering` (rendering_device, rendering_device_graph,
-rendering_device_driver, rendering_device_commons) and `drivers/vulkan` (rendering_context_driver_vulkan,
-rendering_device_driver_vulkan) in Runic::Renderer › Device (slice 2); `servers/rendering` (shader_language,
-shader_preprocessor, shader_compiler, shader_types, shader_warnings, rendering_shader_container, renderer_rd/shader_rd
-and the built-in `renderer_rd/shaders/blit.glsl`) and `modules/glslang` in Runic::Renderer › Shaders (slice 3). The
-COPYRIGHT.txt entry for them:
+Source: https://github.com/godotengine/godot. The base since Phase B (slice 14a); Phase A's code came from
+4.7.2-stable (ed1daf0b) and was brought to 4.8 by MATH-2, REN-14 and IMP-3. Parts used so far (each module's README
+lists its files in its Origin table):
+
+- `core/math` (aabb, plane, projection, rect2, basis, vector3, math_funcs) in Runic::Math and the Renderer's scene
+  math;
+- `servers/rendering` (rendering_device, rendering_device_graph, rendering_device_driver, rendering_device_commons,
+  shader_language, shader_preprocessor, shader_compiler, shader_types, shader_warnings, rendering_shader_container,
+  renderer_scene_cull), `servers/rendering/renderer_rd` (shader_rd, renderer_compositor_rd, the forward_clustered
+  renderer and scene shader, storage_rd's texture, material, mesh, light and render-scene-data storage, effects),
+  their shaders (`renderer_rd/shaders`: the scene shader and its includes, blit, tonemap, integrate_dfg), `drivers/vulkan`
+  (rendering_context_driver_vulkan, rendering_device_driver_vulkan), `modules/glslang`, `scene/resources` (material)
+  and `core/string` (ustring's number printing) in Runic::Renderer;
+- `core/io` (image), `drivers/png` (png_driver_common), `modules/jpg` (image_loader_libjpeg_turbo), `modules/etcpak`,
+  `modules/cvtt` and `modules/astcenc` (the compressors' calls) and `editor/import/3d` (resource_importer_scene's
+  naming suffixes) in Runic::Importer.
+
+The COPYRIGHT.txt entry for them:
 
 ```
 Files: *
