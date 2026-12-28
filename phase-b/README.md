@@ -51,7 +51,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: step 1 done (the device's common types); step 2 next | step 1: (this commit) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: step 1 done (the device's common types); step 2 next | step 1: c77dc3e |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
