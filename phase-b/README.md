@@ -30,7 +30,7 @@ work). Commits are the contract's and the code's.
 | 14a · New Godot base | MATH-2 | Done | e0ba5f0 |
 |  | REN-14 | Done | a6a8a40, 701bf0c |
 |  | IMP-3 | Done | a59682d |
-| | Slice check: seven presets, runnable result, note | Done | SLICE14A |
+| | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Not started | |
 |  | REN-6 checkpoint 1 · Device, shaders and storage | Not started | |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
