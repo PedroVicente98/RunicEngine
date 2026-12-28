@@ -13,9 +13,11 @@ is not in `main` yet. RunicDocs' changes go to its own branch `phase/b`.
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** first session. Create RunicDocs' `phase/b`, bring in the owner's unpushed commits, make
-`checks.catalog_sync` pass (RunicDocs › Continuous development › Starting a session), run the `debug` tests, then
-MATH-2.
+**Next step:** MATH-2 (read its row and the Godot files the port map lists for it, then its contract).
+
+The first session (28 December 2026) is done: RunicDocs' `phase/b` was cut from `docs/godot-4.8-port` with the owner's
+unpushed commits brought in (below), `checks.catalog_sync` passes, and the `debug` tests pass, 753 of 753, with the GPU and
+the validation layer required (`programs.runic_editor_viewports` aside: see Open items).
 
 ## State
 
@@ -93,6 +95,21 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   measures it against blocks of cells and keeps the faster one.
 - **CORE-4 in slice 20:** CLI-6 needs its world anchors, and the plan has CORE-4 in slice 47. The run brings that part
   forward.
+- **What came into `phase/b` on 28 December 2026 (provisional).** RunicDocs: the owner's unpushed local commits of 10 to
+  18 December (the Engine and Game module tables, the Phase A order with CNT-1 in slice 9, EDT-3's Runic::Inspector, open
+  core and the editor's look and usability rules); where they met the 26 December plan, its wording won (SDL3, ANIM-2).
+  RunicEngine: the owner's requests of 18 December that were committed but not pushed: DEV-4's readable trace, `preview/`
+  removed, SIM-1's pause and single steps, EDT-1's Inter and JetBrains Mono fonts with the tool strip and layout reset,
+  and the RunicEditor's Play, Pause and Step. **Left out:** the re-plan of 18 December (RunicDocs `9ab1be6` on the
+  owner's local `main`: Engine essentials first, with transport, replication and play from the editor in slices 18 to
+  20) and the slice-number fixes that followed it (RunicEngine `2c89d99`, RunicGame `8d7556e`, RunicPlatform `49086cc`),
+  because the 26 December plan replaces that order and this run follows it. If the owner still wants the server and
+  clients in Phase B, the plan changes in RunicDocs first; the left-out commits stay on the local branches.
+- **`programs.runic_editor_viewports` needs an unlocked desktop.** On 28 December the session was locked, so the
+  compositor presented no frames to the editor's X11 window and the test timed out; it passed in Phase A. While
+  presentation blocks, the editor also ignores SIGTERM (only SIGKILL stops it): to be looked at with the render thread.
+- **The references' tools:** `setup.sh` reports Xvfb and lavapipe missing system-wide; the run uses the private copies
+  Phase A unpacked and checked (`~/.cache/runic-xvfb`, `~/.cache/runic-lavapipe`), no sudo needed.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
