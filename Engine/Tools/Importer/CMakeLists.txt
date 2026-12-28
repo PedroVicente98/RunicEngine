@@ -10,5 +10,11 @@ runic_add_module(Importer
 
 if(TARGET RunicImporterTests)
     target_compile_definitions(RunicImporterTests PRIVATE
-        RUNIC_IMPORTER_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data")
+        RUNIC_IMPORTER_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data"
+        RUNIC_IMPORTER_TEST_REFERENCES="${CMAKE_CURRENT_SOURCE_DIR}/Tests/References")
+endif()
+
+# ImporterMesh (IMP-4) is Godot's float arithmetic bit for bit: no fused multiply-add where Godot's x86-64 build has none.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(Source/Gltf/ImporterMesh.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 endif()

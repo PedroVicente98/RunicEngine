@@ -25,6 +25,7 @@ NodeRole RoleOf(std::string_view nodeName);
 struct GltfContents {
     std::vector<ImportedMesh> surfaces;
     std::vector<std::string> surfaceNodes;
+    std::vector<ImportedMesh> shadowSurfaces; // one per surface; empty where a surface has none
     std::vector<ImportedCollisionMesh> collisionMeshes;
     std::vector<std::string> problems; // what was skipped, named by node
 };

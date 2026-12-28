@@ -303,6 +303,7 @@ ImportedEntry ImportFile(const std::filesystem::path &source, const ImportSpec &
         asset.source = display;
         asset.surfaces = std::move(contents.Value().surfaces);
         asset.surfaceNodes = std::move(contents.Value().surfaceNodes);
+        asset.shadowSurfaces = std::move(contents.Value().shadowSurfaces);
         asset.collisionMeshes = std::move(contents.Value().collisionMeshes);
         bytes = WriteImportedAsset(asset, stamp);
     } else {

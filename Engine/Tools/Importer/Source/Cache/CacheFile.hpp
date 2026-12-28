@@ -25,8 +25,9 @@ inline constexpr std::string_view kAssetMagic = "RUNICIMP";
 inline constexpr std::string_view kTextureMagic = "RUNICTEX";
 inline constexpr std::size_t kMagicBytes = 8;
 // The format of both files; part of every stamp, so a new format imports everything again. 2 (IMP-3): Godot 4.8's image
-// code — two more image formats (ASTC 6x6), and compressors whose output differs from 4.7.2's.
-inline constexpr std::uint32_t kCacheFormatVersion = 2;
+// code — two more image formats (ASTC 6x6), and compressors whose output differs from 4.7.2's. 3 (IMP-4): each mesh's
+// LODs and the asset's shadow surfaces, and visual surfaces in Godot's vertex order.
+inline constexpr std::uint32_t kCacheFormatVersion = 3;
 inline constexpr std::size_t kCacheHeaderBytes = 40;
 
 inline constexpr std::uint64_t kFnvOffsetBasis = 0xcbf29ce484222325ull;

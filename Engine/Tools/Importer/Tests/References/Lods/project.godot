@@ -1,0 +1,5 @@
+; The LOD reference project (IMP-4): make_lods.gd runs in it.
+config_version=5
+
+[application]
+config/name="RunicLodReference"

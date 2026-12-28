@@ -28,10 +28,14 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), editor/import/3d/resource_importer_scene.cpp; rewritten in
-// Runic types. IMP-1: a glTF or GLB file into an asset — the default scene's nodes walked with their transforms through
-// fastgltf, each triangle mesh put in the asset's space, welded and put in vertex-cache order by meshoptimizer. What is
-// derived from Godot is the reading of node names: the characters its glTF import replaces in them
-// (Node::validate_node_name), then _teststr and _fixstr and the suffixes its scene import tests, in its order.
+// Runic types. Unused-vertex removal: derived from modules/gltf/gltf_document.cpp (_parse_meshes). IMP-1: a glTF or GLB
+// file into an asset — the default scene's nodes walked with their transforms through fastgltf, each triangle mesh put
+// in the asset's space; collision welded and put in vertex-cache order by meshoptimizer. What is derived from Godot is
+// the reading of node names: the characters its glTF import replaces in them (Node::validate_node_name), then _teststr
+// and _fixstr and the suffixes its scene import tests, in its order. IMP-4: a visual node's surfaces as Godot's import
+// hands them to ImporterMesh (unused vertices dropped, nothing welded, clockwise corners), then _generate_meshes'
+// steps: generate_lods, create_shadow_mesh, optimize_indices; then back to counter-clockwise, the LODs as an ArrayMesh
+// stores them.
 
 #include "GltfImport.hpp"
 
@@ -152,11 +156,18 @@ std::optional<ImportedMesh> PrimitiveMesh(const fastgltf::Asset &asset, const fa
         });
     if (const auto normal = primitive.findAttribute(kNormal); normal != primitive.attributes.end()) {
         const Math::Mat3 normalMatrix = Math::Transpose(Math::Inverse(Math::Mat3(transform)));
+        // A transform that does not turn normals leaves them as the file has them, as Godot's import does.
+        const bool turns = normalMatrix != Math::Mat3(1.0f);
         const fastgltf::Accessor &normals = asset.accessors[normal->accessorIndex];
         mesh.normals.resize(normals.count);
         fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(
             asset, normals, [&](fastgltf::math::fvec3 n, std::size_t i) {
-                const Math::Vec3 turned = normalMatrix * Math::Vec3(n.x(), n.y(), n.z());
+                const Math::Vec3 read(n.x(), n.y(), n.z());
+                if (!turns) {
+                    mesh.normals[i] = read;
+                    return;
+                }
+                const Math::Vec3 turned = normalMatrix * read;
                 const float length = Math::Length(turned);
                 mesh.normals[i] = length > 0.0f ? turned / length : turned;
             });
@@ -190,7 +201,7 @@ std::optional<ImportedMesh> PrimitiveMesh(const fastgltf::Asset &asset, const fa
     return mesh;
 }
 
-// Welded (equal vertices merged) and in vertex-cache order, through meshoptimizer.
+// Welded (equal vertices merged) and in vertex-cache order, through meshoptimizer: collision only (IMP-1).
 ImportedMesh Welded(ImportedMesh mesh) {
     std::vector<meshopt_Stream> streams = {{mesh.positions.data(), sizeof(Math::Vec3), sizeof(Math::Vec3)}};
     if (!mesh.normals.empty()) {
@@ -217,6 +228,74 @@ ImportedMesh Welded(ImportedMesh mesh) {
     remapStream(mesh.uvs, out.uvs);
     meshopt_optimizeVertexCache(out.indices.data(), out.indices.data(), out.indices.size(), vertices);
     return out;
+}
+
+// Godot's glTF import: the vertices no index uses dropped, the rest in their order.
+ImportedMesh WithoutUnusedVertices(ImportedMesh mesh) {
+    constexpr std::uint32_t kUnused = ~std::uint32_t(0);
+    std::vector<std::uint32_t> remap(mesh.positions.size(), kUnused);
+    for (const std::uint32_t index : mesh.indices) {
+        remap[index] = 0;
+    }
+    std::uint32_t kept = 0;
+    for (std::uint32_t &slot : remap) {
+        if (slot != kUnused) {
+            slot = kept++;
+        }
+    }
+    if (kept == mesh.positions.size()) {
+        return mesh;
+    }
+    const auto compact = [&](auto &values) {
+        if (values.empty()) {
+            return;
+        }
+        for (std::size_t i = 0; i < remap.size(); ++i) {
+            if (remap[i] != kUnused) {
+                values[remap[i]] = values[i];
+            }
+        }
+        values.resize(kept);
+    };
+    compact(mesh.positions);
+    compact(mesh.normals);
+    compact(mesh.uvs);
+    for (std::uint32_t &index : mesh.indices) {
+        index = remap[index];
+    }
+    return mesh;
+}
+
+// Each triangle's second and third corners swapped: between Runic's counter-clockwise triangles and the clockwise ones
+// Godot's import works on.
+std::vector<std::uint32_t> OtherCorners(std::vector<std::uint32_t> indices) {
+    for (std::size_t i = 0; i + 2 < indices.size(); i += kTriangleCorners) {
+        std::swap(indices[i + 1], indices[i + 2]);
+    }
+    return indices;
+}
+
+ImporterSurface GodotSurface(ImportedMesh mesh) {
+    ImporterSurface surface;
+    surface.arrays.positions = std::move(mesh.positions);
+    surface.arrays.normals = std::move(mesh.normals);
+    surface.arrays.uvs = std::move(mesh.uvs);
+    surface.arrays.indices = OtherCorners(std::move(mesh.indices));
+    return surface;
+}
+
+// A surface as the asset stores it: counter-clockwise, its LODs as Godot's ArrayMesh keeps them.
+ImportedMesh StoredSurface(const ImporterSurface &surface) {
+    ImportedMesh mesh;
+    mesh.positions = surface.arrays.positions;
+    mesh.normals = surface.arrays.normals;
+    mesh.uvs = surface.arrays.uvs;
+    mesh.indices = OtherCorners(surface.arrays.indices);
+    for (MeshLod &lod : LodsAsStored(surface.lods, surface.arrays.indices.size())) {
+        lod.indices = OtherCorners(std::move(lod.indices));
+        mesh.lods.push_back(std::move(lod));
+    }
+    return mesh;
 }
 
 // One node's primitives as one mesh (for collision): positions and indices only.
@@ -321,6 +400,7 @@ Core::Result<GltfContents> ImportGltf(const std::filesystem::path &file, std::st
             const NodeRole role = RoleOf(nodeName);
             const Math::Mat4 transform = ToMat4(matrix);
             ImportedMesh collision;
+            ImporterMesh visual;
             for (const fastgltf::Primitive &primitive : asset.meshes[*node.meshIndex].primitives) {
                 if (primitive.type != fastgltf::PrimitiveType::Triangles) {
                     contents.problems.push_back(where + ": node '" + nodeName +
@@ -334,11 +414,27 @@ Core::Result<GltfContents> ImportGltf(const std::filesystem::path &file, std::st
                                                 "': a primitive without positions: skipped");
                     continue;
                 }
-                ImportedMesh welded = Welded(std::move(*mesh));
-                Append(collision, welded);
+                Append(collision, Welded(*mesh));
                 if (role.visual) {
-                    contents.surfaces.push_back(std::move(welded));
+                    visual.surfaces.push_back(GodotSurface(WithoutUnusedVertices(std::move(*mesh))));
+                }
+            }
+            if (!visual.surfaces.empty()) {
+                // _generate_meshes with the scene import's defaults: LODs and shadow meshes on, no skin pose.
+                const auto problem = [&](const Core::Result<void> &step) {
+                    if (!step) {
+                        contents.problems.push_back(where + ": node '" + nodeName + "': " + step.GetError().message);
+                    }
+                };
+                problem(visual.GenerateLods(kDefaultLodNormalMergeAngle));
+                problem(visual.CreateShadowMesh());
+                visual.OptimizeIndices();
+                const ImporterMesh *shadow = visual.ShadowMesh();
+                for (std::size_t i = 0; i < visual.surfaces.size(); ++i) {
+                    contents.surfaces.push_back(StoredSurface(visual.surfaces[i]));
                     contents.surfaceNodes.push_back(role.name);
+                    const bool hasShadow = shadow != nullptr && i < shadow->surfaces.size();
+                    contents.shadowSurfaces.push_back(hasShadow ? StoredSurface(shadow->surfaces[i]) : ImportedMesh{});
                 }
             }
             if (collision.indices.empty()) {

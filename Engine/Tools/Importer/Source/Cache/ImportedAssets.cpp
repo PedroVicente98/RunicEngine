@@ -2,6 +2,7 @@
 
 #include "ImportedAssets.hpp"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -91,6 +92,11 @@ void PutMesh(ByteWriter &out, const ImportedMesh &mesh) {
     out.PutArray(mesh.normals);
     out.PutArray(mesh.uvs);
     out.PutArray(mesh.indices);
+    out.Put(std::uint32_t(mesh.lods.size()));
+    for (const MeshLod &lod : mesh.lods) {
+        out.Put(lod.distance);
+        out.PutArray(lod.indices);
+    }
 }
 
 ImportedMesh GetMesh(ByteReader &in) {
@@ -99,6 +105,13 @@ ImportedMesh GetMesh(ByteReader &in) {
     mesh.normals = in.GetArray<Math::Vec3>();
     mesh.uvs = in.GetArray<Math::Vec2>();
     mesh.indices = in.GetArray<std::uint32_t>();
+    const auto lods = in.Get<std::uint32_t>();
+    for (std::uint32_t i = 0; i < lods && in.Ok(); ++i) {
+        MeshLod lod;
+        lod.distance = in.Get<float>();
+        lod.indices = in.GetArray<std::uint32_t>();
+        mesh.lods.push_back(std::move(lod));
+    }
     return mesh;
 }
 
@@ -124,19 +137,18 @@ Core::Result<void> GetIdentity(ByteReader &in, Core::AssetId &id, Content::Conte
     return {};
 }
 
-// A mesh's indices must name its vertices; normals and uvs are per vertex or none.
+// A mesh's indices, its LODs' included, must name its vertices; normals and uvs are per vertex or none.
 bool MeshFits(const ImportedMesh &mesh) {
     const std::size_t vertices = mesh.positions.size();
     if ((!mesh.normals.empty() && mesh.normals.size() != vertices) ||
         (!mesh.uvs.empty() && mesh.uvs.size() != vertices)) {
         return false;
     }
-    for (const std::uint32_t index : mesh.indices) {
-        if (index >= vertices) {
-            return false;
-        }
-    }
-    return true;
+    const auto inside = [&](const std::vector<std::uint32_t> &indices) {
+        return std::all_of(indices.begin(), indices.end(), [&](std::uint32_t index) { return index < vertices; });
+    };
+    return inside(mesh.indices) &&
+           std::all_of(mesh.lods.begin(), mesh.lods.end(), [&](const MeshLod &lod) { return inside(lod.indices); });
 }
 
 constexpr std::uint8_t kCollisionKindCount = 3;
@@ -150,6 +162,10 @@ std::vector<std::uint8_t> WriteImportedAsset(const ImportedAsset &asset, std::ui
     for (std::size_t i = 0; i < asset.surfaces.size(); ++i) {
         out.PutString(i < asset.surfaceNodes.size() ? std::string_view(asset.surfaceNodes[i]) : std::string_view());
         PutMesh(out, asset.surfaces[i]);
+    }
+    out.Put(std::uint32_t(asset.shadowSurfaces.size()));
+    for (const ImportedMesh &shadow : asset.shadowSurfaces) {
+        PutMesh(out, shadow);
     }
     out.Put(std::uint32_t(asset.collisionMeshes.size()));
     for (const ImportedCollisionMesh &collision : asset.collisionMeshes) {
@@ -175,6 +191,10 @@ Core::Result<ImportedAsset> ReadImportedAsset(std::span<const std::uint8_t> byte
         asset.surfaceNodes.push_back(in.GetString());
         asset.surfaces.push_back(GetMesh(in));
     }
+    const auto shadows = in.Get<std::uint32_t>();
+    for (std::uint32_t i = 0; i < shadows && in.Ok(); ++i) {
+        asset.shadowSurfaces.push_back(GetMesh(in));
+    }
     const auto collisions = in.Get<std::uint32_t>();
     for (std::uint32_t i = 0; i < collisions && in.Ok(); ++i) {
         ImportedCollisionMesh collision;
@@ -193,6 +213,14 @@ Core::Result<ImportedAsset> ReadImportedAsset(std::span<const std::uint8_t> byte
     for (const ImportedMesh &mesh : asset.surfaces) {
         if (!MeshFits(mesh)) {
             return Core::Fail("cache file: a surface's indices or attributes do not fit its vertices");
+        }
+    }
+    if (!asset.shadowSurfaces.empty() && asset.shadowSurfaces.size() != asset.surfaces.size()) {
+        return Core::Fail("cache file: the shadow surfaces do not match the surfaces");
+    }
+    for (const ImportedMesh &mesh : asset.shadowSurfaces) {
+        if (!MeshFits(mesh)) {
+            return Core::Fail("cache file: a shadow surface's indices do not fit its vertices");
         }
     }
     for (const ImportedCollisionMesh &collision : asset.collisionMeshes) {

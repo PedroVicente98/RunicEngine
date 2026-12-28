@@ -1,0 +1,5 @@
+; The LOD reference project (IMP-4): make_glb.gd and dump_import.gd run in it.
+config_version=5
+
+[application]
+config/name="RunicLodPipelineReference"

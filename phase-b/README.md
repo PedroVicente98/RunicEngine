@@ -13,8 +13,8 @@ is not in `main` yet. RunicDocs' changes go to its own branch `phase/b`.
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** IMP-4 (slice 14b), mesh LODs at import: RunicDocs › Godot port map › IMP-4 lists its Godot file;
-read it whole, then the loop (contract, reference, code, compare, check, record).
+**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage: RunicDocs › Godot port map › "REN-6 ·
+checkpoint 1" lists its Godot files; read each whole, then the loop (contract, reference, code, compare, check, record).
 
 The first session (28 December 2026) is done: RunicDocs' `phase/b` was cut from `docs/godot-4.8-port` with the owner's
 unpushed commits brought in (below), `checks.catalog_sync` passes, and the `debug` tests pass, 753 of 753, with the GPU and
@@ -31,7 +31,7 @@ work). Commits are the contract's and the code's.
 |  | REN-14 | Done | a6a8a40, 701bf0c |
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
-| 14b · The Godot port | IMP-4 | Not started | |
+| 14b · The Godot port | IMP-4 | Done | IMP4COMMIT |
 |  | REN-6 checkpoint 1 · Device, shaders and storage | Not started | |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
@@ -134,6 +134,24 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   prefabs and the project file names the format).
 - **The import cache's format is 2 (provisional):** 4.8's compressors write other bytes (BC1 and ETC1 no longer dither),
   so every asset imports again once.
+- **IMP-4's "the renderer picks among them" is checked by REN-6 (provisional):** RunicDocs puts mesh LOD selection in
+  `render_forward_clustered` (REN-6 checkpoint 1, checked in checkpoint 2), cooked meshes on the renderer's LODs in
+  REN-8, and the LODs in client packages in COOK-4; the cooked mesh (`Assets`' `CookedMesh`, written by the Cooker)
+  has no LODs yet, and one package writes one module. So IMP-4 is the Importer's half (LODs and shadow meshes in the
+  import cache, bit for bit with Godot 4.8), and checkpoint 2's LOD check uses its levels. The other way is an
+  interface change now: LODs and a shadow mesh in `CookedMesh` and the Cooker carrying them, before REN-6 reads them.
+- **The mesh import keeps Godot 4.8's defaults (provisional):** LODs on, shadow meshes on, a 20° normal merge angle;
+  the `.runicmeta` has no `generate_lods`, `create_shadow_meshes` or `normal_merge_angle` setting. Adding them is three
+  `.runicmeta` fields, per file (Godot also has them per mesh).
+- **Visual surfaces are imported as Godot imports them (provisional):** for its LODs to be Godot's, a visual surface
+  is no longer welded (IMP-1 welded it; Godot's glTF import never welds), its vertices are in `optimize_indices`'
+  order, and its normals are normalized again only when the node's transform turns them. Collision is unchanged (still
+  welded and in cache order). Going back to the weld costs the bit-for-bit match.
+- **`ImporterMesh.cpp` is built without floating-point contraction (provisional):** Godot's x86-64 build has no fused
+  multiply-add; the references match with and without it (measured), so the flag only keeps the arithmetic Godot's by
+  construction. Removing it is one line of the Importer's CMakeLists.txt.
+- **The import cache's format is 3 (provisional):** meshes gained their LODs and shadow surfaces, so every asset
+  imports again once.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
@@ -144,6 +162,7 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 | First lit scene: Runic against Godot 4.8's image (REN-14) | 100% within 8/255 against 4.7.2's | 100.000% within 8/255, largest difference 1/255 | the reference | lavapipe, 28 December 2026 |
 | The same on a GPU | 99.997% against 4.7.2's | 99.997% within 8/255 | the reference (rendered on lavapipe) | NVIDIA, 28 December 2026 |
 | Importing the test project again (IMP-3; its glTF and the Importer's three test images) | 4 imported | 4 imported (the cache's format 2); the mesh and the DXT5 texture the same bytes, the two DXT1 textures changed (no dithering) | — | 28 December 2026 |
+| Mesh LODs at import (IMP-4), against Godot 4.8's `generate_lods` and its scene import | none | eleven reference meshes: every level bit for bit (4 to 7 each); a glb's import: vertices, indices, LODs and shadow mesh equal to Godot's (WobblySphere 4 levels, HardBox 3) | the reference | 28 December 2026 |
 | Culling, 10,000 and 50,000 instances | | | | |
 
 ## Hours

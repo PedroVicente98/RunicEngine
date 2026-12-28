@@ -1,15 +1,17 @@
 # Runic::Importer — module contract
 
 Group: Tools · Headless: **tool** (built with the tools, never shipped to players) · Target: `Runic::Importer`
-(`runic_importer`) · Packages: IMP-1, IMP-3, IMP-2
+(`runic_importer`) · Packages: IMP-1, IMP-3, IMP-4, IMP-2
 
 Source: RunicDocs › Architecture › World authoring and cooking (Engine, Game) (Interchange: glTF and terrain sources;
 Cooker: the pipeline table; Markers and what they cook into: how collision is marked); Standalone runtime and editor
 (Asset import); Godot-derived code (the Importer's Image); Scenes, prefabs and the project file (.runicmeta);
 Repositories, build targets and processes (Engine modules: "glTF, images, fonts and audio into runtime data; a
-.runicmeta per asset"); Modules, work packages and the implementation contract (IMP-1, IMP-3); Godot port map (slice
-14a). Status: **IMP-1 implemented** (Phase A, slice 12), with its acceptance tests; **IMP-3 implemented** (Phase B,
-slice 14a): the Godot-derived code on Godot 4.8-stable (6b1d992). The folder map is [README.md](README.md).
+.runicmeta per asset"); Modules, work packages and the implementation contract (IMP-1, IMP-3, IMP-4); Godot port map
+(slice 14a; slice 14b › IMP-4); Godot parity table (Mesh LODs and shadow meshes at import). Status: **IMP-1
+implemented** (Phase A, slice 12), with its acceptance tests; **IMP-3 implemented** (Phase B, slice 14a): the
+Godot-derived code on Godot 4.8-stable (6b1d992); **IMP-4 implemented** (Phase B, slice 14b): Godot 4.8's ImporterMesh
+steps, LODs and shadow meshes, bit for bit with Godot's import. The folder map is [README.md](README.md).
 
 ## Purpose
 
@@ -27,7 +29,8 @@ Namespace `Runic::Importer`. Headers are included by their path under `Public/`.
 | `Image.hpp` | `ImageFormat` (Godot 4.8's 49 formats, in its order), `UsedChannels`, `CompressMode`, `CompressSource`, `CompressProfile` (IMP-3; was `AstcFormat`), `Interpolation` (IMP-3); `ImageFormatName`, `FormatPixelSize`, `FormatBlockSize`, `FormatPixelsShifted` (IMP-3), `IsFormatCompressed`, `RequiredMipmaps`, `ImageDataSize`; `MipmapLevel`; `Image` (`Create`, `FromData`, the size, format and levels, `Convert`, `GenerateMipmaps` (with the alpha-test coverage since IMP-3), `Normalize`, `Resize`, `ResizeToPo2`, `IsSizePo2` (IMP-3), `DetectAlpha`, `DetectUsedChannels`, `SrgbToLinear`, `FixAlphaEdges`, `NormalMapToXy`, `Compress`, `CompressFromChannels`, `PixelAt`, `SetPixel`) | IMP-1, IMP-3 |
 | `ImageLoaders.hpp` | `LoadPng`, `LoadJpeg` (bytes into an `Image`, as Godot's loaders read them), `LoadImageFile` (by extension) | IMP-1 |
 | `RunicMeta.hpp` | `AssetSourceKind` (`Mesh`, `Texture`), `CollisionPreset` (`None`, `VisualMesh`, `ConvexHull`, `SimplifiedMesh`), `TextureCompression` (`Lossless`, `GpuCompressed`), `TexturePlatform` (`Desktop`, `Mobile`), `MeshImportSettings`, `TextureImportSettings`, `RunicMeta`; `ReadRunicMeta`, `WriteRunicMeta`, `kRunicMetaExtension` | IMP-1 |
-| `ImportedAssets.hpp` | `ImportedMesh` (positions, normals, uvs, indices), `CollisionMeshKind` (`Triangles`, `Convex`, `Simplified`), `ImportedCollisionMesh`, `ImportedAsset` (the id, name, source, the visual surfaces and their nodes in the asset's own space, and the collision meshes, each `Triangles`, `Convex` or `Simplified`, from the suffixes or the preset), `ImportedTexture`; `WriteImportedAsset`/`ReadImportedAsset`, `WriteImportedTexture`/`ReadImportedTexture`, `PeekImportStamp` | IMP-1 |
+| `ImporterMesh.hpp` | `MeshLod` (a distance and its indices), `MeshSurfaceArrays` (Godot's surface arrays), `ImporterSurface`, `BoneTransform`, `ImporterMesh` (`GenerateLods`, `CreateShadowMesh`, `OptimizeIndices`, `ShadowMesh`), `LodsAsStored`, `kDefaultLodNormalMergeAngle` | IMP-4 |
+| `ImportedAssets.hpp` | `ImportedMesh` (positions, normals, uvs, indices, and since IMP-4 its `lods`), `CollisionMeshKind` (`Triangles`, `Convex`, `Simplified`), `ImportedCollisionMesh`, `ImportedAsset` (the id, name, source, the visual surfaces and their nodes in the asset's own space, their shadow surfaces (IMP-4), and the collision meshes, each `Triangles`, `Convex` or `Simplified`, from the suffixes or the preset), `ImportedTexture`; `WriteImportedAsset`/`ReadImportedAsset`, `WriteImportedTexture`/`ReadImportedTexture`, `PeekImportStamp` | IMP-1 |
 | `Importer.hpp` | `ImportSpec` (the project's content folder, the cache folder, the namespace, where new AssetIds come from), `ImportOutcome` (`Imported`, `Unchanged`, `Failed`), `ImportedEntry`, `ImportReport`; `ImportFile`, `ImportFolder`; `ContentNameFromPath`, `IsImportable`; `ImportCache` (`Open`, `Entries`, `FindAsset`, `LoadAsset`, `LoadTexture` by AssetId or content name) | IMP-1 |
 
 **The import rule:** a source with no `.runicmeta` gets one, with a new AssetId, its content name from its path
@@ -40,8 +43,11 @@ settings changes nothing. Files are written to a temporary name and renamed. Two
 same bytes.
 
 **What a glTF becomes:** one asset. The default scene's nodes are walked with their transforms; every triangle mesh
-node's geometry is put in the asset's space (positions by the node's matrix, normals by its inverse transpose, the
-winding reversed when the matrix mirrors), welded and put in vertex-cache order by meshoptimizer. A node's name says
+node's geometry is put in the asset's space (positions by the node's matrix, normals by its inverse transpose and
+normalized again when that turns them, the winding reversed when the matrix mirrors). A visual node's primitives then
+go through Godot's scene import (IMP-4, "ImporterMesh" below): unused vertices dropped, nothing welded, LODs and a
+shadow mesh generated, indices and vertices in meshoptimizer's cache and fetch order. Collision is welded and put in
+vertex-cache order by meshoptimizer (IMP-1). A node's name says
 what it is, as Godot reads it (trailing digits, spaces and `_` removed, so Blender's `.001` copies count; the suffix
 after `-` or `_` at the end, or after `$` anywhere, any case):
 
@@ -108,7 +114,8 @@ and names of its files) and reads a file each time it is asked.
 - `Source/Images/`: `Image.cpp` (Godot's core/io/image.cpp, the part ported), `ImageResize.cpp` (its resize and
   scalers, IMP-3), `ImageCompress.cpp` (Godot's etcpak, cvtt and astcenc modules' calls), `ImageLoaders.cpp` (Godot's
   PNG driver and JPEG loader).
-- `Source/Gltf/`: `GltfImport.cpp` (fastgltf, the suffixes, meshoptimizer).
+- `Source/Gltf/`: `GltfImport.cpp` (fastgltf, the suffixes, meshoptimizer), `ImporterMesh.cpp` (Godot's ImporterMesh
+  steps, IMP-4).
 - `Source/Meta/`: `RunicMeta.cpp` (the `.runicmeta`, JSON through yyjson).
 - `Source/Cache/`: `ImportedAssets.cpp` (the cache's file formats), `Importer.cpp` (the import rule, `ImportCache`).
 
@@ -118,6 +125,7 @@ and names of its files) and reads a file each time it is asked.
 | --- | --- | --- | --- |
 | IMP-1 | Runic::Importer: glTF through fastgltf and meshoptimizer into meshes and collision sources, images through Godot's Image code into GPU-compressed textures, the AssetId and import settings in a .runicmeta per asset; collision presets per file and Godot's naming suffixes (-col, -colonly, -convcolonly; -rcol stays an alias) | A Blender mesh imports into Build/Cache and cooks into walkable collision; importing again with the same settings changes nothing | **Implemented** (Phase A, slice 12): `RunicImporterTests` passes with the tests below; `runic-cook` imports the test project |
 | IMP-3 | The Importer on Godot 4.8: the 4.7.2 to 4.8 changes of the Image code and the other files in its origin table | The Importer's tests pass; every derived file names 4.8-stable (6b1d992); importing the test project again reports what changed | **Implemented** (Phase B, slice 14a): `RunicImporterTests` passes, 38 tests; see "The 4.7.2 to 4.8 changes (IMP-3)" |
+| IMP-4 | Mesh LODs and shadow meshes at import, as Godot 4.8's ImporterMesh makes them with meshoptimizer | An imported test mesh gets the LOD levels and screen errors Godot 4.8 gives it, and the renderer picks among them | **Implemented** (Phase B, slice 14b): `RunicImporterTests` passes, 44 tests; the LODs are Godot's bit for bit; the renderer's choice among them is REN-6's (see "ImporterMesh (IMP-4)") |
 | IMP-2 | Fonts and audio import | — | Not started |
 
 IMP-1's acceptance tests (`RunicImporterTests`, 31): `Image.*` (the format table: sizes, blocks and levels as Godot
@@ -171,10 +179,71 @@ Measured (`runic-cook` on the test project with the Importer's three test images
 format is 2, so every asset imports again; the mesh and the DXT5 texture (`leaf.png`) are the same bytes, and the two
 DXT1 textures (`rock_albedo.png`, `stone.jpg`) change, as 4.8 no longer dithers BC1.
 
+## ImporterMesh (IMP-4)
+
+Godot 4.8's `scene/resources/3d/importer_mesh.cpp`, read whole. Its scene import (`_generate_meshes`) runs three of its
+functions on every mesh, in this order, and those are ported one to one in `Source/Gltf/ImporterMesh.cpp`:
+
+| Godot | Runic | What it does |
+| --- | --- | --- |
+| `generate_lods` | `ImporterMesh::GenerateLods` | Per triangle surface: vertices merged when they share a position and their normals are within the merge angle (20°, Godot's default) and their uvs, uv2s, tangent signs and colours agree; skinned vertices posed first; then `meshopt_simplifyWithAttributes` (normals, and colours when present, as attributes) asked for half the triangles again and again, with Godot's options (sparse, locked border, prune with one retry without it, regularize for deformable meshes), its cumulative error (×1.5 at least per level), its stops (a level keeping 75% or more, an error above 1) and its distance (`error × meshopt_simplifyScale`) |
+| `create_shadow_mesh` | `ImporterMesh::CreateShadowMesh` | Per surface: positions alone, equal positions welded, the same LODs remapped; none for blend shapes, bones or weights |
+| `optimize_indices` | `ImporterMesh::OptimizeIndices` | Per surface: the indices and every LOD in vertex-cache order, then the vertices in the order the LODs (coarsest first) and the indices use them, unused ones dropped, every array and blend shape remapped; the shadow mesh too |
+| `get_mesh` (the LOD Dictionary) with `RenderingServer::mesh_create_surface_data_from_arrays` | `LodsAsStored` | What an ArrayMesh keeps of a surface's LODs: sorted by distance, a repeated distance keeping its last list, a level skipped when its distance is not above zero, it is empty or not smaller than the surface's indices |
+
+The calls are meshoptimizer's own (Godot's `SurfaceTool` function pointers are set to them by
+`modules/meshoptimizer`), version 1.3 on both sides. The arithmetic is Godot's: its `Vector3` dot, cross and
+normalize, its doubles where it compares a float with `CMP_EPSILON2`, and the file is built without floating-point
+contraction (`-ffp-contract=off`); with contraction the references still match (measured), so the flag only keeps it so.
+
+**The rest of importer_mesh.cpp:** `merge_importer_meshes` serves the scene import's single-mesh save, which the
+Importer does not have (Missing, with it); `convex_decompose` and `create_convex_shape`'s simplify path need V-HACD
+(Missing, with a decomposition preset); `create_navigation_mesh` waits for navigation (COOK-6); `lightmap_unwrap_cached`
+waits for the lightmapper (77+); `create_trimesh_shape`, `create_convex_shape` and `get_faces` build Godot's physics
+shapes, which the Importer's collision meshes and the Cooker replace (IMP-1, COOK-1); `add_surface`, the getters and
+setters, `get_mesh`, `from_mesh`, `_set_data`, `_get_data`, the blend-shape names and the bindings are Godot's Resource
+API, which `ImporterMesh`'s members, `ImportedMesh` and the cache file stand for. The parity table's row says so.
+
+**How a glTF reaches it.** Godot's glTF import hands ImporterMesh each primitive's arrays with unused vertices
+dropped, nothing welded and the triangles clockwise; Runic's import does the same (`WithoutUnusedVertices`,
+`GodotSurface`) and turns the result back to counter-clockwise, so the stored mesh is Godot's with Runic's winding.
+Normals are left as the file has them unless the node's transform turns them, as Godot leaves them.
+
+**Where it differs from Godot, and why:**
+
+- Positions are in the asset's space (the node's transform applied, IMP-1), so a scaled node's LOD distances are in
+  that space; Godot keeps the transform on the node and the renderer scales the distance.
+- The glTF import reads no tangents, colours, second uvs, bones, weights or blend shapes yet, so those branches of
+  `GenerateLods`, `CreateShadowMesh` and `OptimizeIndices` run only from their tests until skinned meshes come (COOK-5,
+  slice 23); there is no skin pose (`_get_skinned_pose_transforms`) until then.
+- The `.runicmeta` has no `generate_lods`, `create_shadow_meshes` or `normal_merge_angle` setting: Godot's defaults
+  are used (on, on, 20°). Provisional; phase-b/README.md › Open items.
+- Godot's `ERR_FAIL_*` returns become failed `Core::Result`s with its messages, leaving the mesh as Godot leaves it.
+  Where Godot made normals per index and then read them per vertex, reading past its array when a surface has more
+  vertices than indices, the port fails instead (it cannot happen through the glTF import, which drops unused vertices).
+- The LODs are sorted with `std::stable_sort`; Godot's sort is an insertion sort up to 16 elements, so the same.
+
+**The references** (`Tests/References/`, each with what made it): `Lods/` — eleven fixed meshes through Godot 4.8's
+`ImporterMesh.generate_lods` (plain, coloured, without normals, mirrored tangents, hard edges at 20° and 100°,
+islands, a blend shape, skinned with four and eight weights, posed and not); `LodPipeline/` — a glb imported by
+Godot 4.8's editor (LODs and shadow meshes on, compression off), its ImporterMesh input and the imported ArrayMesh.
+
+**Measured:** `GenerateLods` gives every reference case Godot's levels bit for bit (4 to 7 levels each); the three
+steps on Godot's own input give its imported mesh exactly (vertices, indices, LODs, shadow mesh); Runic's import of the
+glb gives the same (WobblySphere 4 levels, HardBox 3). Godot's stored normals differ from the ones it was given by up
+to 1.1e-4 (its 16-bit axis-and-angle storage), so normals are compared exactly against the input and within 1/4096
+against the stored ones.
+
+**Done when, the renderer's half:** the renderer picking among the levels is RunicDocs' REN-6 (mesh LOD selection is
+in `render_forward_clustered`, checkpoint 1, and checked in checkpoint 2), and cooked meshes reach it with REN-8 and
+COOK-4. IMP-4's levels are the data that check uses. Provisional; phase-b/README.md › Open items.
+
 ## Future extensions
 
 - Images inside a glTF, materials, and the textures they name.
 - Godot's other image formats (EXR, WebP, KTX, DDS, BMP, TGA, SVG) and its other Image operations (crop, blit, rotate,
   the roughness mipmaps, decompression).
-- Skinned meshes, skeletons and clips (slice 23); fonts and audio (IMP-2); LODs.
+- Skinned meshes, skeletons and clips (slice 23), which also feed ImporterMesh their bones, weights and blend shapes;
+  fonts and audio (IMP-2).
+- The LOD and shadow-mesh import settings in the `.runicmeta`, per file and per mesh, as Godot's scene import has them.
 - Importing in the editor's background with progress (EDT-22's asset browser).

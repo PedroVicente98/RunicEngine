@@ -21,8 +21,9 @@ lists its files in its Origin table):
   (rendering_context_driver_vulkan, rendering_device_driver_vulkan), `modules/glslang`, `scene/resources` (material)
   and `core/string` (ustring's number printing) in Runic::Renderer;
 - `core/io` (image), `drivers/png` (png_driver_common), `modules/jpg` (image_loader_libjpeg_turbo), `modules/etcpak`,
-  `modules/cvtt` and `modules/astcenc` (the compressors' calls) and `editor/import/3d` (resource_importer_scene's
-  naming suffixes) in Runic::Importer.
+  `modules/cvtt` and `modules/astcenc` (the compressors' calls), `editor/import/3d` (resource_importer_scene's
+  naming suffixes and mesh steps), `scene/resources/3d` (importer_mesh), `modules/gltf` (gltf_document's unused-vertex
+  removal) and `servers/rendering` (rendering_server's LOD storage rules) in Runic::Importer.
 
 The COPYRIGHT.txt entry for them:
 
