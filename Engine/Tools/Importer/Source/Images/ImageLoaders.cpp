@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), drivers/png/png_driver_common.cpp; rewritten in Runic
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), drivers/png/png_driver_common.cpp; rewritten in Runic
 // types. Runic: also derived from modules/jpg/image_loader_libjpeg_turbo.cpp. IMP-1: images from their files — libpng's
 // simplified API as Godot's png_to_image calls it, and libjpeg-turbo's TurboJPEG 3 API as Godot's
 // jpeg_turbo_load_image_from_buffer calls it.
@@ -134,6 +134,9 @@ Core::Result<Image> LoadJpeg(std::span<const std::uint8_t> bytes) {
     const int width = tj3Get(tj.handle, TJPARAM_JPEGWIDTH);
     const int height = tj3Get(tj.handle, TJPARAM_JPEGHEIGHT);
     const int colorspace = tj3Get(tj.handle, TJPARAM_COLORSPACE);
+    if (std::uint64_t(std::max(width, 0)) * std::uint64_t(std::max(height, 0)) > Image::kMaxPixels) {
+        return Core::Fail("jpeg: too many pixels for an image; the most is " + std::to_string(Image::kMaxPixels));
+    }
     if (tj3Get(tj.handle, TJPARAM_PRECISION) > kJpegBitsPerSample) {
         return Core::Fail("jpeg: more than 8 bits a sample is not supported");
     }

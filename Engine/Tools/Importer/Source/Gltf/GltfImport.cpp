@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), editor/import/3d/resource_importer_scene.cpp; rewritten in
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), editor/import/3d/resource_importer_scene.cpp; rewritten in
 // Runic types. IMP-1: a glTF or GLB file into an asset — the default scene's nodes walked with their transforms through
 // fastgltf, each triangle mesh put in the asset's space, welded and put in vertex-cache order by meshoptimizer. What is
 // derived from Godot is the reading of node names: the characters its glTF import replaces in them
@@ -261,7 +261,9 @@ CollisionMeshKind PresetKind(CollisionPreset preset) {
 } // namespace
 
 NodeRole RoleOf(std::string_view nodeName) {
-    // Godot's order: -colonly and -convcolonly first, then -col and -convcol.
+    // Godot's order among the collision suffixes: -colonly and -convcolonly first, then -col and -convcol. Godot 4.8
+    // tests -occ, -occonly and -navmesh before them (occluders and navigation meshes, not imported here); no name can
+    // end in both, so the order among these stays.
     const std::string name = ValidNodeName(nodeName);
     NodeRole role;
     role.name = std::string(Trimmed(name));

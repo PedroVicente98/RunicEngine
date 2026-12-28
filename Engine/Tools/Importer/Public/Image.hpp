@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), core/io/image.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/io/image.h; rewritten in Runic types.
 
 #include <array>
 #include <cstddef>
@@ -42,9 +42,10 @@
 
 // An image as the Importer handles it (IMP-1): Godot's Image, the part an import needs. Its pixel formats, in Godot's
 // order; the size of every mipmap level and where it starts; conversion between the uncompressed formats; mipmaps
-// (renormalized for normal maps); what the alpha and the channels hold; the fixes Godot's texture import
-// applies (sRGB to linear, alpha edges, normal maps to two channels); and compression to the GPU formats through the
-// compressors Godot calls (etcpak, ConvectionKernels, astc-encoder), chosen from the channels in use.
+// (renormalized for normal maps, their alpha-test coverage kept when asked); resizing with Godot's filters; what the
+// alpha and the channels hold; the fixes Godot's texture import applies (sRGB to linear, alpha edges, normal maps to
+// two channels); and compression to the GPU formats through the compressors Godot calls (etcpak, ConvectionKernels,
+// astc-encoder), chosen from the channels in use. Godot 4.8 (IMP-3).
 //
 // The pixels are the image's own bytes: every level, the largest first, packed as the format says. A colour is RGBA in
 // floats (Math::Vec4: x red, y green, z blue, w alpha).
@@ -99,8 +100,10 @@ enum class ImageFormat : std::uint8_t {
     Rg16i,
     Rgb16i,
     Rgba16i,
+    Astc6x6,
+    Astc6x6Hdr,
 };
-inline constexpr std::size_t kImageFormatCount = 47;
+inline constexpr std::size_t kImageFormatCount = 49;
 
 // Which channels hold something (Godot's UsedChannels): L is grey, LA grey with alpha.
 enum class UsedChannels : std::uint8_t { L, La, R, Rg, Rgb, Rgba };
@@ -117,8 +120,12 @@ enum class CompressMode : std::uint8_t {
 // What the pixels are (Godot's CompressSource): colour in sRGB, a normal map, or anything else.
 enum class CompressSource : std::uint8_t { Generic, Srgb, Normal };
 
-// ASTC's block size (Godot's ASTCFormat).
-enum class AstcFormat : std::uint8_t { Block4x4, Block8x8 };
+// How hard a compression packs (Godot's CompressProfile; ASTC reads it: 4x4, 6x6 or 8x8 blocks). Automatic picks from
+// the channels in use.
+enum class CompressProfile : std::uint8_t { Automatic, MaxQuality, Compressed, MaxCompression };
+
+// How a resize samples (Godot's Interpolation, in its order).
+enum class Interpolation : std::uint8_t { Nearest, Bilinear, Cubic, Trilinear, Lanczos };
 
 // Godot's format names (for messages and the cache's text): "RGBA8", "DXT5 RGBA8", "BPTC_RGBA".
 std::string_view ImageFormatName(ImageFormat format) noexcept;
@@ -126,8 +133,11 @@ std::string_view ImageFormatName(ImageFormat format) noexcept;
 // Bytes per pixel of an uncompressed format; of a compressed one, of the block's pixels (Godot's
 // get_format_pixel_size).
 std::uint32_t FormatPixelSize(ImageFormat format) noexcept;
-// The side of a compressed format's block in pixels (4 or 8); 1 when uncompressed.
+// The side of a compressed format's block in pixels (4, 6 or 8); 1 when uncompressed.
 std::uint32_t FormatBlockSize(ImageFormat format) noexcept;
+// The bytes of that many pixels' worth of FormatPixelSize: compressed formats pack below a byte a pixel (Godot's
+// get_format_pixels_shifted).
+std::uint64_t FormatPixelsShifted(ImageFormat format, std::uint64_t pixels) noexcept;
 bool IsFormatCompressed(ImageFormat format) noexcept;
 // The number of levels below the first down to 1x1 (Godot's get_image_required_mipmaps).
 std::uint32_t RequiredMipmaps(std::uint32_t width, std::uint32_t height, ImageFormat format) noexcept;
@@ -146,6 +156,10 @@ class Image {
   public:
     // Up to 16384 pixels a side (Godot's MAX_WIDTH and MAX_HEIGHT).
     static constexpr std::uint32_t kMaxSide = 16384;
+    // At most 16384 squared pixels in all (Godot's MAX_PIXELS).
+    static constexpr std::uint64_t kMaxPixels = std::uint64_t(kMaxSide) * kMaxSide;
+    // The alpha a mipmap's coverage is measured against, unless another is asked (Godot's default).
+    static constexpr float kDefaultAlphaTestThreshold = 0.5f;
 
     Image() = default;
     // An image of that size and format, its pixels zero; mipmaps: every level down to 1x1.
@@ -168,11 +182,21 @@ class Image {
     // Another uncompressed format; nothing when the image is compressed (Godot's convert).
     Core::Result<void> Convert(ImageFormat format);
     // Every level down to 1x1 from the first, each pixel the average of 2x2 (a normal map's levels renormalized when
-    // asked). Fails for a compressed image (Godot's generate_mipmaps).
-    Core::Result<void> GenerateMipmaps(bool renormalize = false);
+    // asked). With preserveAlphaTestCoverage, each level's alpha is scaled so as much of it passes alphaTestThreshold
+    // as of the first level. Fails for a compressed image (Godot's generate_mipmaps).
+    Core::Result<void> GenerateMipmaps(bool renormalize = false, bool preserveAlphaTestCoverage = false,
+                                       float alphaTestThreshold = kDefaultAlphaTestThreshold);
     void ClearMipmaps();
     // A normal map's vectors back to unit length (Godot's normalize).
     void Normalize();
+
+    // A new size, sampled as asked; the mipmaps are made again when there were any. Fails for a compressed image or a
+    // size outside 1..kMaxSide (Godot's resize).
+    Core::Result<void> Resize(std::uint32_t width, std::uint32_t height,
+                              Interpolation interpolation = Interpolation::Bilinear);
+    // Up to the next powers of two, square when asked (Godot's resize_to_po2).
+    Core::Result<void> ResizeToPo2(bool square = false, Interpolation interpolation = Interpolation::Bilinear);
+    bool IsSizePo2() const noexcept;
 
     // Whether the alpha is all opaque, only 0 or 255 (a bit), or blended (Godot's detect_alpha).
     enum class Alpha : std::uint8_t { None, Bit, Blend };
@@ -180,7 +204,7 @@ class Image {
     // Which channels hold something (Godot's detect_used_channels); source Srgb reads grey as L.
     UsedChannels DetectUsedChannels(CompressSource source = CompressSource::Generic) const;
 
-    // Godot's import fixes, in place on an uncompressed 8-bit image.
+    // Godot's import fixes, in place on an uncompressed 8-bit image (the sRGB curve also on RGBH and RGBAH).
     void SrgbToLinear();
     void LinearToSrgb();
     void PremultiplyAlpha();
@@ -192,9 +216,9 @@ class Image {
     // Compresses every level into a GPU format chosen from the mode and the channels (Godot's compress_from_channels).
     // Fails for an image already compressed, too small, or a mode the build lacks.
     Core::Result<void> Compress(CompressMode mode, CompressSource source = CompressSource::Generic,
-                                AstcFormat astc = AstcFormat::Block4x4);
+                                CompressProfile profile = CompressProfile::Automatic);
     Core::Result<void> CompressFromChannels(CompressMode mode, UsedChannels channels,
-                                            AstcFormat astc = AstcFormat::Block4x4);
+                                            CompressProfile profile = CompressProfile::Automatic);
 
     // One pixel of the first level of an uncompressed image (Godot's get_pixel and set_pixel).
     Math::Vec4 PixelAt(std::uint32_t x, std::uint32_t y) const;
@@ -205,8 +229,18 @@ class Image {
                  std::vector<std::uint8_t> pixels);
 
   private:
-    Math::Vec4 ColorAt(std::size_t offset) const;
-    void SetColorAt(std::size_t offset, Math::Vec4 color);
+    // Godot's _get_color_at_ofs and _set_color_at_ofs: the pixel at that index from base, in the image's format.
+    Math::Vec4 ColorAt(const std::uint8_t *base, std::size_t offset) const;
+    void SetColorAt(std::uint8_t *base, std::size_t offset, Math::Vec4 color);
+    Math::Vec4 ColorAt(std::size_t offset) const { return ColorAt(m_Pixels.data(), offset); }
+    void SetColorAt(std::size_t offset, Math::Vec4 color) { SetColorAt(m_Pixels.data(), offset, color); }
+
+    // Godot's _alpha_test_coverage, _scale_alpha_to_coverage and _scale_mipmap_alpha_bias, on one level from dst.
+    float AlphaTestCoverage(const std::uint8_t *dst, std::uint32_t width, std::uint32_t height, float alphaRef,
+                            float alphaScale) const;
+    void ScaleAlphaToCoverage(std::uint8_t *dst, std::uint32_t width, std::uint32_t height, float desiredCoverage,
+                              float alphaRef);
+    void ScaleMipmapAlphaBias(std::uint8_t *dst, std::uint32_t width, std::uint32_t height, float scale, float bias);
 
     std::uint32_t m_Width = 0;
     std::uint32_t m_Height = 0;

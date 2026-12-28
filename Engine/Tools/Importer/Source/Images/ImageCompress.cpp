@@ -27,10 +27,11 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), modules/etcpak/image_compress_etcpak.cpp; rewritten in
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), modules/etcpak/image_compress_etcpak.cpp; rewritten in
 // Runic types. Runic: also derived from modules/cvtt/image_compress_cvtt.cpp and
 // modules/astcenc/image_compress_astcenc.cpp. IMP-1: Godot's calls into the GPU-format compressors, on the CPU: etcpak
-// (BC1, BC3, BC4, BC5, ETC1, ETC2, EAC), ConvectionKernels (BC7, BC6H) and astc-encoder (ASTC). Godot runs
+// (BC1, BC3, BC4, BC5, ETC1, ETC2, EAC), ConvectionKernels (BC7, BC6H) and astc-encoder (ASTC 4x4, 6x6 and 8x8 by the
+// profile, IMP-3); as of 4.8 each resizes a first level that is not whole blocks up to them (nearest). Godot runs
 // ConvectionKernels' rows on its worker pool; here they run one after another (the Importer's jobs run in parallel
 // instead).
 
@@ -119,8 +120,12 @@ std::vector<Pixel> PaddedLevel(const std::uint8_t *source, std::uint32_t width, 
     return padded;
 }
 
-// Godot's rounding of the first level to whole blocks: a side of 1 or 2 stays.
-std::uint32_t BlockAligned(std::uint32_t side) { return side <= 2 ? side : (side + 3) & ~3u; }
+// Godot's rounding of the first level up to whole 4x4 blocks.
+std::uint32_t BlockAligned(std::uint32_t side) { return (side + 3) & ~3u; }
+// Up to whole blocks of any side (the ASTC sizes).
+std::uint32_t BlockAligned(std::uint32_t side, std::uint32_t block) {
+    return (side % block) != 0 ? side + (block - (side % block)) : side;
+}
 
 bool IsHdr(ImageFormat format) { return format >= ImageFormat::Rf && format <= ImageFormat::Rgbe9995; }
 
@@ -182,19 +187,23 @@ Core::Result<void> CompressEtcpak(Image &image, EtcpakType type) {
         return converted;
     }
     const ImageFormat target = TargetOf(type);
+    const bool mipmaps = image.HasMipmaps();
+    // The first level must be whole blocks (D3D11.3; Godot's comment quotes it); the levels below may not be, and are
+    // padded by smearing.
+    const std::uint32_t width = BlockAligned(image.Width());
+    const std::uint32_t height = BlockAligned(image.Height());
+    if (image.Width() != width || image.Height() != height) {
+        // Align the image to 4x4 texels.
+        if (auto resized = image.Resize(width, height, Interpolation::Nearest); !resized) {
+            return resized;
+        }
+    }
     std::vector<std::uint8_t> source(image.Pixels().begin(), image.Pixels().end());
     // etcpak reads BGRA for its ETC and EAC encoders (Godot's convert_rgba8_to_bgra8).
     if (type < EtcpakType::Dxt1) {
         for (std::size_t i = 0; i + kRgbaBytes <= source.size(); i += kRgbaBytes) {
             std::swap(source[i], source[i + 2]);
         }
-    }
-    const bool mipmaps = image.HasMipmaps();
-    std::uint32_t width = image.Width();
-    std::uint32_t height = image.Height();
-    if (width % kBlockSide != 0 || height % kBlockSide != 0) {
-        width = BlockAligned(width);
-        height = BlockAligned(height);
     }
     std::vector<std::uint8_t> out(ImageDataSize(width, height, target, mipmaps));
     const std::uint32_t levels = mipmaps ? RequiredMipmaps(width, height, target) : 0;
@@ -213,7 +222,7 @@ Core::Result<void> CompressEtcpak(Image &image, EtcpakType type) {
         const std::uint32_t *read = padded.data();
         switch (type) {
         case EtcpakType::Etc1:
-            CompressEtc1RgbDither(read, write, blocks, blockWidth);
+            CompressEtc1Rgb(read, write, blocks, blockWidth);
             break;
         case EtcpakType::Etc2:
             CompressEtc2Rgb(read, write, blocks, blockWidth, kEtcHeuristics);
@@ -228,7 +237,7 @@ Core::Result<void> CompressEtcpak(Image &image, EtcpakType type) {
             CompressEacRg(read, write, blocks, blockWidth);
             break;
         case EtcpakType::Dxt1:
-            CompressBc1Dither(read, write, blocks, blockWidth);
+            CompressBc1(read, write, blocks, blockWidth);
             break;
         case EtcpakType::Dxt5:
             CompressBc3(read, write, blocks, blockWidth);
@@ -246,16 +255,18 @@ Core::Result<void> CompressEtcpak(Image &image, EtcpakType type) {
 }
 
 Core::Result<void> CompressCvtt(Image &image, UsedChannels channels) {
+    const std::uint32_t width = BlockAligned(image.Width());
+    const std::uint32_t height = BlockAligned(image.Height());
+    if (image.Width() != width || image.Height() != height) {
+        // Align the image to 4x4 texels.
+        if (auto resized = image.Resize(width, height, Interpolation::Nearest); !resized) {
+            return resized;
+        }
+    }
     const bool ldr = image.Format() <= ImageFormat::Rgba8;
     const bool hdr = IsHdr(image.Format());
     if (!ldr && !hdr) {
         return Core::Fail(Prefix("ConvectionKernels") + "no BPTC from " + std::string(ImageFormatName(image.Format())));
-    }
-    std::uint32_t width = image.Width();
-    std::uint32_t height = image.Height();
-    if (width % kBlockSide != 0 || height % kBlockSide != 0) {
-        width = BlockAligned(width);
-        height = BlockAligned(height);
     }
     cvtt::Options options;
     options.flags = cvtt::Flags::Default | cvtt::Flags::BC7_RespectPunchThrough;
@@ -331,7 +342,23 @@ Core::Result<void> CompressCvtt(Image &image, UsedChannels channels) {
     return {};
 }
 
-Core::Result<void> CompressAstc(Image &image, AstcFormat format) {
+// Godot's _pick_profile_from_channels: the fewer channels, the larger the block.
+CompressProfile ProfileFromChannels(UsedChannels channels) {
+    switch (channels) {
+    case UsedChannels::L:
+    case UsedChannels::R:
+        return CompressProfile::MaxCompression;
+    case UsedChannels::La:
+    case UsedChannels::Rg:
+        return CompressProfile::Compressed;
+    case UsedChannels::Rgb:
+    case UsedChannels::Rgba:
+        return CompressProfile::MaxQuality;
+    }
+    return CompressProfile::MaxQuality;
+}
+
+Core::Result<void> CompressAstc(Image &image, UsedChannels channels, CompressProfile profile) {
     const ImageFormat source = image.Format();
     const bool hdr = IsHdr(source);
     const ImageFormat working = source >= ImageFormat::Rh && source <= ImageFormat::Rgbah ? ImageFormat::Rgbah
@@ -340,19 +367,39 @@ Core::Result<void> CompressAstc(Image &image, AstcFormat format) {
     if (auto converted = image.Convert(working); !converted) {
         return converted;
     }
-    const bool large = format == AstcFormat::Block8x8;
-    const unsigned int block = large ? kLargeBlockSide : kBlockSide;
-    const ImageFormat target = large ? (hdr ? ImageFormat::Astc8x8Hdr : ImageFormat::Astc8x8)
-                                     : (hdr ? ImageFormat::Astc4x4Hdr : ImageFormat::Astc4x4);
-    if (image.Width() % block != 0 || image.Height() % block != 0) {
-        // Godot resizes the image up to whole blocks; Image::resize is not ported yet (ARCHITECTURE.md).
-        return Core::Fail(Prefix("astc-encoder") + std::to_string(image.Width()) + "x" +
-                          std::to_string(image.Height()) + " is not a whole number of " + std::to_string(block) + "x" +
-                          std::to_string(block) + " blocks");
+    if (profile == CompressProfile::Automatic) {
+        // The automatic profile picks one of the others from the channels in use.
+        profile = ProfileFromChannels(channels);
     }
-    const astcenc_profile profile = hdr ? ASTCENC_PRF_HDR : ASTCENC_PRF_LDR;
+    ImageFormat target = ImageFormat::Astc4x4;
+    unsigned int block = kBlockSide;
+    switch (profile) {
+    case CompressProfile::Automatic:
+    case CompressProfile::MaxQuality:
+        target = hdr ? ImageFormat::Astc4x4Hdr : ImageFormat::Astc4x4;
+        block = kBlockSide;
+        break;
+    case CompressProfile::Compressed:
+        target = hdr ? ImageFormat::Astc6x6Hdr : ImageFormat::Astc6x6;
+        block = kMediumBlockSide;
+        break;
+    case CompressProfile::MaxCompression:
+        target = hdr ? ImageFormat::Astc8x8Hdr : ImageFormat::Astc8x8;
+        block = kLargeBlockSide;
+        break;
+    }
+    const std::uint32_t alignedWidth = BlockAligned(image.Width(), block);
+    const std::uint32_t alignedHeight = BlockAligned(image.Height(), block);
+    if (image.Width() != alignedWidth || image.Height() != alignedHeight) {
+        // Align the image to the block size.
+        if (auto resized = image.Resize(alignedWidth, alignedHeight, Interpolation::Nearest); !resized) {
+            return resized;
+        }
+    }
+    const astcenc_profile encoderProfile = hdr ? ASTCENC_PRF_HDR : ASTCENC_PRF_LDR;
     astcenc_config config{};
-    astcenc_error status = astcenc_config_init(profile, block, block, kAstcDepth, kAstcQuality, kAstcFlags, &config);
+    astcenc_error status =
+        astcenc_config_init(encoderProfile, block, block, kAstcDepth, kAstcQuality, kAstcFlags, &config);
     if (status != ASTCENC_SUCCESS) {
         return Core::Fail(Prefix("astc-encoder") + astcenc_get_error_string(status));
     }

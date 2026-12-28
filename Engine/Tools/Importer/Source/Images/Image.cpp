@@ -27,9 +27,11 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), core/io/image.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/io/image.cpp; rewritten in Runic types.
 // IMP-1: Godot's Image, the part an import needs — the format table, the levels, conversion, mipmaps, detection and
-// the texture import's fixes. Compression is in ImageCompress.cpp.
+// the texture import's fixes; IMP-3 brought it to 4.8 (ASTC 6x6, the alpha-test coverage of mipmaps, the sRGB curve on
+// half floats, nearest rounding of the packed formats). Resizing is in ImageResize.cpp, compression in
+// ImageCompress.cpp.
 
 #include "Image.hpp"
 
@@ -57,16 +59,18 @@ constexpr std::array<std::string_view, kImageFormatCount> kFormatNames = {
     "ETC2_RGB8", "ETC2_RGBA8",     "ETC2_RGB8A1", "ETC2_RA_AS_RG", "FORMAT_DXT5_RA_AS_RG",
     "ASTC_4x4",  "ASTC_4x4_HDR",   "ASTC_8x8",    "ASTC_8x8_HDR",  "R16",
     "RG16",      "RGB16",          "RGBA16",      "R16Int",        "RG16Int",
-    "RGB16Int",  "RGBA16Int",
+    "RGB16Int",  "RGBA16Int",      "ASTC_6x6",    "ASTC_6x6_HDR",
 };
 
-// Godot's get_format_pixel_size, in its order: compressed formats count 1 and shift by their rshift.
+// Godot's get_format_pixel_size, in its order: compressed formats count 1 and are shifted by
+// get_format_pixels_shifted.
 constexpr std::array<std::uint8_t, kImageFormatCount> kPixelSizes = {
     1, 2, 1, 2, 3, 4, 2, 2, 4, 8, 12, 16, 2, 4, 6, 8, 4, // L8 .. RGBE9995
     1, 1, 1, 1, 1, 1, 1, 1,                              // DXT1 .. BPTC_RGBFU
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1,                        // ETC .. DXT5_RA_AS_RG
     1, 1, 1, 1,                                          // ASTC
     2, 4, 6, 8, 2, 4, 6, 8,                              // R16 .. RGBA16I
+    1, 1,                                                // ASTC 6x6
 };
 
 // Godot's DETECT_ALPHA thresholds: below the first a pixel is cut out, from it to the second blended.
@@ -119,24 +123,6 @@ constexpr std::uint8_t kLinearToSrgb[256] = {
 
 std::size_t Index(ImageFormat format) { return static_cast<std::size_t>(format); }
 
-// Godot's get_format_pixel_rshift.
-std::uint32_t PixelRightShift(ImageFormat format) {
-    switch (format) {
-    case ImageFormat::Astc8x8:
-        return 2;
-    case ImageFormat::Dxt1:
-    case ImageFormat::RgtcR:
-    case ImageFormat::Etc:
-    case ImageFormat::Etc2R11:
-    case ImageFormat::Etc2R11s:
-    case ImageFormat::Etc2Rgb8:
-    case ImageFormat::Etc2Rgb8a1:
-        return 1;
-    default:
-        return 0;
-    }
-}
-
 // Godot's get_format_min_pixel_size: a compressed format's levels never go below its block.
 std::uint32_t MinimumSide(ImageFormat format) { return FormatBlockSize(format); }
 
@@ -145,7 +131,7 @@ std::size_t LevelBytes(std::uint32_t width, std::uint32_t height, ImageFormat fo
     const std::uint32_t block = FormatBlockSize(format);
     const std::size_t blockWidth = width % block != 0 ? width + (block - width % block) : width;
     const std::size_t blockHeight = height % block != 0 ? height + (block - height % block) : height;
-    return (blockWidth * blockHeight * FormatPixelSize(format)) >> PixelRightShift(format);
+    return FormatPixelsShifted(format, blockWidth * blockHeight * FormatPixelSize(format));
 }
 
 // Godot's Vector3::normalize: a zero vector stays zero.
@@ -247,16 +233,21 @@ Math::Vec4 FromRgba4444(std::uint16_t c) {
     return {float((c >> 12) & 0xf) / 15.0f, float((c >> 8) & 0xf) / 15.0f, float((c >> 4) & 0xf) / 15.0f,
             float(c & 0xf) / 15.0f};
 }
+// Godot's _quantize_unorm_fast: to the nearest step of 0..top.
+std::uint16_t QuantizeUnorm(float v, float top) { return std::uint16_t(std::clamp(v * top + 0.5f, 0.0f, top)); }
+constexpr float kFourBitMax = 15.0f;
+constexpr float kFiveBitMax = 31.0f;
+constexpr float kSixBitMax = 63.0f;
 std::uint16_t ToRgba4444(Math::Vec4 c) {
-    const auto q = [](float v) { return std::uint16_t(std::clamp(double(v) * 15.0, 0.0, 15.0)); };
-    return std::uint16_t(q(c.x) << 12 | q(c.y) << 8 | q(c.z) << 4 | q(c.w));
+    return std::uint16_t(QuantizeUnorm(c.x, kFourBitMax) << 12 | QuantizeUnorm(c.y, kFourBitMax) << 8 |
+                         QuantizeUnorm(c.z, kFourBitMax) << 4 | QuantizeUnorm(c.w, kFourBitMax));
 }
 Math::Vec4 FromRgb565(std::uint16_t c) {
     return {float((c >> 11) & 0x1f) / 31.0f, float((c >> 5) & 0x3f) / 63.0f, float(c & 0x1f) / 31.0f, kOpaque};
 }
 std::uint16_t ToRgb565(Math::Vec4 c) {
-    const auto q = [](float v, double top) { return std::uint16_t(std::clamp(double(v) * top, 0.0, top)); };
-    return std::uint16_t(q(c.x, 31.0) << 11 | q(c.y, 63.0) << 5 | q(c.z, 31.0));
+    return std::uint16_t(QuantizeUnorm(c.x, kFiveBitMax) << 11 | QuantizeUnorm(c.y, kSixBitMax) << 5 |
+                         QuantizeUnorm(c.z, kFiveBitMax));
 }
 
 // Unaligned reads and writes of the wider components.
@@ -584,7 +575,50 @@ void HalveLevelOf(ImageFormat format, const std::uint8_t *src, std::uint8_t *dst
     }
 }
 
+// Godot's _srgb2lin_hf and _lin2srgb_hf: the sRGB curve on one half float.
+std::uint16_t SrgbToLinearHalf(std::uint16_t s) {
+    constexpr float kLinearBelow = 0.04045f;
+    constexpr float kLinearSlope = 12.92f;
+    constexpr float kOffset = 0.055f;
+    constexpr float kScale = 1.055f;
+    constexpr float kGamma = 2.4f;
+    float sf = HalfToFloat(s);
+    if (sf < kLinearBelow) {
+        sf /= kLinearSlope;
+    } else {
+        sf = std::pow((sf + kOffset) / kScale, kGamma);
+    }
+    return FloatToHalf(sf);
+}
+std::uint16_t LinearToSrgbHalf(std::uint16_t l) {
+    constexpr float kLinearBelow = 0.0031308f;
+    constexpr float kLinearSlope = 12.92f;
+    constexpr float kOffset = 0.055f;
+    constexpr float kScale = 1.055f;
+    constexpr float kGamma = 2.4f;
+    float lf = HalfToFloat(l);
+    if (lf < kLinearBelow) {
+        lf *= kLinearSlope;
+    } else {
+        lf = kScale * std::pow(lf, 1.0f / kGamma) - kOffset;
+    }
+    return FloatToHalf(lf);
+}
+// The colour channels of every pixel of a half-float image, alpha left as it is.
+void ForEachHalfColor(std::vector<std::uint8_t> &pixels, std::size_t stride, std::uint16_t (*curve)(std::uint16_t)) {
+    constexpr std::size_t kColorChannels = 3;
+    for (std::size_t i = 0; i + stride <= pixels.size(); i += stride) {
+        for (std::size_t c = 0; c < kColorChannels; ++c) {
+            const std::size_t at = i / sizeof(std::uint16_t) + c;
+            Store<std::uint16_t>(pixels.data(), at, curve(Load<std::uint16_t>(pixels.data(), at)));
+        }
+    }
+}
+
 } // namespace
+
+float Detail::HalfToFloat(std::uint16_t half) { return Runic::Importer::HalfToFloat(half); }
+std::uint16_t Detail::FloatToHalf(float value) { return Runic::Importer::FloatToHalf(value); }
 
 std::string_view ImageFormatName(ImageFormat format) noexcept {
     return Index(format) < kImageFormatCount ? kFormatNames[Index(format)] : std::string_view{};
@@ -597,6 +631,9 @@ std::uint32_t FormatPixelSize(ImageFormat format) noexcept {
 std::uint32_t FormatBlockSize(ImageFormat format) noexcept {
     using F = ImageFormat;
     switch (format) {
+    case F::Astc6x6:
+    case F::Astc6x6Hdr:
+        return Detail::kMediumBlockSide;
     case F::Astc8x8:
     case F::Astc8x8Hdr:
         return Detail::kLargeBlockSide;
@@ -605,8 +642,36 @@ std::uint32_t FormatBlockSize(ImageFormat format) noexcept {
     }
 }
 
+std::uint64_t FormatPixelsShifted(ImageFormat format, std::uint64_t pixels) noexcept {
+    using F = ImageFormat;
+    // ASTC 8x8 packs 64 pixels in 16 bytes; 6x6, 36 in 16; the 8-byte 4x4 blocks, 16 in 8.
+    constexpr std::uint64_t kAstc8x8Shift = 2;
+    constexpr std::uint64_t kAstc6x6Numerator = 4;
+    constexpr std::uint64_t kAstc6x6Denominator = 9;
+    constexpr std::uint64_t kHalfByteShift = 1;
+    switch (format) {
+    case F::Astc8x8:
+    case F::Astc8x8Hdr:
+        return pixels >> kAstc8x8Shift;
+    case F::Astc6x6:
+    case F::Astc6x6Hdr:
+        return (pixels * kAstc6x6Numerator) / kAstc6x6Denominator;
+    case F::Dxt1:
+    case F::RgtcR:
+    case F::Etc:
+    case F::Etc2R11:
+    case F::Etc2R11s:
+    case F::Etc2Rgb8:
+    case F::Etc2Rgb8a1:
+        return pixels >> kHalfByteShift;
+    default:
+        return pixels;
+    }
+}
+
 bool IsFormatCompressed(ImageFormat format) noexcept {
-    return format >= ImageFormat::Dxt1 && format <= ImageFormat::Astc8x8Hdr;
+    return (format >= ImageFormat::Dxt1 && format <= ImageFormat::Astc8x8Hdr) ||
+           (format >= ImageFormat::Astc6x6 && format <= ImageFormat::Astc6x6Hdr);
 }
 
 std::uint32_t RequiredMipmaps(std::uint32_t width, std::uint32_t height, ImageFormat) noexcept {
@@ -692,10 +757,10 @@ void Image::SetData(std::uint32_t width, std::uint32_t height, bool mipmaps, Ima
     m_Pixels = std::move(pixels);
 }
 
-Math::Vec4 Image::ColorAt(std::size_t offset) const {
+Math::Vec4 Image::ColorAt(const std::uint8_t *base, std::size_t offset) const {
     // Godot's _get_color_at_ofs.
     using F = ImageFormat;
-    const std::uint8_t *p = m_Pixels.data();
+    const std::uint8_t *p = base;
     const auto byte = [&](std::size_t i) { return float(p[i]) / kByteMax; };
     const auto f32 = [&](std::size_t i) { return Load<float>(p, i); };
     const auto half = [&](std::size_t i) { return HalfToFloat(Load<std::uint16_t>(p, i)); };
@@ -758,10 +823,10 @@ Math::Vec4 Image::ColorAt(std::size_t offset) const {
     }
 }
 
-void Image::SetColorAt(std::size_t offset, Math::Vec4 c) {
+void Image::SetColorAt(std::uint8_t *base, std::size_t offset, Math::Vec4 c) {
     // Godot's _set_color_at_ofs.
     using F = ImageFormat;
-    std::uint8_t *p = m_Pixels.data();
+    std::uint8_t *p = base;
     const std::size_t o = offset;
     const auto bytes = [&](std::size_t channels, std::initializer_list<float> values) {
         std::size_t i = o * channels;
@@ -924,7 +989,87 @@ Core::Result<void> Image::Convert(ImageFormat format) {
     return {};
 }
 
-Core::Result<void> Image::GenerateMipmaps(bool renormalize) {
+float Image::AlphaTestCoverage(const std::uint8_t *dst, std::uint32_t width, std::uint32_t height, float alphaRef,
+                               float alphaScale) const {
+    // Godot's _alpha_test_coverage: each cell between four pixels, sampled 4x4 times bilinearly. Godot indexes the
+    // cells by the cell row's width (cellWidth), not the image's; kept as it is.
+    const std::uint32_t rightStep = (width == 1) ? 0 : 1;
+    const std::uint32_t downStep = (height == 1) ? 0 : width;
+    float coverage = 0.0f;
+    constexpr std::uint32_t kSamplesASide = 4;
+    // Guard against textures that are only 1px in either dimension.
+    const std::uint32_t cellWidth = std::max(1u, width - 1);
+    const std::uint32_t cellHeight = std::max(1u, height - 1);
+    const auto alphaOf = [&](std::size_t i) { return std::clamp(ColorAt(dst, i).w * alphaScale, 0.0f, 1.0f); };
+    for (std::uint32_t y = 0; y < cellHeight; ++y) {
+        for (std::uint32_t x = 0; x < cellWidth; ++x) {
+            const std::size_t i = std::size_t(y) * cellWidth + x;
+            const float alpha00 = alphaOf(i);
+            const float alpha10 = alphaOf(i + rightStep);
+            const float alpha01 = alphaOf(i + downStep);
+            const float alpha11 = alphaOf(i + rightStep + downStep);
+            float texelCoverage = 0.0f;
+            for (std::uint32_t sy = 0; sy < kSamplesASide; ++sy) {
+                const float fy = (float(sy) + 0.5f) / float(kSamplesASide);
+                for (std::uint32_t sx = 0; sx < kSamplesASide; ++sx) {
+                    const float fx = (float(sx) + 0.5f) / float(kSamplesASide);
+                    const float alpha = alpha00 * (1 - fx) * (1 - fy) + alpha10 * fx * (1 - fy) +
+                                        alpha01 * (1 - fx) * fy + alpha11 * fx * fy;
+                    if (alpha > alphaRef) {
+                        texelCoverage += 1.0f;
+                    }
+                }
+            }
+            coverage += texelCoverage / float(kSamplesASide * kSamplesASide);
+        }
+    }
+    return coverage / float(cellWidth * cellHeight);
+}
+
+void Image::ScaleAlphaToCoverage(std::uint8_t *dst, std::uint32_t width, std::uint32_t height, float desiredCoverage,
+                                 float alphaRef) {
+    // Godot's _scale_alpha_to_coverage: a binary search of the alpha scale, 10 steps at most.
+    constexpr float kMinAlphaScale = 0.0f;
+    constexpr float kMaxAlphaScale = 4.0f;
+    constexpr float kNoScale = 1.0f;
+    constexpr float kWorstError = 999999.9f;
+    constexpr int kSearchSteps = 10;
+    constexpr float kNoBias = 0.0f;
+    float minAlphaScale = kMinAlphaScale;
+    float maxAlphaScale = kMaxAlphaScale;
+    float alphaScale = kNoScale;
+    float bestAlphaScale = kNoScale;
+    float bestError = kWorstError;
+    for (int i = 0; i < kSearchSteps; ++i) {
+        const float currentCoverage = AlphaTestCoverage(dst, width, height, alphaRef, alphaScale);
+        const float error = std::abs(currentCoverage - desiredCoverage);
+        if (error < bestError) {
+            bestError = error;
+            bestAlphaScale = alphaScale;
+        }
+        if (currentCoverage < desiredCoverage) {
+            minAlphaScale = alphaScale;
+        } else if (currentCoverage > desiredCoverage) {
+            maxAlphaScale = alphaScale;
+        } else {
+            break;
+        }
+        alphaScale = (minAlphaScale + maxAlphaScale) * 0.5f;
+    }
+    ScaleMipmapAlphaBias(dst, width, height, bestAlphaScale, kNoBias);
+}
+
+void Image::ScaleMipmapAlphaBias(std::uint8_t *dst, std::uint32_t width, std::uint32_t height, float scale,
+                                 float bias) {
+    // Godot's _scale_mipmap_alpha_bias.
+    for (std::size_t i = 0; i < std::size_t(width) * height; ++i) {
+        Math::Vec4 c = ColorAt(dst, i);
+        c.w = std::clamp(c.w * scale + bias, 0.0f, 1.0f);
+        SetColorAt(dst, i, c);
+    }
+}
+
+Core::Result<void> Image::GenerateMipmaps(bool renormalize, bool preserveAlphaTestCoverage, float alphaTestThreshold) {
     if (IsFormatCompressed(m_Format)) {
         return Core::Fail("image: cannot make mipmaps of a compressed image (" +
                           std::string(ImageFormatName(m_Format)) + ")");
@@ -934,11 +1079,20 @@ Core::Result<void> Image::GenerateMipmaps(bool renormalize) {
     }
     m_Pixels.resize(ImageDataSize(m_Width, m_Height, m_Format, true));
     const std::uint32_t levels = RequiredMipmaps(m_Width, m_Height, m_Format);
+    constexpr float kUnscaledAlpha = 1.0f;
+    float desiredCoverage = 0.0f;
+    if (preserveAlphaTestCoverage) {
+        desiredCoverage = AlphaTestCoverage(m_Pixels.data(), m_Width, m_Height, alphaTestThreshold, kUnscaledAlpha);
+    }
     MipmapLevel previous = Level(0);
     for (std::uint32_t i = 1; i <= levels; ++i) {
         const MipmapLevel next = Detail::LevelOf(m_Width, m_Height, m_Format, i);
         HalveLevelOf(m_Format, m_Pixels.data() + previous.offset, m_Pixels.data() + next.offset, previous.width,
                      previous.height, renormalize);
+        if (preserveAlphaTestCoverage) {
+            ScaleAlphaToCoverage(m_Pixels.data() + next.offset, next.width, next.height, desiredCoverage,
+                                 alphaTestThreshold);
+        }
         previous = next;
     }
     m_Mipmaps = true;
@@ -1046,6 +1200,14 @@ UsedChannels Image::DetectUsedChannels(CompressSource source) const {
 }
 
 void Image::SrgbToLinear() {
+    if (m_Pixels.empty()) {
+        return;
+    }
+    if (m_Format == ImageFormat::Rgbah || m_Format == ImageFormat::Rgbh) {
+        // Godot's _srgb2lin_hft4 and _srgb2lin_hft3, which it spreads over its worker pool by rows.
+        ForEachHalfColor(m_Pixels, FormatPixelSize(m_Format), SrgbToLinearHalf);
+        return;
+    }
     if (m_Format != ImageFormat::Rgb8 && m_Format != ImageFormat::Rgba8) {
         return;
     }
@@ -1058,6 +1220,14 @@ void Image::SrgbToLinear() {
 }
 
 void Image::LinearToSrgb() {
+    if (m_Pixels.empty()) {
+        return;
+    }
+    if (m_Format == ImageFormat::Rgbah || m_Format == ImageFormat::Rgbh) {
+        // Godot's _lin2srgb_hft4 and _lin2srgb_hft3.
+        ForEachHalfColor(m_Pixels, FormatPixelSize(m_Format), LinearToSrgbHalf);
+        return;
+    }
     if (m_Format != ImageFormat::Rgb8 && m_Format != ImageFormat::Rgba8) {
         return;
     }
@@ -1133,14 +1303,14 @@ void Image::NormalMapToXy() {
     (void)Convert(ImageFormat::La8);
 }
 
-Core::Result<void> Image::Compress(CompressMode mode, CompressSource source, AstcFormat astc) {
+Core::Result<void> Image::Compress(CompressMode mode, CompressSource source, CompressProfile profile) {
     if (m_Pixels.empty() || IsFormatCompressed(m_Format)) {
-        return CompressFromChannels(mode, UsedChannels::Rgba, astc); // fails with the reason
+        return CompressFromChannels(mode, UsedChannels::Rgba, profile); // fails with the reason
     }
-    return CompressFromChannels(mode, DetectUsedChannels(source), astc);
+    return CompressFromChannels(mode, DetectUsedChannels(source), profile);
 }
 
-Core::Result<void> Image::CompressFromChannels(CompressMode mode, UsedChannels channels, AstcFormat astc) {
+Core::Result<void> Image::CompressFromChannels(CompressMode mode, UsedChannels channels, CompressProfile profile) {
     if (m_Pixels.empty()) {
         return Core::Fail("image: cannot compress an empty image");
     }
@@ -1157,7 +1327,7 @@ Core::Result<void> Image::CompressFromChannels(CompressMode mode, UsedChannels c
     case CompressMode::Bptc:
         return Detail::CompressCvtt(*this, channels);
     case CompressMode::Astc:
-        return Detail::CompressAstc(*this, astc);
+        return Detail::CompressAstc(*this, channels, profile);
     }
     return Core::Fail("image: no compress mode " + std::to_string(int(mode)));
 }
