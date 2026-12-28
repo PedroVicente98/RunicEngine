@@ -44,10 +44,14 @@ void CreateAPipeline(RenderDevice &device) {
 
 TEST(PipelineCache, IsSavedAndLoadedByTheNextDevice) {
     const std::filesystem::path path = CachePath("pipeline_cache_roundtrip.bin");
+    std::filesystem::remove(path);
+    std::uint64_t emptyCacheSize = 0;
     {
         TestDevice first = MakeCachedDevice(path);
         RUNIC_REQUIRE_TEST_DEVICE(first);
-        EXPECT_EQ(first.device->Info().pipelineCacheBytesLoaded, 0u);
+        // No file yet: the cache starts empty (Godot's startup size is then the cache's header alone).
+        emptyCacheSize = first.device->Info().pipelineCacheSize;
+        EXPECT_GT(emptyCacheSize, 0u);
         CreateAPipeline(*first.device);
         ASSERT_TRUE(first.device->SavePipelineCache());
         ExpectValidationClean(*first.device);
@@ -57,7 +61,7 @@ TEST(PipelineCache, IsSavedAndLoadedByTheNextDevice) {
 
     TestDevice second = MakeCachedDevice(path);
     RUNIC_REQUIRE_TEST_DEVICE(second);
-    EXPECT_GT(second.device->Info().pipelineCacheBytesLoaded, 0u);
+    EXPECT_GT(second.device->Info().pipelineCacheSize, emptyCacheSize);
     CreateAPipeline(*second.device);
     ExpectValidationClean(*second.device);
     std::filesystem::remove(path);
@@ -72,14 +76,15 @@ TEST(PipelineCache, AForeignOrBrokenFileIsIgnored) {
     }
     TestDevice device = MakeCachedDevice(path);
     RUNIC_REQUIRE_TEST_DEVICE(device);
-    EXPECT_EQ(device.device->Info().pipelineCacheBytesLoaded, 0u);
+    const std::uint64_t ignoredCacheSize = device.device->Info().pipelineCacheSize;
     CreateAPipeline(*device.device);
     ExpectValidationClean(*device.device);
     device.device.reset(); // saving at destruction replaces the broken file with a valid one
 
     TestDevice next = MakeCachedDevice(path);
     RUNIC_REQUIRE_TEST_DEVICE(next);
-    EXPECT_GT(next.device->Info().pipelineCacheBytesLoaded, 0u);
+    // The broken file was ignored (an empty cache), the saved one is loaded.
+    EXPECT_GT(next.device->Info().pipelineCacheSize, ignoredCacheSize);
     std::filesystem::remove(path);
 }
 
@@ -87,5 +92,5 @@ TEST(PipelineCache, SavingWithoutAPathDoesNothing) {
     TestDevice test = MakeTestDevice();
     RUNIC_REQUIRE_TEST_DEVICE(test);
     EXPECT_TRUE(test.device->SavePipelineCache());
-    EXPECT_EQ(test.device->Info().pipelineCacheBytesLoaded, 0u);
+    EXPECT_EQ(test.device->Info().pipelineCacheSize, 0u); // no path: Godot makes no cache
 }

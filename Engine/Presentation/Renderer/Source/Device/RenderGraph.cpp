@@ -66,6 +66,15 @@ constexpr std::uint32_t kNoResources = 0;
 constexpr std::uint32_t kOneCommand = 1;
 constexpr std::uint32_t kNoCommands = 0;
 constexpr std::size_t kOneBarrier = 1;
+constexpr std::size_t kOneSet = 1;    // a bind names one uniform set
+constexpr std::size_t kOneRect = 1;   // one viewport or scissor
+constexpr std::size_t kOneRegion = 1; // a copy command copies one region
+constexpr std::uint32_t kOneVertexBuffer = 1;
+constexpr std::uint32_t kNoDynamicOffsets = 0; // the device makes no dynamic buffers yet (step 3)
+constexpr std::uint32_t kFirstPushConstant = 0;
+constexpr std::uint32_t kBaseVertex = 0; // Godot's graph draws from vertex 0 and instance 0
+constexpr std::int32_t kVertexOffset = 0;
+constexpr std::uint32_t kFirstInstance = 0;
 constexpr std::uint32_t kNoIncomingEdges = 0;
 
 // The order of kinds inside a level, Godot's PriorityTable: copies first, then texture work, draws,
@@ -88,7 +97,6 @@ enum class DrawInstructionType : std::uint8_t {
     BindVertexBuffers,
     BindIndexBuffer,
     DrawIndexed,
-    SetDepthBias,
 };
 
 template <class Type> struct Instruction {
@@ -108,6 +116,10 @@ template <class Type> struct SetPushConstantInstruction : Instruction<Type> {
     std::uint32_t size = 0;
     std::byte *Data() { return reinterpret_cast<std::byte *>(this) + sizeof(*this); }
     const std::byte *Data() const { return reinterpret_cast<const std::byte *>(this) + sizeof(*this); }
+    // The data as the driver takes it: whole 32-bit words (Godot's push constants are a multiple of 4 bytes).
+    std::span<const std::uint32_t> Words() const {
+        return {reinterpret_cast<const std::uint32_t *>(Data()), size / sizeof(std::uint32_t)};
+    }
 };
 struct DispatchInstruction : Instruction<ComputeInstructionType> {
     std::uint32_t x = 0;
@@ -145,10 +157,6 @@ struct DrawIndexedInstruction : Instruction<DrawInstructionType> {
     std::uint32_t indexCount = 0;
     std::uint32_t instanceCount = 0;
     std::uint32_t firstIndex = 0;
-};
-struct SetDepthBiasInstruction : Instruction<DrawInstructionType> {
-    float constantFactor = 0.0f;
-    float slopeFactor = 0.0f;
 };
 
 const char *UsageName(RenderGraph::ResourceUsage usage) {
@@ -191,7 +199,7 @@ struct RenderGraph::RecordedCommand {
 
     Type type = Type::None;
     std::int32_t adjacentCommandListIndex = kNoGraphIndex;
-    MemoryBarrier memoryBarrier;
+    MemoryAccessBarrier memoryBarrier;
     std::int32_t transitionBarrierIndex = kNoGraphIndex;
     std::int32_t transitionBarrierCount = 0;
     std::int32_t bufferBarrierIndex = kNoGraphIndex;
@@ -329,8 +337,8 @@ BarrierAccess RenderGraph::UsageToAccessBits(ResourceUsage usage) {
 RenderGraph::~RenderGraph() = default;
 
 RenderGraph::RenderGraph(DeviceDriver &driver)
-    : m_Driver(driver), m_DriverHonorsBarriers(driver.HonorsBarriers()),
-      m_DriverTexturesRequireLayoutTransitions(driver.TexturesRequireLayoutTransitions()) {}
+    : m_Driver(driver), m_DriverHonorsBarriers(driver.ApiTraitGet(ApiTrait::HonorsPipelineBarriers) != 0),
+      m_DriverTexturesRequireLayoutTransitions(driver.ApiTraitGet(ApiTrait::TexturesRequireLayoutTransitions) != 0) {}
 
 void RenderGraph::Begin() {
     m_CommandData.clear();
@@ -398,7 +406,7 @@ void RenderGraph::AddTextureBarrierToCommand(const ResourceTracker &tracker, Bar
     barrier.dstAccess = dstAccess;
     barrier.prevLayout = UsageToImageLayout(prevUsage);
     barrier.nextLayout = UsageToImageLayout(nextUsage);
-    barrier.depth = tracker.depth;
+    barrier.subresources = tracker.textureSubresources;
     m_CommandTransitionBarriers.push_back(barrier);
     command->transitionBarrierCount++;
 }
@@ -411,7 +419,7 @@ void RenderGraph::AddBufferBarrierToCommand(DriverBufferId buffer, BarrierAccess
     if (command->bufferBarrierIndex < 0) {
         command->bufferBarrierIndex = static_cast<std::int32_t>(m_CommandBufferBarriers.size());
     }
-    m_CommandBufferBarriers.push_back({buffer, srcAccess, dstAccess, kBufferStart, kWholeBufferSize});
+    m_CommandBufferBarriers.push_back({buffer, srcAccess, dstAccess, kBufferStart, kBufferWholeSize});
     command->bufferBarrierCount++;
 }
 
@@ -688,9 +696,8 @@ void RenderGraph::AddComputeListEnd() {
 
 // ---- draw lists ----
 
-void RenderGraph::AddDrawListBegin(DriverRenderPassId pass, DriverFramebufferId framebuffer,
-                                   const PixelRect &region, std::span<const ClearValue> clearValues,
-                                   PipelineStages stages) {
+void RenderGraph::AddDrawListBegin(DriverRenderPassId pass, DriverFramebufferId framebuffer, const PixelRect &region,
+                                   std::span<const RenderPassClearValue> clearValues, PipelineStages stages) {
     m_DrawInstructionList.Clear();
     m_DrawInstructionList.index++;
     m_DrawInstructionList.renderPass = pass;
@@ -764,11 +771,6 @@ void RenderGraph::AddDrawListDrawIndexed(std::uint32_t indexCount, std::uint32_t
         DrawIndexedInstruction{{DrawInstructionType::DrawIndexed}, indexCount, instanceCount, firstIndex};
 }
 
-void RenderGraph::AddDrawListSetDepthBias(float constantFactor, float slopeFactor) {
-    new (AllocateInstruction(m_DrawInstructionList.data, sizeof(SetDepthBiasInstruction)))
-        SetDepthBiasInstruction{{DrawInstructionType::SetDepthBias}, constantFactor, slopeFactor};
-}
-
 void RenderGraph::AddDrawListUsage(ResourceTracker *tracker, ResourceUsage usage) {
     RUNIC_ASSERT(tracker != nullptr);
     tracker->ResetIfOutdated(m_TrackingFrame);
@@ -785,7 +787,8 @@ void RenderGraph::AddDrawListUsage(ResourceTracker *tracker, ResourceUsage usage
 
 void RenderGraph::AddDrawListEnd() {
     std::int32_t index = 0;
-    const auto clearSize = static_cast<std::uint32_t>(m_DrawInstructionList.clearValues.size() * sizeof(ClearValue));
+    const auto clearSize =
+        static_cast<std::uint32_t>(m_DrawInstructionList.clearValues.size() * sizeof(RenderPassClearValue));
     const auto dataSize = static_cast<std::uint32_t>(m_DrawInstructionList.data.size());
     const std::uint32_t payloadSize = GraphAlign(sizeof(RecordedDrawListCommand));
     const std::uint32_t size = GraphAlign(sizeof(RecordedCommand)) + payloadSize + GraphAlign(clearSize) + dataSize;
@@ -837,17 +840,18 @@ void RenderGraph::RunComputeListCommand(DriverCommandBufferId commandBuffer, con
         } break;
         case ComputeInstructionType::BindUniformSet: {
             const auto *bind = reinterpret_cast<const BindUniformSetInstruction<ComputeInstructionType> *>(instruction);
-            m_Driver.CommandBindUniformSet(commandBuffer, bind->set, bind->shader, bind->setIndex, true);
+            m_Driver.CommandBindComputeUniformSets(commandBuffer, {&bind->set, kOneSet}, bind->shader, bind->setIndex,
+                                                   kOneSet, kNoDynamicOffsets);
             cursor += sizeof(*bind);
         } break;
         case ComputeInstructionType::SetPushConstant: {
             const auto *push = reinterpret_cast<const SetPushConstantInstruction<ComputeInstructionType> *>(instruction);
-            m_Driver.CommandPushConstants(commandBuffer, push->shader, {push->Data(), push->size});
+            m_Driver.CommandBindPushConstants(commandBuffer, push->shader, kFirstPushConstant, push->Words());
             cursor += sizeof(*push) + push->size;
         } break;
         case ComputeInstructionType::Dispatch: {
             const auto *dispatch = reinterpret_cast<const DispatchInstruction *>(instruction);
-            m_Driver.CommandDispatch(commandBuffer, dispatch->x, dispatch->y, dispatch->z);
+            m_Driver.CommandComputeDispatch(commandBuffer, dispatch->x, dispatch->y, dispatch->z);
             cursor += sizeof(*dispatch);
         } break;
         }
@@ -867,55 +871,54 @@ void RenderGraph::RunDrawListCommand(DriverCommandBufferId commandBuffer, const 
         } break;
         case DrawInstructionType::BindUniformSet: {
             const auto *bind = reinterpret_cast<const BindUniformSetInstruction<DrawInstructionType> *>(instruction);
-            m_Driver.CommandBindUniformSet(commandBuffer, bind->set, bind->shader, bind->setIndex, false);
+            m_Driver.CommandBindRenderUniformSets(commandBuffer, {&bind->set, kOneSet}, bind->shader, bind->setIndex,
+                                                  kOneSet, kNoDynamicOffsets);
             cursor += sizeof(*bind);
         } break;
         case DrawInstructionType::BindVertexBuffer: {
             const auto *bind = reinterpret_cast<const BindVertexBufferInstruction *>(instruction);
-            m_Driver.CommandBindVertexBuffer(commandBuffer, bind->buffer, bind->offset);
+            m_Driver.CommandRenderBindVertexBuffers(commandBuffer, kOneVertexBuffer, &bind->buffer, &bind->offset,
+                                                    kNoDynamicOffsets);
             cursor += sizeof(*bind);
         } break;
         case DrawInstructionType::SetPushConstant: {
             const auto *push = reinterpret_cast<const SetPushConstantInstruction<DrawInstructionType> *>(instruction);
-            m_Driver.CommandPushConstants(commandBuffer, push->shader, {push->Data(), push->size});
+            m_Driver.CommandBindPushConstants(commandBuffer, push->shader, kFirstPushConstant, push->Words());
             cursor += sizeof(*push) + push->size;
         } break;
         case DrawInstructionType::SetViewport: {
             const auto *rect = reinterpret_cast<const RectInstruction *>(instruction);
-            m_Driver.CommandSetViewport(commandBuffer, rect->rect);
+            m_Driver.CommandRenderSetViewport(commandBuffer, {&rect->rect, kOneRect});
             cursor += sizeof(*rect);
         } break;
         case DrawInstructionType::SetScissor: {
             const auto *rect = reinterpret_cast<const RectInstruction *>(instruction);
-            m_Driver.CommandSetScissor(commandBuffer, rect->rect);
+            m_Driver.CommandRenderSetScissor(commandBuffer, {&rect->rect, kOneRect});
             cursor += sizeof(*rect);
         } break;
         case DrawInstructionType::Draw: {
             const auto *draw = reinterpret_cast<const DrawInstruction *>(instruction);
-            m_Driver.CommandDraw(commandBuffer, draw->vertexCount, draw->instanceCount);
+            m_Driver.CommandRenderDraw(commandBuffer, draw->vertexCount, draw->instanceCount, kBaseVertex,
+                                       kFirstInstance);
             cursor += sizeof(*draw);
         } break;
         case DrawInstructionType::BindVertexBuffers: {
             const auto *bind = reinterpret_cast<const BindVertexBuffersInstruction *>(instruction);
-            m_Driver.CommandBindVertexBuffers(commandBuffer, {bind->Buffers(), bind->count},
-                                              {bind->Offsets(), bind->count});
+            m_Driver.CommandRenderBindVertexBuffers(commandBuffer, bind->count, bind->Buffers(), bind->Offsets(),
+                                                    kNoDynamicOffsets);
             cursor += static_cast<std::uint32_t>(sizeof(*bind) +
                                                  (sizeof(DriverBufferId) + sizeof(std::uint64_t)) * bind->count);
         } break;
         case DrawInstructionType::BindIndexBuffer: {
             const auto *bind = reinterpret_cast<const BindIndexBufferInstruction *>(instruction);
-            m_Driver.CommandBindIndexBuffer(commandBuffer, bind->buffer, bind->format, bind->offset);
+            m_Driver.CommandRenderBindIndexBuffer(commandBuffer, bind->buffer, bind->format, bind->offset);
             cursor += sizeof(*bind);
         } break;
         case DrawInstructionType::DrawIndexed: {
             const auto *draw = reinterpret_cast<const DrawIndexedInstruction *>(instruction);
-            m_Driver.CommandDrawIndexed(commandBuffer, draw->indexCount, draw->instanceCount, draw->firstIndex);
+            m_Driver.CommandRenderDrawIndexed(commandBuffer, draw->indexCount, draw->instanceCount, draw->firstIndex,
+                                              kVertexOffset, kFirstInstance);
             cursor += sizeof(*draw);
-        } break;
-        case DrawInstructionType::SetDepthBias: {
-            const auto *bias = reinterpret_cast<const SetDepthBiasInstruction *>(instruction);
-            m_Driver.CommandSetDepthBias(commandBuffer, bias->constantFactor, bias->slopeFactor);
-            cursor += sizeof(*bias);
         } break;
         }
         cursor = GraphAlign(cursor);
@@ -935,14 +938,15 @@ void RenderGraph::RunRenderCommands(std::int32_t level, const RecordedCommandSor
         case RecordedCommand::Type::BufferCopy:
         case RecordedCommand::Type::BufferGetData: {
             const auto *copy = reinterpret_cast<const RecordedBufferCopyCommand *>(payload);
-            m_Driver.CommandCopyBuffer(commandBuffer, copy->source, copy->destination, copy->region);
+            m_Driver.CommandCopyBuffer(commandBuffer, copy->source, copy->destination, {&copy->region, kOneRegion});
         } break;
         case RecordedCommand::Type::BufferUpdate: {
             const auto *update = reinterpret_cast<const RecordedBufferUpdateCommand *>(payload);
             const auto *copies = reinterpret_cast<const RecordedBufferCopy *>(
                 payload + GraphAlign(sizeof(RecordedBufferUpdateCommand)));
             for (std::uint32_t j = 0; j < update->copiesCount; j++) {
-                m_Driver.CommandCopyBuffer(commandBuffer, copies[j].source, update->destination, copies[j].region);
+                m_Driver.CommandCopyBuffer(commandBuffer, copies[j].source, update->destination,
+                                           {&copies[j].region, kOneRegion});
             }
         } break;
         case RecordedCommand::Type::ComputeList: {
@@ -953,10 +957,11 @@ void RenderGraph::RunRenderCommands(std::int32_t level, const RecordedCommandSor
         case RecordedCommand::Type::DrawList: {
             const auto *list = reinterpret_cast<const RecordedDrawListCommand *>(payload);
             const std::byte *trailing = payload + GraphAlign(sizeof(RecordedDrawListCommand));
-            const auto *clearValues = reinterpret_cast<const ClearValue *>(trailing);
-            const auto clearSize = static_cast<std::uint32_t>(list->clearValuesCount * sizeof(ClearValue));
+            const auto *clearValues = reinterpret_cast<const RenderPassClearValue *>(trailing);
+            const auto clearSize = static_cast<std::uint32_t>(list->clearValuesCount * sizeof(RenderPassClearValue));
             if (list->framebuffer && list->renderPass) {
-                m_Driver.CommandBeginRenderPass(commandBuffer, list->renderPass, list->framebuffer, list->region,
+                m_Driver.CommandBeginRenderPass(commandBuffer, list->renderPass, list->framebuffer,
+                                                CommandBufferType::Primary, list->region,
                                                 {clearValues, list->clearValuesCount});
                 RunDrawListCommand(commandBuffer, trailing + GraphAlign(clearSize), list->instructionDataSize);
                 m_Driver.CommandEndRenderPass(commandBuffer);
@@ -968,13 +973,13 @@ void RenderGraph::RunRenderCommands(std::int32_t level, const RecordedCommandSor
                 payload + GraphAlign(sizeof(RecordedTextureUpdateCommand)));
             for (std::uint32_t j = 0; j < update->copiesCount; j++) {
                 m_Driver.CommandCopyBufferToTexture(commandBuffer, copies[j].source, update->to,
-                                                    TextureLayout::CopyDstOptimal, copies[j].region);
+                                                    TextureLayout::CopyDstOptimal, {&copies[j].region, kOneRegion});
             }
         } break;
         case RecordedCommand::Type::TextureGetData: {
             const auto *copy = reinterpret_cast<const RecordedTextureGetDataCommand *>(payload);
             m_Driver.CommandCopyTextureToBuffer(commandBuffer, copy->from, TextureLayout::CopySrcOptimal, copy->to,
-                                                copy->region);
+                                                {&copy->region, kOneRegion});
         } break;
         case RecordedCommand::Type::None:
             RUNIC_ASSERT_MSG(false, "Unknown recorded command type.");
@@ -1052,7 +1057,7 @@ void RenderGraph::RunLabelCommandChange(DriverCommandBufferId commandBuffer, std
         }
     }
 
-    m_Driver.CommandBeginLabel(commandBuffer, labelName, labelColor);
+    m_Driver.CommandBeginLabel(commandBuffer, labelName.c_str(), labelColor);
     currentLabelIndex = newLabelIndex;
     currentLabelLevel = newLevel;
 }
@@ -1121,10 +1126,11 @@ void RenderGraph::GroupBarriersForRenderCommands(DriverCommandBufferId commandBu
         // Nothing to synchronize.
         return;
     }
-    const std::span<const MemoryBarrier> memory =
-        memoryEmpty ? std::span<const MemoryBarrier>() : std::span<const MemoryBarrier>(&group.memoryBarrier, kOneBarrier);
+    const std::span<const MemoryAccessBarrier> memory =
+        memoryEmpty ? std::span<const MemoryAccessBarrier>()
+                    : std::span<const MemoryAccessBarrier>(&group.memoryBarrier, kOneBarrier);
     m_Driver.CommandPipelineBarrier(commandBuffer, group.srcStages, group.dstStages, memory, group.bufferBarriers,
-                                    group.transitionBarriers);
+                                    group.transitionBarriers, {});
     m_LastEndStats.barrierCalls++;
 }
 

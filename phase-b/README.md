@@ -21,7 +21,7 @@ timeline, decisions, problems, metrics, commits). Work that does not build yet i
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 2 below (step 1 is done).
+**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 3 below (steps 1 and 2 are done).
 RunicDocs › Godot port map › "REN-6 · checkpoint 1" lists its Godot files (about 50,000 lines not yet ported), so
 the checkpoint goes in seven steps, each read whole, built and checked on the three presets and committed on its own
 (provisional split, Open items); the checkpoint's reference scenes and the comparison close it:
@@ -59,7 +59,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: step 1 done (the device's common types); step 2 in progress: Godot's Vulkan driver ported through line 6354 (render pipelines) in `phase-b/wip-ren6-step2/p1–p12.cpp`, the rest of the step's files in `phase-b/wip-ren6-step2/step2.patch` (neither is built); next: ray tracing (Godot line 6354) to the end, then the parts become `VulkanDriver.cpp`, the patch is applied, the callers follow, build | step 1: c77dc3e |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 and 2 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included, with the device and the graph on Godot's driver); next: step 3, the device whole | step 1: c77dc3e; step 2: (this commit) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -140,12 +140,14 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   Phase A unpacked and checked (`~/.cache/runic-xvfb`, `~/.cache/runic-lavapipe`), no sudo needed.
 - **MATH-2 landed as one commit** (contract and code together; provisional): the package is small and its contract
   does not build without its code.
-- **The AMD integrated-GPU allocation count (Godot 4.8, GH-125146).** Godot sets VMA's
-  `VMA_ALLOCATOR_CREATE_IGNORE_MAX_MEMORY_ALLOCATION_COUNT_BIT` on integrated AMD GPUs, a flag that exists only in
-  Godot's own patch to VMA (`thirdparty/vulkan/patches/0004-VMA-ignore-maxMemoryAllocationCount.patch`); Runic's VMA is
-  the pinned 3.5.0 download, and third-party code is never edited. Not ported: the owner chooses between a VMA release
-  that has the flag (if one does), Godot's patch applied at fetch time, or nothing (integrated AMD GPUs may then fail
-  allocations past the driver's count).
+- **Godot's two patches to VMA are reproduced through VMA's public interface (provisional; decided by the run under the
+  directive of 28 December 2026).** Third-party code is never edited, and Runic's VMA is the pinned 3.5.0 download.
+  `vmaCalculateLazilyAllocatedBytes` (patch 0003) is the same sum from `vmaCalculateStatistics` and the memory types;
+  the AMD integrated-GPU allocation count (patch 0004, GH-125146) is VMA built without its own count check
+  (`VMA_DEBUG_DONT_EXCEED_MAX_MEMORY_ALLOCATION_COUNT 0`) and the driver's `vkAllocateMemory` and `vkFreeMemory` for VMA
+  making the same check per device, skipped on integrated AMD GPUs as Godot does. Left out: Godot's patches applied at
+  fetch time (edits third-party code), or nothing (integrated AMD GPUs would fail allocations past the driver's count).
+  Changing it later touches `VulkanDriver.cpp` and `VulkanMemoryAllocator.cpp` only.
 - **Godot 4.8's `num_scientific` (grisu2) is not taken (provisional).** Godot prints a shader's float constants with a
   third-party library new in 4.8; Runic's `ShaderStrings` already prints the shortest text that reads back as the same
   float (`std::format`). The two can differ in notation, never in value. Taking grisu2 later

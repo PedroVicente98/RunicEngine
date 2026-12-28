@@ -50,8 +50,7 @@
 namespace Runic::Renderer::Detail {
 
 class VulkanContext;
-class VulkanDriver;
-
+class DeviceDriver;
 
 struct DeviceBuffer {
     DriverBufferId driver;
@@ -106,7 +105,6 @@ struct DeviceRenderPipeline {
     ShaderId shader;
     DriverShaderId driverShader;
     FramebufferFormat format;
-    bool depthBias = false;
 };
 
 struct DeviceComputePipeline {
@@ -134,6 +132,8 @@ struct DeviceFrame {
     DriverCommandPoolId commandPool;
     DriverCommandBufferId commandBuffer;
     DriverFenceId fence;
+    // Godot's frame semaphore: the main queue signals it when a separate queue presents the frame.
+    DriverSemaphoreId semaphore;
     bool fenceSignaled = false;
     std::vector<ScreenId> screensToPresent;
     // What was freed while this frame was recorded; run once the frame's fence has signaled.
@@ -160,7 +160,14 @@ struct RenderDevice::Impl {
     RenderDeviceSpec spec;
     DeviceInfo info;
     std::unique_ptr<Detail::VulkanContext> context;
-    std::unique_ptr<Detail::VulkanDriver> driver;
+    std::unique_ptr<Detail::DeviceDriver> driver;
+    // Godot's queues: the main one draws, computes and copies; presentation may need a family of its own.
+    Detail::DriverCommandQueueFamilyId mainQueueFamily;
+    Detail::DriverCommandQueueId mainQueue;
+    Detail::DriverCommandQueueFamilyId presentQueueFamily;
+    Detail::DriverCommandQueueId presentQueue;
+    // Godot's vertex formats: one per distinct layout, kept until the device goes.
+    std::vector<std::pair<std::vector<VertexAttribute>, Detail::DriverVertexFormatId>> vertexFormats;
     std::unique_ptr<Detail::RenderGraph> graph;
 
     Detail::HandlePool<Detail::DeviceBuffer> buffers;
@@ -173,6 +180,7 @@ struct RenderDevice::Impl {
     Detail::HandlePool<Detail::DeviceFramebuffer> framebuffers;
     Detail::HandlePool<Detail::DeviceScreen> screens;
     std::map<Detail::RenderPassKey, Detail::DriverRenderPassId> renderPasses;
+    bool pipelineCacheEnabled = false; // Godot's pipeline_cache_enabled
 
     std::vector<Detail::DeviceFrame> frames;
     std::uint32_t frame = 0;

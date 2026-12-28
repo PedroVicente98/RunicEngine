@@ -184,6 +184,23 @@ function(_runic_recipe_volk)
 endfunction()
 runic_third_party_recipe(volk TARGETS volk::volk FETCH _runic_recipe_volk PRESENTATION)
 
+# vk_enum_string_helper.h, from the Vulkan-Utility-Libraries of the same SDK release (as Godot takes it): the names
+# of Vulkan's enums in validation messages. Only that header is used; the library is not built.
+function(_runic_recipe_vulkan_utility)
+    runic_require_third_party(vulkan_headers)
+    runic_fetch_archive(vulkan_utility FOLDER Vulkan-Utility-Libraries-vulkan-sdk-1.4.363.0
+        URL https://codeload.github.com/KhronosGroup/Vulkan-Utility-Libraries/tar.gz/refs/tags/vulkan-sdk-1.4.363.0
+        SHA256 a5308b62e3bac84cf45c4d7dd5b830aabace4847fdb71f4fd7db3be034c2bebf
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(vulkan_utility SOURCE_DIR source)
+    add_library(runic_vulkan_utility INTERFACE)
+    target_include_directories(runic_vulkan_utility SYSTEM INTERFACE "${source}/include")
+    target_link_libraries(runic_vulkan_utility INTERFACE Vulkan::Headers)
+    add_library(vulkan_utility::enum_string_helper ALIAS runic_vulkan_utility)
+endfunction()
+runic_third_party_recipe(vulkan_utility TARGETS vulkan_utility::enum_string_helper FETCH _runic_recipe_vulkan_utility
+    PRESENTATION)
+
 function(_runic_recipe_vma)
     set(VMA_ENABLE_INSTALL OFF)
     set(VMA_BUILD_DOCUMENTATION OFF)
@@ -224,6 +241,63 @@ function(_runic_recipe_spirv_reflect)
         SHA256 e0b2914648ab2eac1c83851911199e73f868d966e183531e4c227a258ea07bc6)
 endfunction()
 runic_third_party_recipe(spirv_reflect TARGETS spirv-reflect-static FETCH _runic_recipe_spirv_reflect PRESENTATION)
+
+# The libraries Godot's shader container and Vulkan driver use, at Godot 4.8's versions (thirdparty/README.md):
+# Zstandard 1.5.7 (BSD-3-Clause) compresses the container's code, with the sources Godot's core/SCsub builds (the
+# x86-64 assembly decoder left out: ZSTD_DISABLE_ASM, so no assembler is needed); smol-v (MIT) encodes the SPIR-V in
+# it; re-spirv (MIT) optimizes a shader's SPIR-V once its specialization constants are known, against the SPIR-V
+# headers SPIRV-Reflect carries (its own SPIRV-Headers submodule is not in the archive).
+function(_runic_recipe_zstd)
+    runic_fetch_archive(zstd FOLDER zstd-1.5.7
+        URL https://codeload.github.com/facebook/zstd/tar.gz/refs/tags/v1.5.7
+        SHA256 37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(zstd SOURCE_DIR source)
+    set(files common/debug common/entropy_common common/error_private common/fse_decompress common/pool
+        common/threading common/xxhash common/zstd_common compress/fse_compress compress/hist compress/huf_compress
+        compress/zstd_compress compress/zstd_double_fast compress/zstd_fast compress/zstd_lazy compress/zstd_ldm
+        compress/zstd_opt compress/zstd_preSplit compress/zstdmt_compress compress/zstd_compress_literals
+        compress/zstd_compress_sequences compress/zstd_compress_superblock decompress/huf_decompress
+        decompress/zstd_ddict decompress/zstd_decompress_block decompress/zstd_decompress)
+    list(TRANSFORM files PREPEND "${source}/lib/")
+    list(TRANSFORM files APPEND ".c")
+    add_library(runic_zstd STATIC ${files})
+    target_include_directories(runic_zstd SYSTEM PUBLIC "${source}/lib")
+    target_include_directories(runic_zstd PRIVATE "${source}/lib/common")
+    target_compile_definitions(runic_zstd PRIVATE ZSTD_DISABLE_ASM)
+    set_target_properties(runic_zstd PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(zstd::zstd ALIAS runic_zstd)
+endfunction()
+runic_third_party_recipe(zstd TARGETS zstd::zstd FETCH _runic_recipe_zstd)
+
+function(_runic_recipe_smolv)
+    runic_fetch_archive(smolv FOLDER smol-v-9dd54c379ac29fa148cb1b829bb939ba7381d8f4
+        URL https://codeload.github.com/aras-p/smol-v/tar.gz/9dd54c379ac29fa148cb1b829bb939ba7381d8f4
+        SHA256 6a0e81cf028f90211fa29819a67ba3710397c652e039750b857d18130f3e05f4
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(smolv SOURCE_DIR source)
+    add_library(runic_smolv STATIC "${source}/source/smolv.cpp")
+    target_include_directories(runic_smolv SYSTEM PUBLIC "${source}/source")
+    set_target_properties(runic_smolv PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(smolv::smolv ALIAS runic_smolv)
+endfunction()
+runic_third_party_recipe(smolv TARGETS smolv::smolv FETCH _runic_recipe_smolv PRESENTATION)
+
+function(_runic_recipe_respv)
+    runic_require_third_party(spirv_reflect)
+    runic_fetch_archive(respv FOLDER re-spirv-29a77fca357567d00aa37b8ffde19c19cfe477c4
+        URL https://codeload.github.com/renderbag/re-spirv/tar.gz/29a77fca357567d00aa37b8ffde19c19cfe477c4
+        SHA256 a0bfeeb3b56c11b441e6345aaf9383494279e751bf8fa3377f78ee949f378679
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(respv SOURCE_DIR source)
+    FetchContent_GetProperties(spirv_reflect SOURCE_DIR spirv_reflect_source)
+    add_library(runic_respv STATIC "${source}/re-spirv.cpp")
+    target_include_directories(runic_respv SYSTEM PUBLIC "${source}")
+    target_include_directories(runic_respv SYSTEM PRIVATE "${spirv_reflect_source}/include")
+    set_target_properties(runic_respv PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(respv::respv ALIAS runic_respv)
+endfunction()
+runic_third_party_recipe(respv TARGETS respv::respv FETCH _runic_recipe_respv PRESENTATION)
 
 # ---- font8x8 (public domain, Daniel Hepper): the 8x8 bitmap font of the debug text (private to Runic::Renderer) ----
 # REN-4 draws DebugGeometry's text with it until the MSDF world labels exist (UI-2, slice 20; RunicDocs › Debug

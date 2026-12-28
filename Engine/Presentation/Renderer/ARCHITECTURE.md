@@ -210,7 +210,7 @@ images into textures, parameters into the material), and a material keeps its sh
 | --- | --- |
 | The graph's algorithm: usages, trackers, adjacency, levels, the priority order inside a level, grouped barriers, labels per level with the kind of work | Texture slices and partial coverage, discardable attachments, secondary command buffers and the split swapchain command buffer, ray tracing and acceleration structures, timestamps, driver callbacks, workarounds |
 | The device: handle owners, deferred frees per frame, staging buffers for uploads and downloads, draw and compute lists, `screen_prepare_for_drawing`, `swap_buffers`, frames in flight | Transfer workers, linear uniform set pools, vertex formats as objects, multiview, VRS, breadcrumbs |
-| The Vulkan driver: the context (instance, messenger, GPU list), VMA, render passes and framebuffers, the swapchain with a present semaphore per image | Dynamic buffers, immutable samplers, device fault reports, Swappy, every platform but Linux |
+| The driver interface and the Vulkan driver, whole (REN-6 checkpoint 1, step 2): the context, the device and its extensions, VMA, buffers (dynamic and persistent ones too), textures and their shared slices, samplers, vertex formats, barriers, fences and semaphores, queues and pools, swap chains, shaders from Godot's container with re-spirv, uniform sets and their linear pools, transfers, render passes and subpasses, pipelines and their cache, compute, ray tracing, timestamps, labels, breadcrumbs and the device fault report | Android's Swappy and pre-rotation (Godot compiles them only on Android); the device's use of the rest (step 3) |
 | The storage and the scene renderer (REN-3): Godot's default textures and samplers, texture and render target storage, material storage with the scene shader's ShaderData and MaterialData, mesh storage with Godot's vertex packing, the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the scene shader unchanged, the DFG integration, the tonemapper | RendererSceneCull's BVH (a frustum test per instance stands for it), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), the ubershader and background pipeline compiles, MSAA, decals, GI, sky, fog, particles, multimesh, skeletons and blend shapes, LODs, occlusion culling, the material's next pass, the alpha-scissor path (transparent materials draw from REN-4) |
 | The debug drawing (REN-4): the editor gizmos' material settings (unshaded, vertex color as albedo in sRGB, transparency, `no_depth_test` for the overlay), the alpha pass for transparent elements sorted back to front, Godot's overdraw material and its black clear, the unshaded mode (no lights, an ambient light of 1), the wireframe raster state, the render info counted per render list, the blit to a screen | Godot's other 25 view modes (lighting, normal buffer, GI and the cluster views), its MSDF text for labels (the Text module's; a bitmap font stands for it), gizmo handles and picking (the editor's), thick lines as quads |
 | The shading language (REN-2): the preprocessor, the parser with its constant folding, built-ins and warnings, the GLSL compiler, ShaderRD's templates and variants, glslang's settings, the reflection of uniform sets and push constants, the pipeline cache's header | The editor's code completion, global shader uniforms, ShaderRD's shader cache on disk and its groups, the SPIR-V container formats of other drivers, the shader include resource (a loader the caller gives stands for it) |
@@ -311,6 +311,55 @@ the `.cpp`.
   local size, specialization constants by stage) come with `rendering_shader_container` in step 3.
 - **Check:** `Tests/DeviceCommonsTests.cpp` (6 tests) checks the tables against Godot 4.8's values, read from its
   source: they are data, so Godot's table is the reference.
+
+## The driver interface and the Vulkan driver (REN-6 checkpoint 1, step 2)
+
+Godot's driver layer is ported whole: `rendering_device_driver.h` and `.cpp` (`Source/Device/DeviceDriver.hpp` and
+`.cpp`: every method of the interface, its structures and Godot's trait defaults), `rendering_context_driver`
+(`Source/Device/ContextDriver`), `rendering_shader_container` (`Source/Device/ShaderContainer`, which the Vulkan
+container needs, ahead of step 3), and `drivers/vulkan`: `rendering_context_driver_vulkan` (`VulkanContext`),
+`rendering_device_driver_vulkan` (`VulkanDriver`, Godot's 7,605 lines in its order), `rendering_shader_container_vulkan`
+(`VulkanShaderContainer`), `vulkan_hooks` (`VulkanHooks`) and `godot_vulkan.h` (volk and the Vulkan headers).
+
+- **Libraries:** the shader container compresses with zstd and smol-v, re-spirv specializes SPIR-V before the driver
+  does (Godot's `RESPV_ENABLED`), and the Vulkan-Utility-Libraries give `vk_enum_string_helper.h` (pinned in
+  `cmake/Dependencies.cmake`, private to the module; THIRD_PARTY_NOTICES.md).
+- **Ray tracing is in:** acceleration structures (BLAS and TLAS, their builds and scratch sizes), ray tracing
+  pipelines, shader binding tables and trace rays, behind Godot's switch (`kVulkanRaytracingEnabled`, on). Godot 4.8
+  uses them only through the RenderingDevice API; no renderer effect traces rays yet.
+- **Godot's switches are constants:** `PRINT_NATIVE_COMMANDS`, `RECORD_PIPELINE_STATISTICS` (with its CSV file),
+  `RESPV_VERBOSE` and the other `#if` blocks are `constexpr` flags with Godot's values, so the code of both branches is
+  compiled and kept.
+- **Runic's differences, each for a reason:** errors are `Core::Result` or an empty ID with the message logged
+  (`ERR_*`); the breadcrumbs (with `--accurate-breadcrumbs` as `VulkanContextSpec::accurateBreadcrumbs`) and the
+  device fault report are in every build, not only in Godot's debug builds; debug utils are always asked for (names and
+  labels for tools, and the messenger that counts validation messages); `vmaCalculateLazilyAllocatedBytes`, which
+  Godot adds to its copy of VMA, is the same sum through VMA's public API (third-party code is never edited); and a
+  device without a window (tests, tools) asks for no surface or swap chain extension, which Godot, always with a
+  window, asks for unconditionally. Android's Swappy and its pre-rotation, which Godot compiles only on Android, are
+  left as Godot's no-ops.
+- **Godot's bugs stay:** `render_pipeline_create` leaks the shader modules re-spirv made when it returns early on an
+  error, as in Godot (RunicDocs › Active development problems, P3).
+- **The device and the graph follow the interface** (step 3 ports them whole): the device chooses the GPU as Godot's
+  `initialize` does (the type score, the user's preference between integrated and discrete, `RUNIC_GPU` as
+  `--gpu-index`), makes the main queue (and a present queue when no family presents), gives each frame a semaphore
+  for a separate present queue (`_execute_frame`), makes shaders through the driver's shader container and its bytes
+  (`shader_compile_binary_from_spirv`, then `shader_create_from_bytecode`), uniform sets from Godot's bound uniforms
+  (a sampler with a texture as sampler and texture IDs), render passes from attachments and one subpass, pipelines
+  from Godot's states with a vertex format per layout, and every buffer as a copy source and destination, as Godot's
+  buffer functions do. The pipeline cache is Godot's: made only with `pipelineCachePath`, its size recorded at startup
+  (`DeviceInfo::pipelineCacheSize`, replacing the bytes loaded) and saved when it has grown. The graph calls Godot's
+  commands (uniform sets as spans, push constants as words, viewports and scissors as spans, the acceleration
+  structure barriers), and its trackers carry Godot's subresource range.
+- **Removed:** `DrawListSetDepthBias` and `RenderPipelineSpec::depthBias`, Phase A's dynamic depth bias: Godot has
+  none (a pipeline's rasterization state holds its bias), and nothing called it.
+- **Left for step 3:** the device still keeps Phase A's shader layout from `Shaders/ShaderReflection.cpp` (the part of
+  `rendering_shader_container` that slice 2 ported) for its uniform sets and pipelines, next to the container's own
+  reflection. Step 3's `rendering_device` takes the container's reflection, as Godot's `shader_create_from_bytecode`
+  does, and that file goes; the device's other Phase A shapes (`RenderPipelineSpec`, the screens' image count, which
+  Godot's driver does not report, so the device records the count it asked for) go with it.
+- **Check:** the step adds no test of its own; the device, graph and scene tests run on Godot's driver, with the GPU
+  and the validation layer required. `Tests/RecordingDriver.hpp` implements the whole interface.
 
 ## The 4.7.2 to 4.8 changes (REN-14)
 

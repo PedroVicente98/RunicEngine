@@ -96,7 +96,7 @@ class RenderGraph {
         BarrierAccess writeAccess = BarrierAccess::None;
         DriverBufferId bufferDriverId;
         DriverTextureId textureDriverId;
-        bool depth = false; // a texture's aspect
+        TextureSubresourceRange textureSubresources; // Godot's texture_subresources: what a barrier on it covers
 
         void ResetIfOutdated(std::int64_t newCommandFrame) {
             if (newCommandFrame != commandFrame) {
@@ -156,9 +156,8 @@ class RenderGraph {
 
     // The attachments' trackers join through AddDrawListUsage (a swapchain image has none: its
     // render pass moves it from undefined to presentable).
-    void AddDrawListBegin(DriverRenderPassId pass, DriverFramebufferId framebuffer,
-                          const PixelRect &region, std::span<const ClearValue> clearValues,
-                          PipelineStages stages);
+    void AddDrawListBegin(DriverRenderPassId pass, DriverFramebufferId framebuffer, const PixelRect &region,
+                          std::span<const RenderPassClearValue> clearValues, PipelineStages stages);
     void AddDrawListBindPipeline(DriverPipelineId pipeline, PipelineStages pipelineStages);
     void AddDrawListBindUniformSet(DriverShaderId shader, DriverUniformSetId set,
                                    std::uint32_t setIndex);
@@ -170,7 +169,6 @@ class RenderGraph {
     void AddDrawListBindVertexBuffers(std::span<const DriverBufferId> buffers, std::span<const std::uint64_t> offsets);
     void AddDrawListBindIndexBuffer(DriverBufferId buffer, IndexFormat format, std::uint64_t offset);
     void AddDrawListDrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount, std::uint32_t firstIndex);
-    void AddDrawListSetDepthBias(float constantFactor, float slopeFactor);
     void AddDrawListUsage(ResourceTracker *tracker, ResourceUsage usage);
     void AddDrawListEnd();
 
@@ -251,7 +249,7 @@ class RenderGraph {
         DriverRenderPassId renderPass;
         DriverFramebufferId framebuffer;
         PixelRect region;
-        std::vector<ClearValue> clearValues;
+        std::vector<RenderPassClearValue> clearValues;
     };
 
     DeviceDriver &m_Driver;
@@ -279,7 +277,7 @@ class RenderGraph {
     struct BarrierGroup {
         PipelineStages srcStages = PipelineStages::None;
         PipelineStages dstStages = PipelineStages::None;
-        MemoryBarrier memoryBarrier;
+        MemoryAccessBarrier memoryBarrier;
         std::vector<TextureBarrier> transitionBarriers;
         std::vector<BufferBarrier> bufferBarriers;
     } m_BarrierGroup;

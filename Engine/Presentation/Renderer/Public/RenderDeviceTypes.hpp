@@ -27,8 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_device_commons.h;
-// rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_device_commons.h; rewritten in Runic types.
 #pragma once
 
 // The plain types of the render device: formats, usages, handles and the descriptions the device
@@ -37,6 +36,7 @@
 
 #include "Math.hpp"
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -73,6 +73,9 @@ constexpr bool HasAll(E value, E wanted) {
 
 #define RUNIC_RENDERER_FLAGS(E)                                                                    \
     template <> struct IsFlagEnum<E> : std::true_type {}
+
+// Godot's command_pool_reset_enabled: command pools are reset whole, so their buffers are not reset one by one.
+inline constexpr bool kCommandPoolResetEnabled = true;
 
 // ---- formats ---------------------------------------------------------------------------------------
 
@@ -726,6 +729,138 @@ inline constexpr std::int32_t kAttachmentUnused = -1;
 // The planes a format may have at most (Godot's MAX_IMAGE_FORMAT_PLANES).
 inline constexpr std::uint32_t kMaxImageFormatPlanes = 2;
 
+// ---- textures, vertices and shaders, as the driver takes them --------------------------------------
+
+// Godot's TextureFormat: what a texture is made from. usageBits holds TextureUsage bits and the driver's own.
+struct TextureFormat {
+    DataFormat format = DataFormat::R8Unorm;
+    std::uint32_t width = 1;
+    std::uint32_t height = 1;
+    std::uint32_t depth = 1;
+    std::uint32_t arrayLayers = 1;
+    std::uint32_t mipmaps = 1;
+    TextureType textureType = TextureType::Texture2D;
+    TextureSamples samples = TextureSamples::Samples1;
+    std::uint32_t usageBits = 0;
+    std::vector<DataFormat> shareableFormats{};
+    bool isResolveBuffer = false;
+    bool isDiscardable = false;
+    bool isSubsampled = false;
+
+    // Godot's operator==, which leaves isSubsampled out.
+    friend bool operator==(const TextureFormat &a, const TextureFormat &b) {
+        return a.format == b.format && a.width == b.width && a.height == b.height && a.depth == b.depth &&
+               a.arrayLayers == b.arrayLayers && a.mipmaps == b.mipmaps && a.textureType == b.textureType &&
+               a.samples == b.samples && a.usageBits == b.usageBits && a.shareableFormats == b.shareableFormats &&
+               a.isResolveBuffer == b.isResolveBuffer && a.isDiscardable == b.isDiscardable;
+    }
+};
+
+// Godot's TextureView: the format and swizzle a texture is read with (Undefined: the texture's own format).
+struct TextureView {
+    DataFormat format = DataFormat::Undefined;
+    TextureSwizzle swizzleR = TextureSwizzle::R;
+    TextureSwizzle swizzleG = TextureSwizzle::G;
+    TextureSwizzle swizzleB = TextureSwizzle::B;
+    TextureSwizzle swizzleA = TextureSwizzle::A;
+    friend bool operator==(const TextureView &, const TextureView &) = default;
+};
+
+// Godot's VertexAttributeBinding.
+struct VertexAttributeBinding {
+    std::uint32_t stride = 0;
+    VertexFrequency frequency = VertexFrequency::Vertex;
+};
+
+// Godot's ShaderStageSPIRVData: one stage's SPIR-V, and the (set, binding) keys of its dynamic buffers.
+struct ShaderStageSpirvData {
+    ShaderStage shaderStage = ShaderStage::Vertex;
+    std::vector<std::uint8_t> spirv;
+    std::vector<std::uint64_t> dynamicBuffers;
+};
+
+// Godot's PipelineSpecializationConstant: a constant's type, its constant_id and its 32 bits (Godot's union of
+// int_value, float_value and bool_value; IntValue reads them all).
+inline constexpr std::uint32_t kNoConstantId = 0xffffffff;
+struct PipelineSpecializationConstant {
+    SpecializationConstantType type = SpecializationConstantType::Bool;
+    std::uint32_t constantId = kNoConstantId;
+    std::uint32_t intValue = 0;
+
+    float FloatValue() const { return std::bit_cast<float>(intValue); }
+    void SetFloatValue(float value) { intValue = std::bit_cast<std::uint32_t>(value); }
+    bool BoolValue() const { return intValue != 0; }
+    friend bool operator==(const PipelineSpecializationConstant &, const PipelineSpecializationConstant &) = default;
+};
+
+// Godot's ShaderUniform: one binding as a shader declares it. length: an array's elements, or a buffer's bytes.
+// textureType and textureFormat are Undefined values (Godot's TEXTURE_TYPE_MAX, DATA_FORMAT_MAX) when not known.
+inline constexpr TextureType kNoTextureType = static_cast<TextureType>(kTextureTypeCount);
+inline constexpr UniformType kNoUniformType = static_cast<UniformType>(kUniformTypeCount);
+struct ShaderUniform {
+    UniformType type = kNoUniformType;
+    bool writable = false;
+    std::uint32_t binding = 0;
+    ShaderStages stages = ShaderStages::None;
+    std::uint32_t length = 0;
+    TextureType textureType = kNoTextureType;
+    DataFormat textureFormat = DataFormat::Undefined;
+
+    friend bool operator==(const ShaderUniform &, const ShaderUniform &) = default;
+    // Godot's operator<: by binding, then type, writability, stages, length, texture type and format.
+    friend bool operator<(const ShaderUniform &a, const ShaderUniform &b) {
+        if (a.binding != b.binding) {
+            return a.binding < b.binding;
+        }
+        if (a.type != b.type) {
+            return a.type < b.type;
+        }
+        if (a.writable != b.writable) {
+            return a.writable < b.writable;
+        }
+        if (a.stages != b.stages) {
+            return a.stages < b.stages;
+        }
+        if (a.length != b.length) {
+            return a.length < b.length;
+        }
+        if (a.textureType != b.textureType) {
+            return a.textureType < b.textureType;
+        }
+        if (a.textureFormat != b.textureFormat) {
+            return a.textureFormat < b.textureFormat;
+        }
+        return false;
+    }
+};
+
+// Godot's ShaderSpecializationConstant: a constant and the stages that declare it.
+struct ShaderSpecializationConstant : PipelineSpecializationConstant {
+    ShaderStages stages = ShaderStages::None;
+    friend bool operator<(const ShaderSpecializationConstant &a, const ShaderSpecializationConstant &b) {
+        return a.constantId < b.constantId;
+    }
+};
+
+// Godot's ShaderReflection: what a shader's SPIR-V declares.
+inline constexpr std::size_t kComputeAxes = 3;
+struct ShaderReflection {
+    std::uint64_t vertexInputMask = 0;
+    std::uint32_t fragmentOutputMask = 0;
+    PipelineType pipelineType = PipelineType::Rasterization;
+    bool hasMultiview = false;
+    bool hasPhysicalStorageBufferAddresses = false;
+    bool hasDynamicBuffers = false;
+    std::uint32_t computeLocalSize[kComputeAxes] = {};
+    std::uint32_t pushConstantSize = 0;
+
+    std::vector<std::vector<ShaderUniform>> uniformSets;
+    std::vector<ShaderSpecializationConstant> specializationConstants;
+    std::vector<ShaderStage> stagesVector;
+    ShaderStages stagesBits = ShaderStages::None;
+    ShaderStages pushConstantStages = ShaderStages::None;
+};
+
 // ---- format queries (rendering_device_commons.cpp) -------------------------------------------------
 
 // Godot's FORMAT_NAMES, TEXTURE_TYPE_NAMES and SHADER_STAGE_NAMES ("Undefined" for no format; the ray tracing
@@ -1032,7 +1167,6 @@ struct RenderPipelineSpec {
     bool depthWrite = false;
     CompareOp depthCompare = CompareOp::LessOrEqual;
     bool depthClamp = false;
-    bool depthBias = false; // the slope and constant come from DrawListSetDepthBias
     bool wireframe = false; // triangles drawn as their edges (Godot's wireframe raster state)
     std::vector<ColorBlend> blend{}; // one per color attachment; empty: no blending, every channel written
     std::vector<SpecializationConstant> specializationConstants{};

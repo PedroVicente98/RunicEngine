@@ -81,6 +81,10 @@ Downloaded on configure at pinned versions (cmake/Dependencies.cmake, cmake/Runi
 | glslang | Vulkan SDK 1.4.363.0 | BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0 and the Bison exception to GPL-3.0 for its generated parser (its LICENSE.txt) | Runic::Renderer, and the Renderer's build-time shader bake tool |
 | SPIRV-Reflect | Vulkan SDK 1.4.363.0 | Apache-2.0 | Runic::Renderer |
 | font8x8 | 8e279d2 (2017) | Public domain | Runic::Renderer (the debug text's glyphs, REN-4) |
+| Vulkan-Utility-Libraries | Vulkan SDK 1.4.363.0 | Apache-2.0 | Runic::Renderer (`vk_enum_string_helper.h`, REN-6) |
+| zstd | 1.5.7 | BSD-3-Clause (GPL-2.0 is the alternative) | Runic::Renderer (the shader container's compression, REN-6) |
+| smol-v | 9dd54c3 | MIT | Runic::Renderer (SPIR-V compression in the shader container, REN-6) |
+| re-spirv | 29a77fc | MIT | Runic::Renderer (SPIR-V specialization before the driver's, REN-6) |
 | Dear ImGui | 1.93.1-docking | MIT | Runic::DevOverlay (DEV-1), development builds only, and Runic::EditorUI (EDT-1, with its SDL3 backend): never shipped |
 | Lucide | 1.94.0 (the font release) | ISC | Runic::EditorUI's icon font (EDT-1): never shipped |
 | Inter | 4.1 | SIL OFL 1.1 | Runic::EditorUI's text font, Regular and SemiBold (EDT-1, 18 December 2026): never shipped |

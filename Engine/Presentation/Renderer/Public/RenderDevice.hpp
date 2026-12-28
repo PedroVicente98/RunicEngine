@@ -27,8 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_device.h,
-// servers/rendering/rendering_device_enums.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_device.h, servers/rendering/rendering_device_enums.h; rewritten in Runic types.
 #pragma once
 
 // Runic::Renderer's render device (REN-1): Godot's RenderingDevice in Runic types. It creates GPU
@@ -105,7 +104,9 @@ struct DeviceInfo {
     DeviceKind kind = DeviceKind::Other;
     bool validation = false;  // the validation layer is on
     bool debugLabels = false; // VK_EXT_debug_utils: object names and command labels reach tools
-    std::uint64_t pipelineCacheBytesLoaded = 0; // 0: no cache file, or one this GPU cannot use
+    // Godot's pipeline_cache_size: the pipeline cache's bytes when the device started, then when last saved (0: no
+    // cache, as without a pipelineCachePath; an empty cache still has its header).
+    std::uint64_t pipelineCacheSize = 0;
 };
 
 // What the validation layer reported since the device was created (every message is also logged).
@@ -208,8 +209,6 @@ class RenderDevice {
                                    std::span<const std::uint64_t> offsets = {});
     void DrawListBindIndexBuffer(DrawListId list, BufferId buffer, IndexFormat format,
                                  std::uint64_t offset = 0);
-    // The depth bias of a pipeline made with depthBias (Godot's shadow pass sets it per light).
-    void DrawListSetDepthBias(DrawListId list, float constantFactor, float slopeFactor);
     // Draws only inside rect (clipped to the list's region) until disabled (Godot's
     // draw_list_enable_scissor): an overlay's clipped widgets.
     void DrawListEnableScissor(DrawListId list, const Region &rect);

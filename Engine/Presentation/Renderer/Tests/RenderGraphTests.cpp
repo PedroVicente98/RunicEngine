@@ -27,6 +27,13 @@ Tracker BufferTracker(std::uint64_t id) {
     return tracker;
 }
 
+// One color layer of a texture as a copy region (Godot's BufferTextureCopyRegion, tightly packed).
+BufferTextureCopyRegion LayerRegion(std::int32_t width, std::int32_t height) {
+    BufferTextureCopyRegion region;
+    region.textureRegionSize = {width, height, 1};
+    return region;
+}
+
 Tracker TextureTracker(std::uint64_t id) {
     Tracker tracker;
     tracker.textureDriverId = DriverTextureId{id};
@@ -201,13 +208,13 @@ TEST_F(RenderGraphTest, ASynchronizationOrdersEverythingAfterIt) {
 
 TEST_F(RenderGraphTest, TexturesMoveThroughTheLayoutsTheirUsesNeed) {
     Tracker color = TextureTracker(5);
-    const ClearValue clear{};
+    const RenderPassClearValue clear{};
     graph.AddDrawListBegin(DriverRenderPassId{3}, DriverFramebufferId{4}, {0, 0, {64, 64}},
                            {&clear, 1}, PipelineStages::ColorAttachmentOutput);
     graph.AddDrawListUsage(&color, Usage::AttachmentColorReadWrite);
     graph.AddDrawListDraw(3, 1);
     graph.AddDrawListEnd();
-    graph.AddTextureGetData(color.textureDriverId, &color, DriverBufferId{77}, {0, {64, 64}});
+    graph.AddTextureGetData(color.textureDriverId, &color, DriverBufferId{77}, LayerRegion(64, 64));
     graph.End(true, false, kCommandBuffer);
 
     const std::vector<RecordedBarrier> barriers = driver.Barriers();
@@ -229,12 +236,12 @@ TEST_F(RenderGraphTest, TexturesMoveThroughTheLayoutsTheirUsesNeed) {
 
 TEST_F(RenderGraphTest, ATextureKeepsItsLayoutIntoTheNextFrame) {
     Tracker color = TextureTracker(5);
-    graph.AddTextureGetData(color.textureDriverId, &color, DriverBufferId{77}, {0, {8, 8}});
+    graph.AddTextureGetData(color.textureDriverId, &color, DriverBufferId{77}, LayerRegion(8, 8));
     graph.End(true, false, kCommandBuffer);
     driver.calls.clear();
 
     graph.Begin();
-    graph.AddTextureGetData(color.textureDriverId, &color, DriverBufferId{77}, {0, {8, 8}});
+    graph.AddTextureGetData(color.textureDriverId, &color, DriverBufferId{77}, LayerRegion(8, 8));
     graph.End(true, false, kCommandBuffer);
     // Same usage as last frame: no transition, and reads need no barrier.
     EXPECT_TRUE(driver.Barriers().empty());

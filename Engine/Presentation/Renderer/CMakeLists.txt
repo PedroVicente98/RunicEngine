@@ -8,7 +8,10 @@
 runic_add_module(Renderer
     GROUP Presentation
     PUBLIC_DEPS Runic::Core Runic::Math
-    PRIVATE_DEPS Runic::Window vulkan_headers volk vma glslang spirv_reflect font8x8)
+    PRIVATE_DEPS Runic::Window vulkan_headers volk vma glslang spirv_reflect font8x8 zstd smolv respv
+        vulkan_utility)
+# Godot leaves out VMA's Win32 external memory for every Vulkan file (drivers/vulkan/SCsub): it depends on Windows APIs.
+target_compile_definitions(runic_renderer PRIVATE VMA_EXTERNAL_MEMORY_WIN32=0)
 # The debug text's font table is C (Source/Scene/DebugFont.c): the module's glob collects C++ only.
 target_sources(runic_renderer PRIVATE Source/Scene/DebugFont.c)
 
