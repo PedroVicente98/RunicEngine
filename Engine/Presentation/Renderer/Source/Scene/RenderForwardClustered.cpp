@@ -101,6 +101,8 @@ struct SceneUbo {
     std::uint32_t flags;
     float radianceInverseXform[kTransform3x4];
     float ambientLightColorEnergy[4];
+    float reflectionColor[3]; // 4.8: the background color, for SCENE_DATA_FLAGS_USE_REFLECTION_COLOR
+    std::uint32_t reflectionColorPad;
     float ambientColorSkyMix;
     float fogDensity;
     float fogHeight;
@@ -119,7 +121,7 @@ struct SceneUbo {
     std::uint32_t cameraVisibleLayers;
     float passAlphaMultiplier;
 };
-constexpr std::size_t kSceneUboBytes = 2848;
+constexpr std::size_t kSceneUboBytes = 2864;
 static_assert(sizeof(SceneUbo) == kSceneUboBytes, "SceneData's std140 size");
 
 struct SceneUboData { // the scene data block: this frame's data and the previous frame's
@@ -154,7 +156,8 @@ static_assert(sizeof(ImplementationUbo) == kImplementationUboBytes, "Implementat
 struct InstanceData {
     float transform[kTransform3x4];
     float compressedAabbPosition[4];
-    float compressedAabbSize[4];
+    float compressedAabbSize[3];
+    std::uint32_t materialFeedbackIndex; // 4.8: into the material feedback buffer (texture streaming)
     float uvScale[4];
     std::uint32_t flags;
     std::uint32_t instanceUniformsOfs;
@@ -181,7 +184,8 @@ struct DirectionalLightData {
     float shadowOpacity;
     float fadeFrom;
     float fadeTo;
-    std::uint32_t pad[2];
+    std::uint32_t sscsIndex; // 4.8: the light's layer of the contact shadow buffer, or kNoContactShadow
+    std::uint32_t pad;
     std::uint32_t bakeMode;
     float volumetricFogEnergy;
     float shadowBias[kShadowCascades];
@@ -232,9 +236,17 @@ struct DrawCallPushConstant {
 // ---- Godot's values ---------------------------------------------------------------------------------
 
 constexpr std::uint32_t kSceneDataFlagUseAmbientLight = 1u << 0;
-constexpr std::uint32_t kSceneDataFlagUseRoughnessLimiter = 1u << 3;
-constexpr std::uint32_t kSceneDataFlagUsePancakeShadows = 1u << 6;
-constexpr std::uint32_t kSceneDataFlagInShadowPass = 1u << 7;
+constexpr std::uint32_t kSceneDataFlagUseReflectionColor = 1u << 2; // new in 4.8; the flags after it moved up one
+constexpr std::uint32_t kSceneDataFlagUseRoughnessLimiter = 1u << 4;
+constexpr std::uint32_t kSceneDataFlagUsePancakeShadows = 1u << 7;
+constexpr std::uint32_t kSceneDataFlagInShadowPass = 1u << 8;
+constexpr std::uint32_t kNoMaterialFeedback = UINT32_MAX; // _fill_instance_data without texture streaming
+constexpr std::uint32_t kNoContactShadow = 0xffffffffu;   // DirectionalLightData::sscs_index
+// Light::allow_contact_shadows' default (the per-light setting comes with the light's port, REN-6).
+constexpr bool kAllowContactShadows = true;
+// The last cascade an orthogonal directional shadow sets (LightInstance's split limit: one split).
+constexpr int kOrthogonalShadowLastSplit = 0;
+constexpr float kMinBiasSoftShadowScale = 1.0f; // 4.8: the bias scales by MAX(soft_shadow_scale, 1)
 constexpr std::uint32_t kInstanceFlagNonUniformScale = 1u << 4;
 constexpr std::uint32_t kInstanceFlagFadeShift = 24;
 constexpr std::uint32_t kInstanceFadeOpaque = 255;             // fade alpha 1.0 * 255
@@ -390,6 +402,7 @@ enum RenderPassBinding : std::uint32_t {
     kPassSsil = 34,
     kPassSsr = 35,
     kPassSsrMip = 36,
+    kPassSscs = 37, // 4.8: the screen-space contact shadows
 };
 
 template <class T> std::span<const std::byte> Bytes(const T &value) { return std::as_bytes(std::span(&value, 1)); }
@@ -576,10 +589,10 @@ Core::Result<void> RenderForwardClustered::Initialize() {
     VogelDisk(d.penumbraKernel.data(), kPenumbraSamples);
     VogelDisk(d.softKernel.data(), kSoftSamples);
 
-    // DFG LUT: integrate_dfg.glsl into a 128 x 128 RGBA16F texture, once.
+    // DFG LUT: integrate_dfg.glsl into a 128 x 128 RG16F texture (RGBA16F until 4.8), once.
     {
         TextureSpec spec;
-        spec.format = DataFormat::R16G16B16A16Sfloat;
+        spec.format = DataFormat::R16G16Sfloat;
         spec.size = {kDfgSize, kDfgSize};
         spec.usage = TextureUsage::Sampling | TextureUsage::Storage;
         spec.name = kDFGLookupName;
@@ -648,7 +661,6 @@ Core::Result<void> RenderForwardClustered::Initialize() {
         }
         const TextureId white = m_Textures.Default(TextureStorage::DEFAULT_WHITE);
         const TextureId black = m_Textures.Default(TextureStorage::DEFAULT_BLACK);
-        const SamplerId linearClamp = samplers.Get(MaterialStorage::FILTER_LINEAR, MaterialStorage::REPEAT_DISABLED);
         std::vector<Uniform> uniforms = {
             SamplerUniform(kBaseShadowSampler, d.shadowSampler),
             BufferUniform(kBaseOmniLights, UniformType::StorageBuffer, d.emptyStorage),
@@ -668,8 +680,8 @@ Core::Result<void> RenderForwardClustered::Initialize() {
                            samplers.Get(MaterialStorage::FILTER_LINEAR_WITH_MIPMAPS, MaterialStorage::REPEAT_DISABLED)),
             TextureUniform(kBaseBestFitNormal, white), // read by the normal-roughness pass only (REN-6)
             TextureUniform(kBaseDfg, d.dfg),
-            SamplerTextureUniform(kBaseLtcLut1, linearClamp, white), // area lights only (REN-6)
-            SamplerTextureUniform(kBaseLtcLut2, linearClamp, white),
+            TextureUniform(kBaseLtcLut1, white), // area lights only (REN-6); 4.8: a texture, not a sampler
+            TextureUniform(kBaseLtcLut2, white),
             TextureUniform(kBaseAreaLightAtlas, black),
         };
         d.baseSet = CreateSet(m_Device, std::move(uniforms),
@@ -767,6 +779,7 @@ bool RenderForwardClustered::UpdateLights(const RenderData &data) {
     std::vector<DirectionalLightData> lights(SceneCull::kMaxDirectionalLights);
     std::memset(lights.data(), 0, lights.size() * sizeof(DirectionalLightData));
     const Math::Mat4 inverseTransform = AffineInverse(data.camTransform);
+    std::uint32_t directionalContactShadowsCount = 0;
     for (std::size_t i = 0; i < data.lights.size(); i++) {
         const RenderLight &light = data.lights[i];
         DirectionalLightData &l = lights[i];
@@ -785,6 +798,7 @@ bool RenderForwardClustered::UpdateLights(const RenderData &data) {
         l.mask = kAllLightLayers;
         l.size = 0.0f; // 1 - cos(0): Stage A's lights have no angular size
         l.shadowOpacity = light.shadow ? kShadowOpacity : 0.0f;
+        l.sscsIndex = (light.shadow && kAllowContactShadows) ? directionalContactShadowsCount++ : kNoContactShadow;
         l.bakeMode = kLightBakeDynamic;
         if (!light.shadow) {
             continue;
@@ -795,15 +809,16 @@ bool RenderForwardClustered::UpdateLights(const RenderData &data) {
         l.blendSplits = 0;
         for (int j = 0; j < kShadowCascades; j++) {
             // Orthogonal: cascade 0 is set; the others keep Godot's empty ShadowTransform.
-            const bool set = j == 0;
+            const bool set = j <= kOrthogonalShadowLastSplit;
             const Math::Mat4 camera = set ? shadow.projection : Math::Mat4(1.0f);
             const Math::Mat4 transform = set ? shadow.transform : Math::Mat4(1.0f);
             const Math::Rect atlasRect = set ? shadow.atlasRectNorm : Math::Rect{};
             const Math::Mat4 matrix = DepthCorrection(false, true, false) * camera;
             const Math::Mat4 modelview = Math::Inverse(inverseTransform * transform);
             const Math::Mat4 shadowMatrix = LightAtlasRect(atlasRect) * LightBias() * matrix * modelview;
-            l.shadowSplitOffsets[j] = shadow.split; // split[min(limit = 0, j)]
-            const float biasScale = (set ? shadow.biasScale : 0.0f) * l.softShadowScale;
+            l.shadowSplitOffsets[j] = set ? shadow.split : 0.0f; // 4.8: j <= limit ? split[j] : 0
+            const float biasScale =
+                (set ? shadow.biasScale : 0.0f) * std::max(l.softShadowScale, kMinBiasSoftShadowScale);
             l.shadowBias[j] = light.spec.shadowBias / kPercent * biasScale;
             l.shadowNormalBias[j] = light.spec.shadowNormalBias * (set ? shadow.shadowTexelSize : 0.0f);
             l.shadowTransmittanceBias[j] = kTransmittanceBias / kPercent * biasScale;
@@ -815,8 +830,9 @@ bool RenderForwardClustered::UpdateLights(const RenderData &data) {
             uv[0] = uvScale.x;
             uv[1] = uvScale.y;
         }
-        l.fadeFrom = -l.shadowSplitOffsets[kShadowCascades - 1] * std::min(kShadowFadeStart, kMaxFadeStart);
-        l.fadeTo = -l.shadowSplitOffsets[kShadowCascades - 1];
+        // 4.8: the fade follows the last split the light uses.
+        l.fadeFrom = -l.shadowSplitOffsets[kOrthogonalShadowLastSplit] * std::min(kShadowFadeStart, kMaxFadeStart);
+        l.fadeTo = -l.shadowSplitOffsets[kOrthogonalShadowLastSplit];
     }
     return static_cast<bool>(m_Device.UpdateBuffer(m_Impl->directionalLights, 0, std::as_bytes(std::span(lights))));
 }
@@ -878,6 +894,12 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
         ubo.ambientLightColorEnergy[1] = ambient.y;
         ubo.ambientLightColorEnergy[2] = ambient.z;
         ubo.flags |= kSceneDataFlagUseAmbientLight;
+        // 4.8: REFLECTION_SOURCE_BG with BG_COLOR reflects the background color.
+        ubo.flags |= kSceneDataFlagUseReflectionColor;
+        const Math::Vec3 reflection = SrgbToLinear(scene.environment->backgroundColor) * kBackgroundEnergyMultiplier;
+        ubo.reflectionColor[0] = reflection.x;
+        ubo.reflectionColor[1] = reflection.y;
+        ubo.reflectionColor[2] = reflection.z;
         ubo.fogDepthEnd = ubo.zFar; // fog is off; its depth end follows z_far as Godot's does
     } else {
         // No environment: the default clear color (black for a shadow pass) as the ambient light.
@@ -928,6 +950,7 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
         // Uncompressed attributes: the unit box and no uv scale.
         instance.compressedAabbSize[0] = instance.compressedAabbSize[1] = instance.compressedAabbSize[2] =
             kUnitAabbSize;
+        instance.materialFeedbackIndex = kNoMaterialFeedback;
     }
     if (pass.instanceCapacity < instances.size()) {
         m_Device.Free(pass.instances);
@@ -993,6 +1016,7 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
         TextureUniform(kPassSsil, black),
         TextureUniform(kPassSsr, black),
         TextureUniform(kPassSsrMip, black),
+        TextureUniform(kPassSscs, m_Textures.Default(TextureStorage::DEFAULT_2D_ARRAY_BLACK)),
     };
     samplers.AppendUniforms(uniforms, kPassSamplers);
     m_Device.Free(pass.renderPassSet);

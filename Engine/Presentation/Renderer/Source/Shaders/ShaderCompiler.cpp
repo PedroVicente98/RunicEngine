@@ -403,68 +403,77 @@ void ShaderCompiler::DumpFunctionDeps(const SL::ShaderNode *node, const std::str
     }
 }
 
-static std::string GetGlobalShaderUniformFromTypeAndIndex(const std::string &buffer,
-                                                          const std::string &index,
-                                                          ShaderLanguage::DataType type) {
+static std::string GetGlobalShaderUniformFromTypeAndIndex(const std::string &buffer, const std::string &index,
+                                                          ShaderLanguage::DataType type, bool functionAccess) {
+    const std::string open = functionAccess ? "(" : "[";
+    const std::string close = functionAccess ? ")" : "]";
+
+    const std::string v0 = buffer + open + index + close;
+
     switch (type) {
     case ShaderLanguage::TYPE_BOOL: {
-        return "bool(floatBitsToUint(" + buffer + "[" + index + "].x))";
+        return "bool(floatBitsToUint(" + v0 + ".x))";
     }
     case ShaderLanguage::TYPE_BVEC2: {
-        return "bvec2(floatBitsToUint(" + buffer + "[" + index + "].xy))";
+        return "bvec2(floatBitsToUint(" + v0 + ".xy))";
     }
     case ShaderLanguage::TYPE_BVEC3: {
-        return "bvec3(floatBitsToUint(" + buffer + "[" + index + "].xyz))";
+        return "bvec3(floatBitsToUint(" + v0 + ".xyz))";
     }
     case ShaderLanguage::TYPE_BVEC4: {
-        return "bvec4(floatBitsToUint(" + buffer + "[" + index + "].xyzw))";
+        return "bvec4(floatBitsToUint(" + v0 + ".xyzw))";
     }
     case ShaderLanguage::TYPE_INT: {
-        return "floatBitsToInt(" + buffer + "[" + index + "].x)";
+        return "floatBitsToInt(" + v0 + ".x)";
     }
     case ShaderLanguage::TYPE_IVEC2: {
-        return "floatBitsToInt(" + buffer + "[" + index + "].xy)";
+        return "floatBitsToInt(" + v0 + ".xy)";
     }
     case ShaderLanguage::TYPE_IVEC3: {
-        return "floatBitsToInt(" + buffer + "[" + index + "].xyz)";
+        return "floatBitsToInt(" + v0 + ".xyz)";
     }
     case ShaderLanguage::TYPE_IVEC4: {
-        return "floatBitsToInt(" + buffer + "[" + index + "].xyzw)";
+        return "floatBitsToInt(" + v0 + ".xyzw)";
     }
     case ShaderLanguage::TYPE_UINT: {
-        return "floatBitsToUint(" + buffer + "[" + index + "].x)";
+        return "floatBitsToUint(" + v0 + ".x)";
     }
     case ShaderLanguage::TYPE_UVEC2: {
-        return "floatBitsToUint(" + buffer + "[" + index + "].xy)";
+        return "floatBitsToUint(" + v0 + ".xy)";
     }
     case ShaderLanguage::TYPE_UVEC3: {
-        return "floatBitsToUint(" + buffer + "[" + index + "].xyz)";
+        return "floatBitsToUint(" + v0 + ".xyz)";
     }
     case ShaderLanguage::TYPE_UVEC4: {
-        return "floatBitsToUint(" + buffer + "[" + index + "].xyzw)";
+        return "floatBitsToUint(" + v0 + ".xyzw)";
     }
     case ShaderLanguage::TYPE_FLOAT: {
-        return "(" + buffer + "[" + index + "].x)";
+        return "(" + v0 + ".x)";
     }
     case ShaderLanguage::TYPE_VEC2: {
-        return "(" + buffer + "[" + index + "].xy)";
+        return "(" + v0 + ".xy)";
     }
     case ShaderLanguage::TYPE_VEC3: {
-        return "(" + buffer + "[" + index + "].xyz)";
+        return "(" + v0 + ".xyz)";
     }
     case ShaderLanguage::TYPE_VEC4: {
-        return "(" + buffer + "[" + index + "].xyzw)";
+        return "(" + v0 + ".xyzw)";
     }
     case ShaderLanguage::TYPE_MAT2: {
-        return "mat2(" + buffer + "[" + index + "].xy," + buffer + "[" + index + "+1u].xy)";
+        const std::string v1 = buffer + open + index + "+1u" + close;
+        return "mat2(" + v0 + ".xy," + v1 + ".xy)";
     }
     case ShaderLanguage::TYPE_MAT3: {
-        return "mat3(" + buffer + "[" + index + "].xyz," + buffer + "[" + index + "+1u].xyz," +
-               buffer + "[" + index + "+2u].xyz)";
+        const std::string v1 = buffer + open + index + "+1u" + close;
+        const std::string v2 = buffer + open + index + "+2u" + close;
+
+        return "mat3(" + v0 + ".xyz," + v1 + ".xyz," + v2 + ".xyz)";
     }
     case ShaderLanguage::TYPE_MAT4: {
-        return "mat4(" + buffer + "[" + index + "].xyzw," + buffer + "[" + index + "+1u].xyzw," +
-               buffer + "[" + index + "+2u].xyzw," + buffer + "[" + index + "+3u].xyzw)";
+        const std::string v1 = buffer + open + index + "+1u" + close;
+        const std::string v2 = buffer + open + index + "+2u" + close;
+        const std::string v3 = buffer + open + index + "+3u" + close;
+        return "mat4(" + v0 + ".xyzw," + v1 + ".xyzw," + v2 + ".xyzw," + v3 + ".xyzw)";
     }
     default: {
         RUNIC_SHADER_FAIL_V("void");
@@ -505,6 +514,12 @@ std::string ShaderCompiler::DumpNodeCode(const SL::Node *inNode, int level,
         // Stencil modes.
 
         for (int i = 0; i < std::ssize(pnode->stencilModes); i++) {
+            if (defaultActions.stencilModeDefines.contains(pnode->stencilModes[i]) &&
+                !m_UsedSmodeDefines.contains(pnode->stencilModes[i])) {
+                outGenCode.defines.push_back(defaultActions.stencilModeDefines.at(pnode->stencilModes[i]));
+                m_UsedSmodeDefines.insert(pnode->stencilModes[i]);
+            }
+
             if (actions.stencilModeValues.contains(pnode->stencilModes[i])) {
                 std::pair<int *, int> &p = actions.stencilModeValues[pnode->stencilModes[i]];
                 *p.first = p.second;
@@ -1031,14 +1046,16 @@ std::string ShaderCompiler::DumpNodeCode(const SL::Node *inNode, int level,
                                                                                 // is
                         // global variable, this means the code points to an index to the global
                         // table
-                        code = GetGlobalShaderUniformFromTypeAndIndex(
-                            defaultActions.globalBufferArrayVariable, code, u.type);
+                        code =
+                            GetGlobalShaderUniformFromTypeAndIndex(defaultActions.globalBufferArrayVariable, code,
+                                                                   u.type, defaultActions.globalBufferArrayIsTexture);
                     } else if (u.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_INSTANCE) {
                         // instance variable, index it as such
                         code = "(" + defaultActions.instanceUniformIndexVariable + "+" +
                                std::to_string(u.instanceIndex) + "u)";
-                        code = GetGlobalShaderUniformFromTypeAndIndex(
-                            defaultActions.globalBufferArrayVariable, code, u.type);
+                        code =
+                            GetGlobalShaderUniformFromTypeAndIndex(defaultActions.globalBufferArrayVariable, code,
+                                                                   u.type, defaultActions.globalBufferArrayIsTexture);
                     } else {
                         // regular uniform, index from UBO
                         code = m_Actions.baseUniformString + Mkid(vnode->name);
@@ -1151,14 +1168,16 @@ std::string ShaderCompiler::DumpNodeCode(const SL::Node *inNode, int level,
                                                                                 // is
                         // global variable, this means the code points to an index to the global
                         // table
-                        code = GetGlobalShaderUniformFromTypeAndIndex(
-                            defaultActions.globalBufferArrayVariable, code, u.type);
+                        code =
+                            GetGlobalShaderUniformFromTypeAndIndex(defaultActions.globalBufferArrayVariable, code,
+                                                                   u.type, defaultActions.globalBufferArrayIsTexture);
                     } else if (u.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_INSTANCE) {
                         // instance variable, index it as such
                         code = "(" + defaultActions.instanceUniformIndexVariable + "+" +
                                std::to_string(u.instanceIndex) + "u)";
-                        code = GetGlobalShaderUniformFromTypeAndIndex(
-                            defaultActions.globalBufferArrayVariable, code, u.type);
+                        code =
+                            GetGlobalShaderUniformFromTypeAndIndex(defaultActions.globalBufferArrayVariable, code,
+                                                                   u.type, defaultActions.globalBufferArrayIsTexture);
                     } else {
                         // regular uniform, index from UBO
                         code = m_Actions.baseUniformString + Mkid(anode->name);
@@ -1657,6 +1676,15 @@ std::string ShaderCompiler::DumpNodeCode(const SL::Node *inNode, int level,
                 code = "return;";
             }
         } else if (cfnode->flowOp == SL::FLOW_OP_DISCARD) {
+            if (defaultActions.usageDefines.contains("DISCARD") && !m_UsedNameDefines.contains("DISCARD")) {
+                std::string define = defaultActions.usageDefines.at("DISCARD");
+                if (define.starts_with("@")) {
+                    define = defaultActions.usageDefines.at(define.substr(1));
+                }
+                outGenCode.defines.push_back(define);
+                m_UsedNameDefines.insert("DISCARD");
+            }
+
             if (actions.usageFlagPointers.contains("DISCARD") &&
                 !m_UsedFlagPointers.contains("DISCARD")) {
                 *actions.usageFlagPointers["DISCARD"] = true;
@@ -1748,6 +1776,7 @@ ShaderStatus ShaderCompiler::Compile(ShaderMode mode, const std::string &code,
 
     m_UsedNameDefines.clear();
     m_UsedRmodeDefines.clear();
+    m_UsedSmodeDefines.clear();
     m_UsedFlagPointers.clear();
     m_FragmentVaryings.clear();
 

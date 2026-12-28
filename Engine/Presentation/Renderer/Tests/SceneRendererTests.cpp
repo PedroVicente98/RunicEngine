@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -287,6 +288,11 @@ TEST(SceneRenderer, MatchesGodotsImageOfTheFirstLitScene) {
 
     int largest = 0;
     const double share = MatchShare(image, reference, largest);
+    // The measurement (REN-14 on): the share within the tolerance and the largest difference, in the test's output.
+    RecordProperty("share_within_tolerance", std::to_string(share));
+    RecordProperty("largest_difference", largest);
+    std::printf("RUNIC: first lit scene against Godot's image: %.3f%% of the pixels within %d/255, largest %d/255\n",
+                share * 100.0, kChannelTolerance, largest);
     if (share < kRequiredMatch) {
         SaveForInspection(image, scene.viewport);
     }

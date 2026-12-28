@@ -1,7 +1,7 @@
 # Renderer › Tests/References
 
 Reference scenes (REN-3; RunicDocs › Godot-derived code › Godot itself is the reference). Each folder is a Godot
-project that the **official Godot 4.7.2 binary** renders. The Runic test builds the same scene and compares its image
+project that the **official Godot 4.8 binary** renders (4.7.2 until REN-14 rendered them again). The Runic test builds the same scene and compares its image
 with Godot's: 99% of the pixels must be within 8/255 on every channel (the owner's tolerance, 2026-12-11).
 
 | Folder | Scene | Test |
@@ -18,9 +18,11 @@ Each folder holds:
 To render a scene again (after changing it, or for a new Godot version):
 
 ```sh
-GODOT=<Godot_v4.7.2-stable_linux.x86_64> DISPLAY=<an X display, e.g. an Xvfb> \
+GODOT=<Godot_v4.8-stable_linux.x86_64> DISPLAY=<an X display, e.g. an Xvfb> \
 VK_DRIVER_FILES=<Mesa's lvp_icd.json> ./render_reference.sh first_lit_scene first_lit_scene/reference.png
 ```
 
 The references here were rendered on lavapipe (Mesa's CPU Vulkan driver), so they do not depend on a GPU vendor. Godot's
-own NVIDIA render of `first_lit_scene` matches its lavapipe one on 99.997% of the pixels.
+own NVIDIA render of `first_lit_scene` matches its lavapipe one on 99.997% of the pixels (4.7.2). Godot 4.8's lavapipe
+image is within 8/255 of 4.7.2's on every pixel (79.5% identical); Runic's lavapipe image is within 1/255 of 4.8's on
+every pixel, its NVIDIA image within 8/255 on 99.997% (28 December 2026; the test prints its share each run).

@@ -146,6 +146,7 @@ constexpr NamedText kRenames[] = {
     {"ATTENUATION", "attenuation_highp"},
     {"DIFFUSE_LIGHT", "diffuse_light_highp"},
     {"SPECULAR_LIGHT", "specular_light_highp"},
+    {"STREAMING_LOD", "streaming_lod"}, // 4.8
 };
 
 constexpr NamedText kUsageDefines[] = {
@@ -194,6 +195,10 @@ constexpr NamedText kUsageDefines[] = {
     {"MODEL_MATRIX", "#define MODEL_MATRIX_USED\n"},
     {"POINT_SIZE", "#define POINT_SIZE_USED\n"},
     {"POINT_COORD", "#define POINT_COORD_USED\n"},
+    // 4.8: what the texture streaming early-depth rules read.
+    {"DISCARD", "#define DISCARD_USED\n"},
+    {"DEPTH", "#define DEPTH_USED\n"},
+    {"STREAMING_LOD", "#define STREAMING_LOD_USED\n"},
 };
 
 constexpr NamedText kRenderModeDefines[] = {
@@ -219,6 +224,16 @@ constexpr NamedText kRenderModeDefines[] = {
     {"debug_shadow_splits", "#define DEBUG_DRAW_PSSM_SPLITS\n"},
     {"fog_disabled", "#define FOG_DISABLED\n"},
     {"specular_occlusion_disabled", "#define SPECULAR_OCCLUSION_DISABLED\n"},
+    // 4.8.
+    {"depth_draw_never", "#define DEPTH_DRAW_NEVER_USED\n"},
+    {"depth_draw_always", "#define DEPTH_DRAW_ALWAYS_USED\n"},
+    {"depth_test_disabled", "#define DEPTH_TEST_DISABLED_USED\n"},
+};
+
+// 4.8: the stencil modes that write.
+constexpr NamedText kStencilModeDefines[] = {
+    {"write", "#define STENCIL_WRITE_USED\n"},
+    {"write_depth_fail", "#define STENCIL_WRITE_USED\n"},
 };
 
 constexpr std::string_view kTemplatePath = "forward_clustered/scene_forward_clustered.glsl";
@@ -234,6 +249,12 @@ constexpr int kRoughnessLayers = 8;
 constexpr int kSdfgiOctahedronSize = 6; // SDFGI::LIGHTPROBE_OCT_SIZE
 constexpr int kMaxDirectionalLights = 8;
 constexpr int kMaxLightmaps = 8;
+// 4.8's project settings, at their defaults: rendering/lights_and_shadows/multi_bounce_occlusion/enabled,
+// rendering/textures/streaming/enabled (the texture streaming module is not ported: REN-6 checkpoint 6) and
+// rendering/driver/depth_prepass/enable.
+constexpr bool kMultiBounceOcclusion = false;
+constexpr bool kTextureStreaming = false;
+constexpr bool kDepthPrepassEnabled = true;
 
 // The variants Stage A compiles (Godot's SHADER_VERSION_DEPTH_PASS and the color pass without flags).
 constexpr const char *kVariantDefines[SceneShaderForwardClustered::PIPELINE_VERSION_MAX] = {
@@ -332,6 +353,15 @@ std::string GeneralDefines() {
     defines += "\n#define USE_RADIANCE_OCTMAP_ARRAY \n";
     defines += std::format("\n#define SDFGI_OCT_SIZE {}\n", kSdfgiOctahedronSize);
     defines += std::format("\n#define MAX_DIRECTIONAL_LIGHT_DATA_STRUCTS {}\n", kMaxDirectionalLights);
+    if (kMultiBounceOcclusion) {
+        defines += "\n#define MULTI_BOUNCE_OCCLUSION_ENABLED\n";
+    }
+    if (kTextureStreaming) {
+        defines += "\n#define TEXTURE_STREAMING\n";
+        if (kDepthPrepassEnabled) {
+            defines += "\n#define TEXTURE_STREAMING_DEPTH_PREPASS\n";
+        }
+    }
     defines += std::format("\n#define MAX_LIGHTMAP_TEXTURES {}\n", kMaxLightmaps);
     defines += std::format("\n#define MAX_LIGHTMAPS {}\n", kMaxLightmaps);
     defines += std::format("\n#define MATERIAL_UNIFORM_SET {}\n", SceneShaderForwardClustered::kMaterialUniformSet);
@@ -549,6 +579,9 @@ Core::Result<void> SceneShaderForwardClustered::Initialize(const TextureStorage 
     }
     for (const NamedText &row : kRenderModeDefines) {
         m_Actions.renderModeDefines[row.name] = row.text;
+    }
+    for (const NamedText &row : kStencilModeDefines) {
+        m_Actions.stencilModeDefines[row.name] = row.text;
     }
     m_Actions.baseTextureBindingIndex = kBaseTextureBindingIndex;
     m_Actions.textureLayoutSet = int(kMaterialUniformSet);

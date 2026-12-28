@@ -105,6 +105,7 @@ class ShaderCompiler {
     struct DefaultIdentifierActions {
         std::unordered_map<std::string, std::string> renames;
         std::unordered_map<std::string, std::string> renderModeDefines;
+        std::unordered_map<std::string, std::string> stencilModeDefines;
         std::unordered_map<std::string, std::string> usageDefines;
         std::unordered_map<std::string, std::string> customSamplers;
         ShaderLanguage::TextureFilter defaultFilter = ShaderLanguage::TextureFilter::FILTER_NEAREST;
@@ -113,6 +114,7 @@ class ShaderCompiler {
         int textureLayoutSet = 0;
         std::string baseUniformString;
         std::string globalBufferArrayVariable;
+        bool globalBufferArrayIsTexture = false; // 4.8: read the global table through a function, buffer(index)
         std::string instanceUniformIndexVariable;
         std::uint32_t baseVaryingIndex = 0;
         bool applyLuminanceMultiplier = false;
@@ -142,6 +144,7 @@ class ShaderCompiler {
     std::unordered_set<std::string> m_UsedNameDefines;
     std::unordered_set<std::string> m_UsedFlagPointers;
     std::unordered_set<std::string> m_UsedRmodeDefines;
+    std::unordered_set<std::string> m_UsedSmodeDefines;
     std::unordered_set<std::string> m_InternalFunctions;
     std::unordered_set<std::string> m_FragmentVaryings;
 

@@ -306,6 +306,9 @@ ShaderTypes::ShaderTypes() {
     m_ShaderModes[SHADER_SPATIAL].functions["fragment"].builtIns["ALPHA_TEXTURE_COORDINATE"] =
         ShaderLanguage::TYPE_VEC2;
 
+    // texture streaming
+    m_ShaderModes[SHADER_SPATIAL].functions["fragment"].builtIns["STREAMING_LOD"] = ShaderLanguage::TYPE_FLOAT;
+
     m_ShaderModes[SHADER_SPATIAL].functions["light"].builtIns["MODEL_MATRIX"] =
         constt(ShaderLanguage::TYPE_MAT4);
     m_ShaderModes[SHADER_SPATIAL].functions["light"].builtIns["VIEW_MATRIX"] =
@@ -408,11 +411,11 @@ ShaderTypes::ShaderTypes() {
     m_ShaderModes[SHADER_CANVAS_ITEM].functions["global"].builtIns["TIME"] =
         constt(ShaderLanguage::TYPE_FLOAT);
     m_ShaderModes[SHADER_CANVAS_ITEM].functions["constants"].builtIns["PI"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
+        constvt(ShaderLanguage::TYPE_FLOAT, {piScalar});
     m_ShaderModes[SHADER_CANVAS_ITEM].functions["constants"].builtIns["TAU"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
+        constvt(ShaderLanguage::TYPE_FLOAT, {tauScalar});
     m_ShaderModes[SHADER_CANVAS_ITEM].functions["constants"].builtIns["E"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
+        constvt(ShaderLanguage::TYPE_FLOAT, {eScalar});
 
     m_ShaderModes[SHADER_CANVAS_ITEM].functions["vertex"].builtIns["VERTEX"] =
         ShaderLanguage::TYPE_VEC2;
@@ -572,11 +575,11 @@ ShaderTypes::ShaderTypes() {
     m_ShaderModes[SHADER_PARTICLES].functions["global"].builtIns["TIME"] =
         constt(ShaderLanguage::TYPE_FLOAT);
     m_ShaderModes[SHADER_PARTICLES].functions["constants"].builtIns["PI"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
+        constvt(ShaderLanguage::TYPE_FLOAT, {piScalar});
     m_ShaderModes[SHADER_PARTICLES].functions["constants"].builtIns["TAU"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
+        constvt(ShaderLanguage::TYPE_FLOAT, {tauScalar});
     m_ShaderModes[SHADER_PARTICLES].functions["constants"].builtIns["E"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
+        constvt(ShaderLanguage::TYPE_FLOAT, {eScalar});
 
     m_ShaderModes[SHADER_PARTICLES].functions["start"].builtIns["COLOR"] =
         ShaderLanguage::TYPE_VEC4;
@@ -737,12 +740,9 @@ ShaderTypes::ShaderTypes() {
 
     m_ShaderModes[SHADER_SKY].functions["global"].builtIns["TIME"] =
         constt(ShaderLanguage::TYPE_FLOAT);
-    m_ShaderModes[SHADER_SKY].functions["constants"].builtIns["PI"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
-    m_ShaderModes[SHADER_SKY].functions["constants"].builtIns["TAU"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
-    m_ShaderModes[SHADER_SKY].functions["constants"].builtIns["E"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
+    m_ShaderModes[SHADER_SKY].functions["constants"].builtIns["PI"] = constvt(ShaderLanguage::TYPE_FLOAT, {piScalar});
+    m_ShaderModes[SHADER_SKY].functions["constants"].builtIns["TAU"] = constvt(ShaderLanguage::TYPE_FLOAT, {tauScalar});
+    m_ShaderModes[SHADER_SKY].functions["constants"].builtIns["E"] = constvt(ShaderLanguage::TYPE_FLOAT, {eScalar});
     m_ShaderModes[SHADER_SKY].functions["global"].builtIns["POSITION"] =
         constt(ShaderLanguage::TYPE_VEC3);
     m_ShaderModes[SHADER_SKY].functions["global"].builtIns["RADIANCE"] =
@@ -823,12 +823,9 @@ ShaderTypes::ShaderTypes() {
 
     m_ShaderModes[SHADER_FOG].functions["global"].builtIns["TIME"] =
         constt(ShaderLanguage::TYPE_FLOAT);
-    m_ShaderModes[SHADER_FOG].functions["constants"].builtIns["PI"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
-    m_ShaderModes[SHADER_FOG].functions["constants"].builtIns["TAU"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
-    m_ShaderModes[SHADER_FOG].functions["constants"].builtIns["E"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
+    m_ShaderModes[SHADER_FOG].functions["constants"].builtIns["PI"] = constvt(ShaderLanguage::TYPE_FLOAT, {piScalar});
+    m_ShaderModes[SHADER_FOG].functions["constants"].builtIns["TAU"] = constvt(ShaderLanguage::TYPE_FLOAT, {tauScalar});
+    m_ShaderModes[SHADER_FOG].functions["constants"].builtIns["E"] = constvt(ShaderLanguage::TYPE_FLOAT, {eScalar});
 
     m_ShaderModes[SHADER_FOG].functions["fog"].builtIns["WORLD_POSITION"] =
         constt(ShaderLanguage::TYPE_VEC3);
@@ -847,11 +844,11 @@ ShaderTypes::ShaderTypes() {
     m_ShaderModes[SHADER_TEXTURE_BLIT].functions["global"].builtIns["TIME"] =
         constt(ShaderLanguage::TYPE_FLOAT);
     m_ShaderModes[SHADER_TEXTURE_BLIT].functions["constants"].builtIns["PI"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
+        constvt(ShaderLanguage::TYPE_FLOAT, {piScalar});
     m_ShaderModes[SHADER_TEXTURE_BLIT].functions["constants"].builtIns["TAU"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
+        constvt(ShaderLanguage::TYPE_FLOAT, {tauScalar});
     m_ShaderModes[SHADER_TEXTURE_BLIT].functions["constants"].builtIns["E"] =
-        constt(ShaderLanguage::TYPE_FLOAT);
+        constvt(ShaderLanguage::TYPE_FLOAT, {eScalar});
 
     m_ShaderModes[SHADER_TEXTURE_BLIT].functions["blit"].builtIns["FRAGCOORD"] =
         constt(ShaderLanguage::TYPE_VEC4);
@@ -875,7 +872,7 @@ ShaderTypes::ShaderTypes() {
     // Texture Blit Modes
     {
         m_ShaderModes[SHADER_TEXTURE_BLIT].modes.push_back(
-            {"blend", "mix", "add", "sub", "mul", "disabled"});
+            {"blend", "mix", "add", "sub", "mul", "disabled", "premul_alpha"});
     }
 
     // In the order of ShaderMode.
