@@ -59,7 +59,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 and 2 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included, with the device and the graph on Godot's driver); next: step 3, the device whole | step 1: c77dc3e; step 2: (this commit) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 and 2 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included, with the device and the graph on Godot's driver); next: step 3, the device whole | step 1: c77dc3e; step 2: 0d57f3b |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
