@@ -29,7 +29,7 @@ work). Commits are the contract's and the code's.
 | Slice | Package or checkpoint | Status | Commits |
 | --- | --- | --- | --- |
 | 14a · New Godot base | MATH-2 | Done | e0ba5f0 |
-|  | REN-14 | Done | a6a8a40, REN14PART2 |
+|  | REN-14 | Done | a6a8a40, 701bf0c |
 |  | IMP-3 | Not started | |
 | | Slice check: seven presets, runnable result, note | Not started | |
 | 14b · The Godot port | IMP-4 | Not started | |
