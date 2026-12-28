@@ -13,7 +13,9 @@ is not in `main` yet. RunicDocs' changes go to its own branch `phase/b`.
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** MATH-2 (read its row and the Godot files the port map lists for it, then its contract).
+**Next step:** REN-14. The eight shaders of its Origin table merge cleanly by three-way merge (Godot 4.7.2 as the
+base, Runic's file, Godot 4.8); then the C++ side of their data (scene data, instance data, lightmaps, the DFG
+format, the new bindings 37 and 38), hunk by hunk, then the references rendered again by Godot 4.8.
 
 The first session (28 December 2026) is done: RunicDocs' `phase/b` was cut from `docs/godot-4.8-port` with the owner's
 unpushed commits brought in (below), `checks.catalog_sync` passes, and the `debug` tests pass, 753 of 753, with the GPU and
@@ -26,8 +28,8 @@ work). Commits are the contract's and the code's.
 
 | Slice | Package or checkpoint | Status | Commits |
 | --- | --- | --- | --- |
-| 14a · New Godot base | MATH-2 | Not started | |
-|  | REN-14 | Not started | |
+| 14a · New Godot base | MATH-2 | Done | e0ba5f0 |
+|  | REN-14 | In progress: reading the 4.8 diff (the shaders merge clean; the C++ side next) | |
 |  | IMP-3 | Not started | |
 | | Slice check: seven presets, runnable result, note | Not started | |
 | 14b · The Godot port | IMP-4 | Not started | |
@@ -110,6 +112,8 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   presentation blocks, the editor also ignores SIGTERM (only SIGKILL stops it): to be looked at with the render thread.
 - **The references' tools:** `setup.sh` reports Xvfb and lavapipe missing system-wide; the run uses the private copies
   Phase A unpacked and checked (`~/.cache/runic-xvfb`, `~/.cache/runic-lavapipe`), no sudo needed.
+- **MATH-2 landed as one commit** (contract and code together; provisional): the package is small and its contract
+  does not build without its code.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
