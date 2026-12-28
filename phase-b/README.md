@@ -13,8 +13,27 @@ is not in `main` yet. RunicDocs' changes go to its own branch `phase/b`.
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage: RunicDocs › Godot port map › "REN-6 ·
-checkpoint 1" lists its Godot files; read each whole, then the loop (contract, reference, code, compare, check, record).
+**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 2 below (step 1 is done).
+RunicDocs › Godot port map › "REN-6 · checkpoint 1" lists its Godot files (about 50,000 lines not yet ported), so
+the checkpoint goes in seven steps, each read whole, built and checked on the three presets and committed on its own
+(provisional split, Open items); the checkpoint's reference scenes and the comparison close it:
+
+1. The device's common types: `rendering_device_commons`, `rendering_device_enums`.
+2. The driver interface with the Vulkan driver whole (an interface method needs its driver in the same commit):
+   `rendering_device_driver`, `rendering_context_driver`, `rendering_device_driver_vulkan`,
+   `rendering_context_driver_vulkan`, `rendering_shader_container_vulkan`, `vulkan_hooks`, `godot_vulkan`.
+3. The device whole: `rendering_device`, `rendering_device_graph`, `rendering_shader_container`,
+   `rendering_shader_library`, `multi_uma_buffer`.
+4. The shader side: `shader_rd`, `shader_include_db`, and what the shader language, compiler, preprocessor and types
+   still miss (global shader uniforms, includes).
+5. Storage: `texture_storage`, `material_storage`, `mesh_storage` (LODs and the shadow mesh from IMP-4, blend shapes,
+   multimesh), `utilities`, `forward_id_storage`, `render_scene_buffers_rd`, `render_data_rd`, `render_scene_data_rd`,
+   the uniform-set, framebuffer and pipeline caches, `instance_uniforms`, the `storage/` bases.
+6. The scene renderer: `renderer_scene_render(_rd)`, the rest of `render_forward_clustered` and
+   `scene_shader_forward_clustered`, `renderer_compositor(_rd)`, `renderer_viewport`, `scene/resources/material`, the
+   remaining shaders (`best_fit_normal`, `samplers_inc`, `tex_blit`).
+7. The checkpoint's reference scenes in Godot 4.8 (texture types and formats, materials, meshes with LODs) and the
+   comparison; the parity rows; the issue comment.
 
 The first session (28 December 2026) is done: RunicDocs' `phase/b` was cut from `docs/godot-4.8-port` with the owner's
 unpushed commits brought in (below), `checks.catalog_sync` passes, and the `debug` tests pass, 753 of 753, with the GPU and
@@ -32,7 +51,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | Not started | |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: step 1 done (the device's common types); step 2 next | step 1: (this commit) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -152,6 +171,10 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   construction. Removing it is one line of the Importer's CMakeLists.txt.
 - **The import cache's format is 3 (provisional):** meshes gained their LODs and shadow surfaces, so every asset
   imports again once.
+- **REN-6 checkpoint 1 goes in seven steps (provisional):** the checkpoint is a commit with its reference in
+  RunicDocs; its files are about 50,000 lines still to port, so each step (Next step's list) is its own commit that
+  builds and passes, and the checkpoint's reference and comparison come in the last. One commit for the whole
+  checkpoint is the other way; the steps can be squashed only by the owner (no force-push in a run).
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
@@ -163,6 +186,7 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 | The same on a GPU | 99.997% against 4.7.2's | 99.997% within 8/255 | the reference (rendered on lavapipe) | NVIDIA, 28 December 2026 |
 | Importing the test project again (IMP-3; its glTF and the Importer's three test images) | 4 imported | 4 imported (the cache's format 2); the mesh and the DXT5 texture the same bytes, the two DXT1 textures changed (no dithering) | — | 28 December 2026 |
 | Mesh LODs at import (IMP-4), against Godot 4.8's `generate_lods` and its scene import | none | eleven reference meshes: every level bit for bit (4 to 7 each); a glb's import: vertices, indices, LODs and shadow mesh equal to Godot's (WobblySphere 4 levels, HardBox 3) | the reference | 28 December 2026 |
+| Device common types (REN-6 checkpoint 1, step 1): formats and their size queries | 23 formats | Godot's 232, every size, block, mipmap, depth and plane query equal to Godot's table; 781 tests on debug, ci-gcc and ci-clang | the reference (its source tables) | 28 December 2026 |
 | Culling, 10,000 and 50,000 instances | | | | |
 
 ## Hours

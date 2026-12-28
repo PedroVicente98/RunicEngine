@@ -279,6 +279,39 @@ Changes in the debug layer and the view modes (REN-4):
   indices with no barrier (synchronization validation: read after write). `RenderGraphTest.EveryReaderOfAWriteWaitsForItEvenWhenReorderedFirst`
   reproduces it on the recording driver. Readers in one level still share one barrier.
 
+## The device's common types (REN-6 checkpoint 1, step 1)
+
+Godot's `rendering_device_commons.h` and `.cpp` are ported whole: `Public/RenderDeviceTypes.hpp` holds every enum
+and state of the header in Runic names, and `Source/Device/DeviceCommons.cpp` the format queries and name tables of
+the `.cpp`.
+
+- **Formats:** Godot's 232 data formats in its order (`DataFormat`, Vulkan's formats in Runic case), with
+  `Undefined` in the place of `DATA_FORMAT_MAX`; the Vulkan driver maps them through Godot's `RD_TO_VK_FORMAT`. The
+  size queries are Godot's: `FormatPixelSize`, `FormatBlockDimensions`, `FormatBlockByteSize`,
+  `FormatPixelsShifted`, `ImageFormatRequiredSize`, `ImageRequiredMipmaps`, `FormatHasDepth`, `FormatHasStencil`,
+  `FormatPlaneCount`, `FormatVertexSize`, and the names (`FormatName`, `TextureTypeName`, `ShaderStageName`). Godot's
+  quirks stay: `D32_SFLOAT_S8_UINT` has 5 bytes ("// ?" in Godot), the unsupported ASTC sizes count as 4 x 4 blocks,
+  and an unhandled format reports itself and counts 1 byte. `FormatBytes` and `IsDepthFormat` are gone.
+- **Enums in Godot's order and values:** texture types (1D and 1D arrays added), samples, usage bits (at Godot's
+  positions: storage atomic, CPU read, input and VRS attachments, transient, depth resolve added), swizzles, slice
+  types, sampler repeat (mirror clamp to edge) and the six border colors, the shader stages (tessellation and ray
+  tracing) with `ShaderStages` at `1 << stage`, the shader languages and SPIR-V versions, the 13 uniform types, the
+  11 primitives, the stencil and logic operations, the 19 blend factors (equal to Vulkan's), pipeline types, dynamic
+  states, the acceleration structure flags, driver resources, limits, features, subgroup operations and the driver
+  workarounds.
+- **States:** `PipelineRasterizationState`, `PipelineMultisampleState`, `PipelineDepthStencilState` and
+  `PipelineColorBlendState` (with `CreateDisabled` and `CreateBlend`), as Godot has them; `SamplerSpec` gains
+  `unnormalizedUvw`.
+- **Not taken:** `VectorView` (Godot's view over its containers is `std::span` here), the class's `Object` base, and
+  Godot's deprecated Vulkan aliases of `DriverResource`.
+- **Later in the checkpoint:** the render pipeline takes these states in step 3 (`rendering_device`), where it keeps
+  its flattened `RenderPipelineSpec` until then. The device makes the new uniform types (texel buffers, input
+  attachments, dynamic buffers, acceleration structures) in steps 2 and 3. `ShaderUniform`'s length and texture
+  format and `ShaderReflection`'s other fields (fragment outputs, pipeline type, multiview, dynamic buffers, compute
+  local size, specialization constants by stage) come with `rendering_shader_container` in step 3.
+- **Check:** `Tests/DeviceCommonsTests.cpp` (6 tests) checks the tables against Godot 4.8's values, read from its
+  source: they are data, so Godot's table is the reference.
+
 ## The 4.7.2 to 4.8 changes (REN-14)
 
 REN-14 took Godot 4.8's changes to every file the Renderer derives from (RunicDocs › Godot port map): the diff of each
@@ -318,6 +351,7 @@ The reference image was rendered again by the official Godot 4.8 binary.
 | REN-4 | Debug drawing on the Runic renderer: Core's DebugGeometry (CORE-3) drawn batched with depth-tested and overlay materials; toggled layers; the basic view modes (wireframe, overdraw, unshaded) and the draw counters | Every debug shape and text draws batched in one frame; layers and view modes toggle; the counters show objects, primitives and draw calls | **Implemented** (Phase A, slice 5): `DebugLayerTest.*` (11 tests since slice 11) (shapes and text batched, depth and overlay, opacity, text, cached meshes, a hidden layer, the physics geometry as its own layer (slice 11, for EDT-3), the three view modes, the render info), the render info of the first lit scene in `SceneRenderer.*`, `DeviceResources.DrawsOnlyInsideTheScissor` and `AWireframePipelineDrawsEdges`, `OffscreenScreen.ShowsASceneRendererTarget`; 81 tests in `RunicRendererTests` pass with validation (synchronization included) clean on Intel (Mesa), NVIDIA and lavapipe |
 | REN-5 | Presenter into the renderer: the presenter's change lists go straight into storage by RenderInstanceId; instances keep 64-bit positions per cell, with one camera-relative offset per visible cell each frame; no rebase | 50,000 static instances cost nothing per frame unless they change; a 20 km walk shows no jitter and no hitch; the cost per changed instance is measured and recorded | **Implemented** (Phase A, slice 8): `CellOffsets.*` (3) and `Presenter.*` (10) in `Tests/PresenterTests.cpp` pass with validation clean (slice 12 added a mesh instance in its cell 8,600 km out and mirrored, drawing as at the origin); RunicClient's `programs.runic_client_moving` draws the moving entities 20 km out from the RenderFrame alone, and `programs.runic_client_cooked` draws cooked meshes in their cells. Measurements below |
 | REN-14 | Godot 4.8: the 4.7.2 to 4.8 changes of every file the Renderer derives from | Each change in the code Runic took is ported or named with its slice; the first lit scene matches Godot 4.8's image within the tolerance | **Implemented** (Phase B, slice 14a): the table above; 7 new tests; the first lit scene against Godot 4.8's image: 100% of the pixels within 8/255 on lavapipe (largest difference 1/255), 99.997% on NVIDIA |
+| REN-6 | Godot 4.8's rendering whole, in seven checkpoints (RunicDocs › Godot port map › REN-6) | Each checkpoint's Godot files are ported whole and its reference scenes match Godot 4.8 within the tolerance | **In progress** (Phase B, slice 14b): checkpoint 1, step 1 (the device's common types) done; the steps are in RunicEngine's `phase-b/README.md` |
 
 ## Measurements (REN-5)
 

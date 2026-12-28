@@ -19,7 +19,8 @@ set(_runic_bake_sources
     Bake/Main.cpp
     Source/Shaders/GlslCompiler.cpp
     Source/Shaders/ShaderTemplate.cpp
-    Source/Shaders/ShaderStrings.cpp)
+    Source/Shaders/ShaderStrings.cpp
+    Source/Device/DeviceCommons.cpp)
 add_executable(runic_shader_bake ${_runic_bake_sources})
 set_target_properties(runic_shader_bake PROPERTIES OUTPUT_NAME runic-shader-bake)
 target_include_directories(runic_shader_bake PRIVATE

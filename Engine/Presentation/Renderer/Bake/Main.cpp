@@ -112,17 +112,8 @@ std::string PascalCase(std::string_view name) {
     return pascal;
 }
 
-std::string_view StageEnumerator(ShaderStage stage) {
-    switch (stage) {
-    case ShaderStage::Vertex:
-        return "Vertex";
-    case ShaderStage::Fragment:
-        return "Fragment";
-    case ShaderStage::Compute:
-        return "Compute";
-    }
-    return {};
-}
+// The enumerator a generated header names a stage by (ShaderStage's own name, Godot's SHADER_STAGE_NAMES).
+std::string_view StageEnumerator(ShaderStage stage) { return ShaderStageName(stage); }
 
 std::string DefinesText(std::string_view variant) {
     std::string text;

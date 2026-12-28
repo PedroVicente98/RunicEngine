@@ -39,6 +39,7 @@
 #include <array>
 #include <cstring>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <string>
 
@@ -145,55 +146,252 @@ template <class T> T *As(std::uint64_t id) { return reinterpret_cast<T *>(id); }
 template <class T> std::uint64_t IdOf(T *object) { return reinterpret_cast<std::uint64_t>(object); }
 template <class T> std::uint64_t HandleId(T handle) { return reinterpret_cast<std::uint64_t>(handle); }
 
+// Godot's RD_TO_VK_FORMAT (rendering_device_driver_vulkan.cpp): DataFormat in order.
+constexpr std::array<VkFormat, kDataFormatCount> kRdToVkFormat = {
+    VK_FORMAT_R4G4_UNORM_PACK8,
+    VK_FORMAT_R4G4B4A4_UNORM_PACK16,
+    VK_FORMAT_B4G4R4A4_UNORM_PACK16,
+    VK_FORMAT_R5G6B5_UNORM_PACK16,
+    VK_FORMAT_B5G6R5_UNORM_PACK16,
+    VK_FORMAT_R5G5B5A1_UNORM_PACK16,
+    VK_FORMAT_B5G5R5A1_UNORM_PACK16,
+    VK_FORMAT_A1R5G5B5_UNORM_PACK16,
+    VK_FORMAT_R8_UNORM,
+    VK_FORMAT_R8_SNORM,
+    VK_FORMAT_R8_USCALED,
+    VK_FORMAT_R8_SSCALED,
+    VK_FORMAT_R8_UINT,
+    VK_FORMAT_R8_SINT,
+    VK_FORMAT_R8_SRGB,
+    VK_FORMAT_R8G8_UNORM,
+    VK_FORMAT_R8G8_SNORM,
+    VK_FORMAT_R8G8_USCALED,
+    VK_FORMAT_R8G8_SSCALED,
+    VK_FORMAT_R8G8_UINT,
+    VK_FORMAT_R8G8_SINT,
+    VK_FORMAT_R8G8_SRGB,
+    VK_FORMAT_R8G8B8_UNORM,
+    VK_FORMAT_R8G8B8_SNORM,
+    VK_FORMAT_R8G8B8_USCALED,
+    VK_FORMAT_R8G8B8_SSCALED,
+    VK_FORMAT_R8G8B8_UINT,
+    VK_FORMAT_R8G8B8_SINT,
+    VK_FORMAT_R8G8B8_SRGB,
+    VK_FORMAT_B8G8R8_UNORM,
+    VK_FORMAT_B8G8R8_SNORM,
+    VK_FORMAT_B8G8R8_USCALED,
+    VK_FORMAT_B8G8R8_SSCALED,
+    VK_FORMAT_B8G8R8_UINT,
+    VK_FORMAT_B8G8R8_SINT,
+    VK_FORMAT_B8G8R8_SRGB,
+    VK_FORMAT_R8G8B8A8_UNORM,
+    VK_FORMAT_R8G8B8A8_SNORM,
+    VK_FORMAT_R8G8B8A8_USCALED,
+    VK_FORMAT_R8G8B8A8_SSCALED,
+    VK_FORMAT_R8G8B8A8_UINT,
+    VK_FORMAT_R8G8B8A8_SINT,
+    VK_FORMAT_R8G8B8A8_SRGB,
+    VK_FORMAT_B8G8R8A8_UNORM,
+    VK_FORMAT_B8G8R8A8_SNORM,
+    VK_FORMAT_B8G8R8A8_USCALED,
+    VK_FORMAT_B8G8R8A8_SSCALED,
+    VK_FORMAT_B8G8R8A8_UINT,
+    VK_FORMAT_B8G8R8A8_SINT,
+    VK_FORMAT_B8G8R8A8_SRGB,
+    VK_FORMAT_A8B8G8R8_UNORM_PACK32,
+    VK_FORMAT_A8B8G8R8_SNORM_PACK32,
+    VK_FORMAT_A8B8G8R8_USCALED_PACK32,
+    VK_FORMAT_A8B8G8R8_SSCALED_PACK32,
+    VK_FORMAT_A8B8G8R8_UINT_PACK32,
+    VK_FORMAT_A8B8G8R8_SINT_PACK32,
+    VK_FORMAT_A8B8G8R8_SRGB_PACK32,
+    VK_FORMAT_A2R10G10B10_UNORM_PACK32,
+    VK_FORMAT_A2R10G10B10_SNORM_PACK32,
+    VK_FORMAT_A2R10G10B10_USCALED_PACK32,
+    VK_FORMAT_A2R10G10B10_SSCALED_PACK32,
+    VK_FORMAT_A2R10G10B10_UINT_PACK32,
+    VK_FORMAT_A2R10G10B10_SINT_PACK32,
+    VK_FORMAT_A2B10G10R10_UNORM_PACK32,
+    VK_FORMAT_A2B10G10R10_SNORM_PACK32,
+    VK_FORMAT_A2B10G10R10_USCALED_PACK32,
+    VK_FORMAT_A2B10G10R10_SSCALED_PACK32,
+    VK_FORMAT_A2B10G10R10_UINT_PACK32,
+    VK_FORMAT_A2B10G10R10_SINT_PACK32,
+    VK_FORMAT_R16_UNORM,
+    VK_FORMAT_R16_SNORM,
+    VK_FORMAT_R16_USCALED,
+    VK_FORMAT_R16_SSCALED,
+    VK_FORMAT_R16_UINT,
+    VK_FORMAT_R16_SINT,
+    VK_FORMAT_R16_SFLOAT,
+    VK_FORMAT_R16G16_UNORM,
+    VK_FORMAT_R16G16_SNORM,
+    VK_FORMAT_R16G16_USCALED,
+    VK_FORMAT_R16G16_SSCALED,
+    VK_FORMAT_R16G16_UINT,
+    VK_FORMAT_R16G16_SINT,
+    VK_FORMAT_R16G16_SFLOAT,
+    VK_FORMAT_R16G16B16_UNORM,
+    VK_FORMAT_R16G16B16_SNORM,
+    VK_FORMAT_R16G16B16_USCALED,
+    VK_FORMAT_R16G16B16_SSCALED,
+    VK_FORMAT_R16G16B16_UINT,
+    VK_FORMAT_R16G16B16_SINT,
+    VK_FORMAT_R16G16B16_SFLOAT,
+    VK_FORMAT_R16G16B16A16_UNORM,
+    VK_FORMAT_R16G16B16A16_SNORM,
+    VK_FORMAT_R16G16B16A16_USCALED,
+    VK_FORMAT_R16G16B16A16_SSCALED,
+    VK_FORMAT_R16G16B16A16_UINT,
+    VK_FORMAT_R16G16B16A16_SINT,
+    VK_FORMAT_R16G16B16A16_SFLOAT,
+    VK_FORMAT_R32_UINT,
+    VK_FORMAT_R32_SINT,
+    VK_FORMAT_R32_SFLOAT,
+    VK_FORMAT_R32G32_UINT,
+    VK_FORMAT_R32G32_SINT,
+    VK_FORMAT_R32G32_SFLOAT,
+    VK_FORMAT_R32G32B32_UINT,
+    VK_FORMAT_R32G32B32_SINT,
+    VK_FORMAT_R32G32B32_SFLOAT,
+    VK_FORMAT_R32G32B32A32_UINT,
+    VK_FORMAT_R32G32B32A32_SINT,
+    VK_FORMAT_R32G32B32A32_SFLOAT,
+    VK_FORMAT_R64_UINT,
+    VK_FORMAT_R64_SINT,
+    VK_FORMAT_R64_SFLOAT,
+    VK_FORMAT_R64G64_UINT,
+    VK_FORMAT_R64G64_SINT,
+    VK_FORMAT_R64G64_SFLOAT,
+    VK_FORMAT_R64G64B64_UINT,
+    VK_FORMAT_R64G64B64_SINT,
+    VK_FORMAT_R64G64B64_SFLOAT,
+    VK_FORMAT_R64G64B64A64_UINT,
+    VK_FORMAT_R64G64B64A64_SINT,
+    VK_FORMAT_R64G64B64A64_SFLOAT,
+    VK_FORMAT_B10G11R11_UFLOAT_PACK32,
+    VK_FORMAT_E5B9G9R9_UFLOAT_PACK32,
+    VK_FORMAT_D16_UNORM,
+    VK_FORMAT_X8_D24_UNORM_PACK32,
+    VK_FORMAT_D32_SFLOAT,
+    VK_FORMAT_S8_UINT,
+    VK_FORMAT_D16_UNORM_S8_UINT,
+    VK_FORMAT_D24_UNORM_S8_UINT,
+    VK_FORMAT_D32_SFLOAT_S8_UINT,
+    VK_FORMAT_BC1_RGB_UNORM_BLOCK,
+    VK_FORMAT_BC1_RGB_SRGB_BLOCK,
+    VK_FORMAT_BC1_RGBA_UNORM_BLOCK,
+    VK_FORMAT_BC1_RGBA_SRGB_BLOCK,
+    VK_FORMAT_BC2_UNORM_BLOCK,
+    VK_FORMAT_BC2_SRGB_BLOCK,
+    VK_FORMAT_BC3_UNORM_BLOCK,
+    VK_FORMAT_BC3_SRGB_BLOCK,
+    VK_FORMAT_BC4_UNORM_BLOCK,
+    VK_FORMAT_BC4_SNORM_BLOCK,
+    VK_FORMAT_BC5_UNORM_BLOCK,
+    VK_FORMAT_BC5_SNORM_BLOCK,
+    VK_FORMAT_BC6H_UFLOAT_BLOCK,
+    VK_FORMAT_BC6H_SFLOAT_BLOCK,
+    VK_FORMAT_BC7_UNORM_BLOCK,
+    VK_FORMAT_BC7_SRGB_BLOCK,
+    VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK,
+    VK_FORMAT_ETC2_R8G8B8_SRGB_BLOCK,
+    VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK,
+    VK_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK,
+    VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK,
+    VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK,
+    VK_FORMAT_EAC_R11_UNORM_BLOCK,
+    VK_FORMAT_EAC_R11_SNORM_BLOCK,
+    VK_FORMAT_EAC_R11G11_UNORM_BLOCK,
+    VK_FORMAT_EAC_R11G11_SNORM_BLOCK,
+    VK_FORMAT_ASTC_4x4_UNORM_BLOCK,
+    VK_FORMAT_ASTC_4x4_SRGB_BLOCK,
+    VK_FORMAT_ASTC_5x4_UNORM_BLOCK,
+    VK_FORMAT_ASTC_5x4_SRGB_BLOCK,
+    VK_FORMAT_ASTC_5x5_UNORM_BLOCK,
+    VK_FORMAT_ASTC_5x5_SRGB_BLOCK,
+    VK_FORMAT_ASTC_6x5_UNORM_BLOCK,
+    VK_FORMAT_ASTC_6x5_SRGB_BLOCK,
+    VK_FORMAT_ASTC_6x6_UNORM_BLOCK,
+    VK_FORMAT_ASTC_6x6_SRGB_BLOCK,
+    VK_FORMAT_ASTC_8x5_UNORM_BLOCK,
+    VK_FORMAT_ASTC_8x5_SRGB_BLOCK,
+    VK_FORMAT_ASTC_8x6_UNORM_BLOCK,
+    VK_FORMAT_ASTC_8x6_SRGB_BLOCK,
+    VK_FORMAT_ASTC_8x8_UNORM_BLOCK,
+    VK_FORMAT_ASTC_8x8_SRGB_BLOCK,
+    VK_FORMAT_ASTC_10x5_UNORM_BLOCK,
+    VK_FORMAT_ASTC_10x5_SRGB_BLOCK,
+    VK_FORMAT_ASTC_10x6_UNORM_BLOCK,
+    VK_FORMAT_ASTC_10x6_SRGB_BLOCK,
+    VK_FORMAT_ASTC_10x8_UNORM_BLOCK,
+    VK_FORMAT_ASTC_10x8_SRGB_BLOCK,
+    VK_FORMAT_ASTC_10x10_UNORM_BLOCK,
+    VK_FORMAT_ASTC_10x10_SRGB_BLOCK,
+    VK_FORMAT_ASTC_12x10_UNORM_BLOCK,
+    VK_FORMAT_ASTC_12x10_SRGB_BLOCK,
+    VK_FORMAT_ASTC_12x12_UNORM_BLOCK,
+    VK_FORMAT_ASTC_12x12_SRGB_BLOCK,
+    VK_FORMAT_G8B8G8R8_422_UNORM,
+    VK_FORMAT_B8G8R8G8_422_UNORM,
+    VK_FORMAT_G8_B8_R8_3PLANE_420_UNORM,
+    VK_FORMAT_G8_B8R8_2PLANE_420_UNORM,
+    VK_FORMAT_G8_B8_R8_3PLANE_422_UNORM,
+    VK_FORMAT_G8_B8R8_2PLANE_422_UNORM,
+    VK_FORMAT_G8_B8_R8_3PLANE_444_UNORM,
+    VK_FORMAT_R10X6_UNORM_PACK16,
+    VK_FORMAT_R10X6G10X6_UNORM_2PACK16,
+    VK_FORMAT_R10X6G10X6B10X6A10X6_UNORM_4PACK16,
+    VK_FORMAT_G10X6B10X6G10X6R10X6_422_UNORM_4PACK16,
+    VK_FORMAT_B10X6G10X6R10X6G10X6_422_UNORM_4PACK16,
+    VK_FORMAT_G10X6_B10X6_R10X6_3PLANE_420_UNORM_3PACK16,
+    VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16,
+    VK_FORMAT_G10X6_B10X6_R10X6_3PLANE_422_UNORM_3PACK16,
+    VK_FORMAT_G10X6_B10X6R10X6_2PLANE_422_UNORM_3PACK16,
+    VK_FORMAT_G10X6_B10X6_R10X6_3PLANE_444_UNORM_3PACK16,
+    VK_FORMAT_R12X4_UNORM_PACK16,
+    VK_FORMAT_R12X4G12X4_UNORM_2PACK16,
+    VK_FORMAT_R12X4G12X4B12X4A12X4_UNORM_4PACK16,
+    VK_FORMAT_G12X4B12X4G12X4R12X4_422_UNORM_4PACK16,
+    VK_FORMAT_B12X4G12X4R12X4G12X4_422_UNORM_4PACK16,
+    VK_FORMAT_G12X4_B12X4_R12X4_3PLANE_420_UNORM_3PACK16,
+    VK_FORMAT_G12X4_B12X4R12X4_2PLANE_420_UNORM_3PACK16,
+    VK_FORMAT_G12X4_B12X4_R12X4_3PLANE_422_UNORM_3PACK16,
+    VK_FORMAT_G12X4_B12X4R12X4_2PLANE_422_UNORM_3PACK16,
+    VK_FORMAT_G12X4_B12X4_R12X4_3PLANE_444_UNORM_3PACK16,
+    VK_FORMAT_G16B16G16R16_422_UNORM,
+    VK_FORMAT_B16G16R16G16_422_UNORM,
+    VK_FORMAT_G16_B16_R16_3PLANE_420_UNORM,
+    VK_FORMAT_G16_B16R16_2PLANE_420_UNORM,
+    VK_FORMAT_G16_B16_R16_3PLANE_422_UNORM,
+    VK_FORMAT_G16_B16R16_2PLANE_422_UNORM,
+    VK_FORMAT_G16_B16_R16_3PLANE_444_UNORM,
+    VK_FORMAT_ASTC_4x4_SFLOAT_BLOCK,
+    VK_FORMAT_ASTC_5x4_SFLOAT_BLOCK,
+    VK_FORMAT_ASTC_5x5_SFLOAT_BLOCK,
+    VK_FORMAT_ASTC_6x5_SFLOAT_BLOCK,
+    VK_FORMAT_ASTC_6x6_SFLOAT_BLOCK,
+    VK_FORMAT_ASTC_8x5_SFLOAT_BLOCK,
+    VK_FORMAT_ASTC_8x6_SFLOAT_BLOCK,
+    VK_FORMAT_ASTC_8x8_SFLOAT_BLOCK,
+    VK_FORMAT_ASTC_10x5_SFLOAT_BLOCK,
+    VK_FORMAT_ASTC_10x6_SFLOAT_BLOCK,
+    VK_FORMAT_ASTC_10x8_SFLOAT_BLOCK,
+    VK_FORMAT_ASTC_10x10_SFLOAT_BLOCK,
+    VK_FORMAT_ASTC_12x10_SFLOAT_BLOCK,
+    VK_FORMAT_ASTC_12x12_SFLOAT_BLOCK,
+};
+
 VkFormat ToVk(DataFormat format) {
-    switch (format) {
-    case DataFormat::Undefined: return VK_FORMAT_UNDEFINED;
-    case DataFormat::R8G8B8A8Unorm: return VK_FORMAT_R8G8B8A8_UNORM;
-    case DataFormat::R8G8B8A8Srgb: return VK_FORMAT_R8G8B8A8_SRGB;
-    case DataFormat::B8G8R8A8Unorm: return VK_FORMAT_B8G8R8A8_UNORM;
-    case DataFormat::B8G8R8A8Srgb: return VK_FORMAT_B8G8R8A8_SRGB;
-    case DataFormat::R16G16B16A16Sfloat: return VK_FORMAT_R16G16B16A16_SFLOAT;
-    case DataFormat::R32Uint: return VK_FORMAT_R32_UINT;
-    case DataFormat::R32Sfloat: return VK_FORMAT_R32_SFLOAT;
-    case DataFormat::R32G32Sfloat: return VK_FORMAT_R32G32_SFLOAT;
-    case DataFormat::R32G32B32Sfloat: return VK_FORMAT_R32G32B32_SFLOAT;
-    case DataFormat::R32G32B32A32Sfloat: return VK_FORMAT_R32G32B32A32_SFLOAT;
-    case DataFormat::D32Sfloat: return VK_FORMAT_D32_SFLOAT;
-    case DataFormat::D16Unorm:
-        return VK_FORMAT_D16_UNORM;
-    case DataFormat::R8Unorm:
-        return VK_FORMAT_R8_UNORM;
-    case DataFormat::R8G8Unorm:
-        return VK_FORMAT_R8G8_UNORM;
-    case DataFormat::R16Unorm:
-        return VK_FORMAT_R16_UNORM;
-    case DataFormat::R16Sfloat:
-        return VK_FORMAT_R16_SFLOAT;
-    case DataFormat::R16G16Unorm:
-        return VK_FORMAT_R16G16_UNORM;
-    case DataFormat::R16G16Sfloat:
-        return VK_FORMAT_R16G16_SFLOAT;
-    case DataFormat::R16G16B16A16Unorm:
-        return VK_FORMAT_R16G16B16A16_UNORM;
-    case DataFormat::A2B10G10R10UnormPack32:
-        return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
-    case DataFormat::R32G32Uint:
-        return VK_FORMAT_R32G32_UINT;
-    case DataFormat::R32G32B32A32Uint:
-        return VK_FORMAT_R32G32B32A32_UINT;
-    }
-    return VK_FORMAT_UNDEFINED;
+    const auto index = static_cast<std::size_t>(format);
+    return index < kDataFormatCount ? kRdToVkFormat[index] : VK_FORMAT_UNDEFINED;
 }
 
+// The DataFormat of a Vulkan format (a surface's), Undefined when the table has none.
 DataFormat FromVk(VkFormat format) {
-    switch (format) {
-    case VK_FORMAT_R8G8B8A8_UNORM: return DataFormat::R8G8B8A8Unorm;
-    case VK_FORMAT_R8G8B8A8_SRGB: return DataFormat::R8G8B8A8Srgb;
-    case VK_FORMAT_B8G8R8A8_UNORM: return DataFormat::B8G8R8A8Unorm;
-    case VK_FORMAT_B8G8R8A8_SRGB: return DataFormat::B8G8R8A8Srgb;
-    case VK_FORMAT_R16G16B16A16_SFLOAT: return DataFormat::R16G16B16A16Sfloat;
-    default: return DataFormat::Undefined;
-    }
+    const auto found = std::find(kRdToVkFormat.begin(), kRdToVkFormat.end(), format);
+    return found == kRdToVkFormat.end() ? DataFormat::Undefined
+                                        : static_cast<DataFormat>(std::distance(kRdToVkFormat.begin(), found));
 }
 
 VkImageLayout ToVk(TextureLayout layout) {
@@ -280,51 +478,79 @@ VkAccessFlags ToVk(BarrierAccess access) {
     return flags;
 }
 
-VkShaderStageFlagBits ToVk(ShaderStage stage) {
-    switch (stage) {
-    case ShaderStage::Vertex: return VK_SHADER_STAGE_VERTEX_BIT;
-    case ShaderStage::Fragment: return VK_SHADER_STAGE_FRAGMENT_BIT;
-    case ShaderStage::Compute: return VK_SHADER_STAGE_COMPUTE_BIT;
-    }
-    return VK_SHADER_STAGE_VERTEX_BIT;
-}
+// Godot's RD_STAGE_TO_VK_SHADER_STAGE_BITS: ShaderStage in order.
+constexpr std::array<VkShaderStageFlagBits, kShaderStageCount> kRdStageToVkShaderStageBits = {
+    VK_SHADER_STAGE_VERTEX_BIT,
+    VK_SHADER_STAGE_FRAGMENT_BIT,
+    VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
+    VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT,
+    VK_SHADER_STAGE_COMPUTE_BIT,
+    VK_SHADER_STAGE_RAYGEN_BIT_KHR,
+    VK_SHADER_STAGE_ANY_HIT_BIT_KHR,
+    VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR,
+    VK_SHADER_STAGE_MISS_BIT_KHR,
+    VK_SHADER_STAGE_INTERSECTION_BIT_KHR,
+};
+
+VkShaderStageFlagBits ToVk(ShaderStage stage) { return kRdStageToVkShaderStageBits[static_cast<std::size_t>(stage)]; }
 
 VkShaderStageFlags ToVk(ShaderStages stages) {
     VkShaderStageFlags flags = 0;
-    if (HasAll(stages, ShaderStages::Vertex)) {
-        flags |= VK_SHADER_STAGE_VERTEX_BIT;
-    }
-    if (HasAll(stages, ShaderStages::Fragment)) {
-        flags |= VK_SHADER_STAGE_FRAGMENT_BIT;
-    }
-    if (HasAll(stages, ShaderStages::Compute)) {
-        flags |= VK_SHADER_STAGE_COMPUTE_BIT;
+    for (std::size_t i = 0; i < kShaderStageCount; i++) {
+        if (HasAll(stages, StageBit(static_cast<ShaderStage>(i)))) {
+            flags |= kRdStageToVkShaderStageBits[i];
+        }
     }
     return flags;
 }
 
+// The descriptor type of each UniformType, as Godot's uniform_set_create writes them.
 VkDescriptorType ToVk(UniformType type) {
     switch (type) {
-    case UniformType::UniformBuffer: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    case UniformType::StorageBuffer: return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    case UniformType::StorageImage: return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     case UniformType::Sampler: return VK_DESCRIPTOR_TYPE_SAMPLER;
-    case UniformType::Texture: return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     case UniformType::SamplerWithTexture: return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    case UniformType::Texture:
+        return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    case UniformType::StorageImage:
+        return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    case UniformType::TextureBuffer:
+    case UniformType::SamplerWithTextureBuffer:
+        return VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
+    case UniformType::ImageBuffer:
+        return VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
+    case UniformType::UniformBuffer:
+        return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    case UniformType::StorageBuffer:
+        return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    case UniformType::InputAttachment:
+        return VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+    case UniformType::UniformBufferDynamic:
+        return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+    case UniformType::StorageBufferDynamic:
+        return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+    case UniformType::AccelerationStructure:
+        return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
     }
     return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 }
 
-VkPrimitiveTopology ToVk(PrimitiveTopology topology) {
-    switch (topology) {
-    case PrimitiveTopology::Points: return VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-    case PrimitiveTopology::Lines: return VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
-    case PrimitiveTopology::LineStrip: return VK_PRIMITIVE_TOPOLOGY_LINE_STRIP;
-    case PrimitiveTopology::Triangles: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    case PrimitiveTopology::TriangleStrip: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
-    }
-    return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-}
+// Godot's RD_TO_VK_PRIMITIVE: PrimitiveTopology in order.
+constexpr std::array<VkPrimitiveTopology, static_cast<std::size_t>(PrimitiveTopology::TesselationPatch) + 1>
+    kRdToVkPrimitive = {
+        VK_PRIMITIVE_TOPOLOGY_POINT_LIST,
+        VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
+        VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY,
+        VK_PRIMITIVE_TOPOLOGY_LINE_STRIP,
+        VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY,
+        VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+        VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY,
+        VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,
+        VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP_WITH_ADJACENCY,
+        VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,
+        VK_PRIMITIVE_TOPOLOGY_PATCH_LIST,
+};
+
+VkPrimitiveTopology ToVk(PrimitiveTopology topology) { return kRdToVkPrimitive[static_cast<std::size_t>(topology)]; }
 
 VkCullModeFlags ToVk(CullMode cull) {
     switch (cull) {
@@ -412,25 +638,28 @@ VkCompareOp ToVk(CompareOp op) {
     return VK_COMPARE_OP_ALWAYS;
 }
 
-VkBlendFactor ToVk(BlendFactor factor) {
-    switch (factor) {
-    case BlendFactor::Zero:
-        return VK_BLEND_FACTOR_ZERO;
-    case BlendFactor::One:
-        return VK_BLEND_FACTOR_ONE;
-    case BlendFactor::SrcAlpha:
-        return VK_BLEND_FACTOR_SRC_ALPHA;
-    case BlendFactor::OneMinusSrcAlpha:
-        return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-    case BlendFactor::DstAlpha:
-        return VK_BLEND_FACTOR_DST_ALPHA;
-    case BlendFactor::OneMinusDstAlpha:
-        return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
-    case BlendFactor::DstColor:
-        return VK_BLEND_FACTOR_DST_COLOR;
-    }
-    return VK_BLEND_FACTOR_ONE;
-}
+// Godot's BlendFactor is VkBlendFactor, value for value.
+static_assert(static_cast<int>(BlendFactor::Zero) == VK_BLEND_FACTOR_ZERO);
+static_assert(static_cast<int>(BlendFactor::One) == VK_BLEND_FACTOR_ONE);
+static_assert(static_cast<int>(BlendFactor::SrcColor) == VK_BLEND_FACTOR_SRC_COLOR);
+static_assert(static_cast<int>(BlendFactor::OneMinusSrcColor) == VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR);
+static_assert(static_cast<int>(BlendFactor::DstColor) == VK_BLEND_FACTOR_DST_COLOR);
+static_assert(static_cast<int>(BlendFactor::OneMinusDstColor) == VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR);
+static_assert(static_cast<int>(BlendFactor::SrcAlpha) == VK_BLEND_FACTOR_SRC_ALPHA);
+static_assert(static_cast<int>(BlendFactor::OneMinusSrcAlpha) == VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
+static_assert(static_cast<int>(BlendFactor::DstAlpha) == VK_BLEND_FACTOR_DST_ALPHA);
+static_assert(static_cast<int>(BlendFactor::OneMinusDstAlpha) == VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA);
+static_assert(static_cast<int>(BlendFactor::ConstantColor) == VK_BLEND_FACTOR_CONSTANT_COLOR);
+static_assert(static_cast<int>(BlendFactor::OneMinusConstantColor) == VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR);
+static_assert(static_cast<int>(BlendFactor::ConstantAlpha) == VK_BLEND_FACTOR_CONSTANT_ALPHA);
+static_assert(static_cast<int>(BlendFactor::OneMinusConstantAlpha) == VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA);
+static_assert(static_cast<int>(BlendFactor::SrcAlphaSaturate) == VK_BLEND_FACTOR_SRC_ALPHA_SATURATE);
+static_assert(static_cast<int>(BlendFactor::Src1Color) == VK_BLEND_FACTOR_SRC1_COLOR);
+static_assert(static_cast<int>(BlendFactor::OneMinusSrc1Color) == VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR);
+static_assert(static_cast<int>(BlendFactor::Src1Alpha) == VK_BLEND_FACTOR_SRC1_ALPHA);
+static_assert(static_cast<int>(BlendFactor::OneMinusSrc1Alpha) == VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA);
+
+VkBlendFactor ToVk(BlendFactor factor) { return static_cast<VkBlendFactor>(factor); }
 
 VkBlendOp ToVk(BlendOp op) {
     switch (op) {
@@ -460,28 +689,44 @@ VkSamplerAddressMode ToVk(SamplerRepeat repeat) {
         return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     case SamplerRepeat::ClampToBorder:
         return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    case SamplerRepeat::MirrorClampToEdge:
+        return VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE;
     }
     return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 }
 
 VkBorderColor ToVk(SamplerBorderColor color) {
     switch (color) {
-    case SamplerBorderColor::TransparentBlack:
+    case SamplerBorderColor::FloatTransparentBlack:
         return VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
-    case SamplerBorderColor::OpaqueBlack:
+    case SamplerBorderColor::IntTransparentBlack:
+        return VK_BORDER_COLOR_INT_TRANSPARENT_BLACK;
+    case SamplerBorderColor::FloatOpaqueBlack:
         return VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
-    case SamplerBorderColor::OpaqueWhite:
+    case SamplerBorderColor::IntOpaqueBlack:
+        return VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+    case SamplerBorderColor::FloatOpaqueWhite:
         return VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+    case SamplerBorderColor::IntOpaqueWhite:
+        return VK_BORDER_COLOR_INT_OPAQUE_WHITE;
     }
     return VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
 }
 
-VkImageType ImageTypeOf(TextureType type) {
-    return type == TextureType::Texture3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
-}
+// Godot's RD_TEX_TYPE_TO_VK_IMG_TYPE: TextureType in order.
+constexpr std::array<VkImageType, kTextureTypeCount> kRdTexTypeToVkImgType = {
+    VK_IMAGE_TYPE_1D, VK_IMAGE_TYPE_2D, VK_IMAGE_TYPE_3D, VK_IMAGE_TYPE_2D,
+    VK_IMAGE_TYPE_1D, VK_IMAGE_TYPE_2D, VK_IMAGE_TYPE_2D,
+};
+
+VkImageType ImageTypeOf(TextureType type) { return kRdTexTypeToVkImgType[static_cast<std::size_t>(type)]; }
 
 VkImageViewType ToVk(TextureType type) {
     switch (type) {
+    case TextureType::Texture1D:
+        return VK_IMAGE_VIEW_TYPE_1D;
+    case TextureType::Texture1DArray:
+        return VK_IMAGE_VIEW_TYPE_1D_ARRAY;
     case TextureType::Texture2D:
         return VK_IMAGE_VIEW_TYPE_2D;
     case TextureType::Texture2DArray:
@@ -720,7 +965,7 @@ DriverTextureId VulkanDriver::TextureCreate(const TextureSpec &spec) {
     auto *texture = new Texture();
     texture->format = ToVk(spec.format);
     texture->size = spec.size;
-    texture->depth = IsDepthFormat(spec.format);
+    texture->depth = FormatHasDepth(spec.format);
 
     VkImageCreateInfo imageInfo = VulkanStruct<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
     imageInfo.imageType = ImageTypeOf(spec.type);
@@ -818,6 +1063,7 @@ DriverSamplerId VulkanDriver::SamplerCreate(const SamplerSpec &spec) {
     info.minLod = spec.minLod;
     info.maxLod = spec.maxLod;
     info.borderColor = ToVk(spec.borderColor);
+    info.unnormalizedCoordinates = spec.unnormalizedUvw ? VK_TRUE : VK_FALSE;
     auto *sampler = new Sampler();
     if (m_Vk.vkCreateSampler(m_Device, &info, nullptr, &sampler->handle) != VK_SUCCESS) {
         delete sampler;
@@ -1159,7 +1405,7 @@ DriverRenderPassId VulkanDriver::RenderPassCreate(std::span<const RenderPassAtta
         description.initialLayout = ToVk(attachment.initialLayout);
         description.finalLayout = ToVk(attachment.finalLayout);
         descriptions.push_back(description);
-        if (IsDepthFormat(attachment.format)) {
+        if (FormatHasDepth(attachment.format)) {
             depthReference = {i, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
             hasDepth = true;
         } else {

@@ -54,6 +54,8 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 
 | Runic file | Godot file |
 | --- | --- |
+| `Public/RenderDeviceTypes.hpp`, `Source/Device/DeviceCommons.cpp` | `servers/rendering/rendering_device_commons.h`, `.cpp` |
+| `Public/RenderDevice.hpp` | `servers/rendering/rendering_device.h`, `rendering_device_enums.h` (DeviceKind) |
 | `Source/Device/DeviceDriver.hpp` | `servers/rendering/rendering_device_driver.h` |
 | `Source/Device/RenderGraph.hpp`, `RenderGraph.cpp` | `servers/rendering/rendering_device_graph.h`, `.cpp` |
 | `Source/Device/RenderDevice.cpp`, `DeviceResources.hpp` | `servers/rendering/rendering_device.h`, `.cpp` |

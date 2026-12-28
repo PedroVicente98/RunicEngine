@@ -118,7 +118,8 @@ bool TextureStorage::Initialize() {
     depth.size = {kDefaultTextureSize, kDefaultTextureSize};
     depth.usage = TextureUsage::Sampling | TextureUsage::DepthStencilAttachment | TextureUsage::CanUpdate;
     depth.name = kDefaultDepthName;
-    const std::vector<std::uint8_t> zeros(kDefaultTextureSize * kDefaultTextureSize * FormatBytes(depth.format), kNone);
+    const std::vector<std::uint8_t> zeros(kDefaultTextureSize * kDefaultTextureSize * FormatPixelSize(depth.format),
+                                          kNone);
     depth.initialData = {AsBytes(zeros)};
     m_Defaults[DEFAULT_DEPTH] = m_Device.CreateTexture(depth);
     return static_cast<bool>(m_Defaults[DEFAULT_DEPTH]);

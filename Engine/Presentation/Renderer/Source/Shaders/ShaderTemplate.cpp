@@ -339,6 +339,14 @@ std::vector<TemplateStageSource> ShaderTemplate::Build(const TemplateCode &code)
                 case ShaderStage::Compute:
                     glsl += code.computeGlobals;
                     break;
+                case ShaderStage::TesselationControl:
+                case ShaderStage::TesselationEvaluation:
+                case ShaderStage::Raygen:
+                case ShaderStage::AnyHit:
+                case ShaderStage::ClosestHit:
+                case ShaderStage::Miss:
+                case ShaderStage::Intersection:
+                    break; // their globals come with ShaderRD's ray tracing stages: REN-6 checkpoint 1, step 4
                 }
                 break;
             case Chunk::TYPE_CODE:

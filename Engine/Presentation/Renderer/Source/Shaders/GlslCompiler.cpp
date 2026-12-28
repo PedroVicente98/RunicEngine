@@ -36,6 +36,7 @@
 #include <glslang/Public/ShaderLang.h>
 #include <glslang/SPIRV/GlslangToSpv.h>
 
+#include <array>
 #include <charconv>
 #include <mutex>
 
@@ -58,17 +59,13 @@ constexpr int kOneString = 1;
 constexpr std::string_view kErrorPrefix = "ERROR: ";
 constexpr char kFieldSeparator = ':';
 
-EShLanguage ToGlslang(ShaderStage stage) {
-    switch (stage) {
-    case ShaderStage::Vertex:
-        return EShLangVertex;
-    case ShaderStage::Fragment:
-        return EShLangFragment;
-    case ShaderStage::Compute:
-        return EShLangCompute;
-    }
-    return EShLangVertex;
-}
+// Godot's stage table (modules/glslang/register_types.cpp, compile_glslang_shader): ShaderStage in order.
+constexpr std::array<EShLanguage, kShaderStageCount> kGlslangStages = {
+    EShLangVertex, EShLangFragment, EShLangTessControl, EShLangTessEvaluation, EShLangCompute,
+    EShLangRayGen, EShLangAnyHit,   EShLangClosestHit,  EShLangMiss,           EShLangIntersect,
+};
+
+EShLanguage ToGlslang(ShaderStage stage) { return kGlslangStages[static_cast<std::size_t>(stage)]; }
 
 // glslang keeps process-wide tables: initialized once, for every thread (Godot does it at startup).
 void InitializeGlslang() {

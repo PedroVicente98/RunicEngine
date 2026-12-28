@@ -55,23 +55,6 @@ using Usage = RenderGraph::ResourceUsage;
 
 namespace {
 
-// Godot's TEXTURE_TYPE_NAMES, for the types Runic has.
-std::string_view TextureTypeName(TextureType type) {
-    switch (type) {
-    case TextureType::Texture2D:
-        return "2D";
-    case TextureType::Texture2DArray:
-        return "2DArray";
-    case TextureType::Texture3D:
-        return "3D";
-    case TextureType::TextureCube:
-        return "Cube";
-    case TextureType::TextureCubeArray:
-        return "CubeArray";
-    }
-    return {};
-}
-
 constexpr bool kReorderCommands = true; // Godot's RENDER_GRAPH_REORDER
 constexpr bool kFullBarriers = false;   // Godot's RENDER_GRAPH_FULL_BARRIERS, a debugging aid
 // A swapchain keeps one image more than the frames in flight, so acquiring rarely waits.
@@ -147,6 +130,14 @@ Usage UsageOf(const UniformBinding &binding) {
         return Usage::TextureSample;
     case UniformType::Sampler:
         break; // a sampler is no graph resource
+    case UniformType::TextureBuffer:
+    case UniformType::SamplerWithTextureBuffer:
+    case UniformType::ImageBuffer:
+    case UniformType::InputAttachment:
+    case UniformType::UniformBufferDynamic:
+    case UniformType::StorageBufferDynamic:
+    case UniformType::AccelerationStructure:
+        break; // the device makes no such uniform yet: REN-6 checkpoint 1, step 3 (rendering_device)
     }
     return Usage::None;
 }
@@ -168,7 +159,7 @@ std::vector<SamplerId> SamplersOf(const Uniform &uniform) {
 // The pixels of one layer of a texture's first mipmap.
 std::uint64_t LayerBytes(const TextureSpec &spec) {
     const std::uint64_t slices = spec.type == TextureType::Texture3D ? spec.depth : 1;
-    return std::uint64_t{spec.size.width} * spec.size.height * slices * FormatBytes(spec.format);
+    return std::uint64_t{spec.size.width} * spec.size.height * slices * FormatPixelSize(spec.format);
 }
 
 std::uint32_t TextureLayers(const TextureSpec &spec) { return spec.arrayLayers; }
@@ -596,7 +587,7 @@ TextureId RenderDevice::CreateTexture(const TextureSpec &spec) {
     d.driver->SetObjectName(ObjectKind::Texture, driver.id, spec.name);
     auto tracker = std::make_unique<RenderGraph::ResourceTracker>();
     tracker->textureDriverId = driver;
-    tracker->depth = IsDepthFormat(spec.format);
+    tracker->depth = FormatHasDepth(spec.format);
     const TextureId id{d.textures.Insert(DeviceTexture{driver, std::move(stored), std::move(tracker), {}, {}})};
     for (std::uint32_t layer = 0; layer < spec.initialData.size(); ++layer) {
         (void)UpdateTexture(id, layer, spec.initialData[layer]);
@@ -672,7 +663,7 @@ Core::Result<void> RenderDevice::UpdateTexture(TextureId id, std::uint32_t layer
     d.driver->BufferUnmap(staging);
     const std::uint32_t slices = texture->spec.type == TextureType::Texture3D ? texture->spec.depth : 1;
     const RenderGraph::RecordedBufferToTextureCopy copy{
-        staging, {kBufferStart, texture->spec.size, IsDepthFormat(texture->spec.format), layer, slices}};
+        staging, {kBufferStart, texture->spec.size, FormatHasDepth(texture->spec.format), layer, slices}};
     d.graph->AddTextureUpdate(texture->driver, texture->tracker.get(), {&copy, kOneItem});
     VulkanDriver *driver = d.driver.get();
     DeferFree(d, [driver, staging] { driver->BufferFree(staging); });
@@ -717,7 +708,7 @@ std::vector<std::byte> RenderDevice::GetTextureData(TextureId id, std::uint32_t 
     }
     const std::uint32_t slices = texture->spec.type == TextureType::Texture3D ? texture->spec.depth : 1;
     d.graph->AddTextureGetData(texture->driver, texture->tracker.get(), readback,
-                               {kBufferStart, size, IsDepthFormat(texture->spec.format), layer, slices});
+                               {kBufferStart, size, FormatHasDepth(texture->spec.format), layer, slices});
     Flush();
     std::vector<std::byte> data(bytes);
     std::memcpy(data.data(), d.driver->BufferMap(readback), bytes);
@@ -987,7 +978,7 @@ FramebufferId RenderDevice::CreateFramebuffer(const FramebufferSpec &spec) {
             RUNIC_LOG_ERROR("RUNIC: renderer: framebuffer {}: attachments differ in size", spec.name);
             return {};
         }
-        const bool depth = IsDepthFormat(texture->spec.format);
+        const bool depth = FormatHasDepth(texture->spec.format);
         const TextureUsage needed = depth ? TextureUsage::DepthStencilAttachment : TextureUsage::ColorAttachment;
         if (!HasAll(texture->spec.usage, needed) || (depth && i + 1 != spec.attachments.size())) {
             RUNIC_LOG_ERROR("RUNIC: renderer: framebuffer {}: attachment {} is not an attachment texture (depth last)",
@@ -1237,8 +1228,8 @@ DrawListId RenderDevice::DrawListBegin(FramebufferId id, AttachmentLoad load, st
             RUNIC_LOG_ERROR("RUNIC: renderer: DrawListBegin: an attachment of the framebuffer was freed");
             continue;
         }
-        d.graph->AddDrawListUsage(tracker, IsDepthFormat(texture->spec.format) ? Usage::AttachmentDepthStencilReadWrite
-                                                                               : Usage::AttachmentColorReadWrite);
+        d.graph->AddDrawListUsage(tracker, FormatHasDepth(texture->spec.format) ? Usage::AttachmentDepthStencilReadWrite
+                                                                                : Usage::AttachmentColorReadWrite);
     }
     d.graph->AddDrawListSetViewport(region);
     d.graph->AddDrawListSetScissor(region);

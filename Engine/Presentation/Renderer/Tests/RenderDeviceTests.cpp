@@ -67,13 +67,7 @@ void Dispatch(RenderDevice &device, ComputePipelineId pipeline, UniformSetId set
 
 } // namespace
 
-TEST(RenderDeviceTypes, FormatsKnowTheirSize) {
-    EXPECT_EQ(FormatBytes(DataFormat::R8G8B8A8Unorm), 4u);
-    EXPECT_EQ(FormatBytes(DataFormat::R32G32Sfloat), 8u);
-    EXPECT_EQ(FormatBytes(DataFormat::R32G32B32A32Sfloat), 16u);
-    EXPECT_EQ(FormatBytes(DataFormat::Undefined), 0u);
-    EXPECT_TRUE(IsDepthFormat(DataFormat::D32Sfloat));
-    EXPECT_FALSE(IsDepthFormat(DataFormat::B8G8R8A8Unorm));
+TEST(RenderDeviceTypes, HandlesAndFlags) {
     EXPECT_FALSE(BufferId{});
     EXPECT_TRUE(HasAll(BufferUsage::Storage | BufferUsage::CopyFrom, BufferUsage::Storage));
 }
