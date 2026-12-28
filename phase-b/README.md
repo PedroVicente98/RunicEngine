@@ -7,6 +7,14 @@ development (Engine). This file only holds where the run is.
 The branch `phase/b` was cut on 26 December 2026 from `stage-a-part-2` (225572a), which holds the finished Phase A and
 is not in `main` yet. RunicDocs' changes go to its own branch `phase/b`.
 
+**The owner's directive of 28 December 2026** replaces the run's stops and adds to its rules: the run goes on until the
+owner says stop, through the whole Godot port (ray tracing included), and then cuts a new branch from `phase/b` for the
+rest of the Engine (its APIs and foundation, in the roadmap's order, starting with a 500-player battle benchmark on
+Flecs and Jolt); it takes every decision alone and records each with the alternatives it left out; each repository
+keeps only `main`, `phase/a` and `phase/b`; and RunicDocs' `main` › Active development shows the run live (state,
+timeline, decisions, problems, metrics, commits). Work that does not build yet is committed as a patch under
+`phase-b/wip-<package>/`, which no build reads, instead of on a package branch.
+
 ## Start here
 
 1. `phase-b/setup.sh` (Godot's source and binary, the tools).
@@ -51,7 +59,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: step 1 done (the device's common types); step 2 next | step 1: c77dc3e |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: step 1 done (the device's common types); step 2 in progress: Godot's Vulkan driver ported through line 6354 (render pipelines) in `phase-b/wip-ren6-step2/p1–p12.cpp`, the rest of the step's files in `phase-b/wip-ren6-step2/step2.patch` (neither is built); next: ray tracing (Godot line 6354) to the end, then the parts become `VulkanDriver.cpp`, the patch is applied, the callers follow, build | step 1: c77dc3e |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -98,7 +106,7 @@ work). Commits are the contract's and the code's.
 | | Slice check: seven presets, runnable result, note | Not started | |
 | 23 · Animated characters | IMP-2 | Not started | |
 |  | COOK-5 | Not started | |
-|  | **Stop: ask the owner how the graph binds to the ECS** | — | |
+|  | How the graph binds to the ECS: decided by the run and recorded (the owner's directive of 28 December 2026 replaced this stop) | Not started | |
 |  | ANIM-2 | Not started | |
 |  | CLI-5 | Not started | |
 |  | REN-9 | Not started | |
@@ -175,6 +183,11 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   RunicDocs; its files are about 50,000 lines still to port, so each step (Next step's list) is its own commit that
   builds and passes, and the checkpoint's reference and comparison come in the last. One commit for the whole
   checkpoint is the other way; the steps can be squashed only by the owner (no force-push in a run).
+- **Unbuilt work is a patch on `phase/b` (provisional):** RunicDocs › Continuous development puts work that does not
+  build yet on a branch named after the package; the owner's rule of 28 December 2026 (three branches per repository)
+  excludes that, and a commit that does not build would break the rule that every commit builds and passes. So the
+  unfinished step is committed under `phase-b/wip-<package>/` (its new parts as files, its changes to existing files as
+  one patch), which no build reads, and the step's own commit applies it and removes the folder.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
