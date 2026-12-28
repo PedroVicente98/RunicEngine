@@ -96,9 +96,8 @@ Mat4 ComposeTransform(const Vec3 &translation, const Quat &rotation, const Vec3 
 inline Vec3 TransformPoint(const Mat4 &m, const Vec3 &p) { return Vec3(m * Vec4(p, 1.0f)); }
 inline Vec3 TransformDirection(const Mat4 &m, const Vec3 &d) { return Vec3(m * Vec4(d, 0.0f)); }
 
-// Approximate comparison within kEpsilon, scaled by the larger magnitude (Godot's is_equal_approx).
-bool IsEqualApprox(float a, float b);
-bool IsEqualApprox(const Vec3 &a, const Vec3 &b);
-inline bool IsZeroApprox(float a) { return a < kEpsilon && a > -kEpsilon; }
-
 } // namespace Runic::Math
+
+// Approximate comparison (IsEqualApprox, IsZeroApprox): derived from Godot, so in its own file with
+// Godot's header; included here so every user of Math.hpp has it.
+#include "Approx.hpp"

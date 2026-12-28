@@ -1,4 +1,4 @@
-// MATH-1: AABB, Plane, Ray, Rect and Frustum (algorithms derived from Godot 4.7.2's core/math).
+// MATH-1: AABB, Plane, Ray, Rect and Frustum (algorithms derived from Godot's core/math, 4.8-stable since MATH-2).
 #include "AABB.hpp"
 #include "Frustum.hpp"
 #include "Plane.hpp"
@@ -125,6 +125,36 @@ Mat4 TestProjection(ClipDepth depth) {
                                          : glm::perspectiveRH_NO(kHalfPi, 1.0f, 1.0f, 100.0f);
 }
 } // namespace
+
+// MATH-2: Godot 4.8's Rect2::from_points. Godot has no test for it; the values follow its loop.
+TEST(Rect, FromPointsHoldsEveryPoint) {
+    const Vec2 points[] = {{3, 1}, {-2, 4}, {5, -1}};
+    EXPECT_EQ(Rect::FromPoints(points), Rect::FromMinMax({-2, -1}, {5, 4}));
+    const Vec2 one[] = {{7, 8}};
+    EXPECT_EQ(Rect::FromPoints(one), (Rect{{7, 8}, {0, 0}}));
+    EXPECT_EQ(Rect::FromPoints({}), Rect{}); // Godot reports an error and returns the default
+}
+
+// MATH-2: Godot 4.8's Rect2::intersects_ray. Godot binds it to no script and tests it nowhere, so
+// the values are worked from its slab formulas.
+TEST(Rect, RayMeetsTheNearSideOrLeavesFromInside) {
+    const Rect r = Rect::FromMinMax({0, 0}, {10, 5});
+    const auto entry = r.IntersectRay({-5, 2}, {3, 0}); // any length
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_TRUE(IsEqualApprox(*entry, Vec2(0, 2)));
+
+    const auto exit = r.IntersectRay({5, 2}, {1, 0}); // starts inside: where it leaves
+    ASSERT_TRUE(exit.has_value());
+    EXPECT_TRUE(IsEqualApprox(*exit, Vec2(10, 2)));
+
+    const auto diagonal = r.IntersectRay({-1, -1}, {2, 2});
+    ASSERT_TRUE(diagonal.has_value());
+    EXPECT_TRUE(IsEqualApprox(*diagonal, Vec2(0, 0)));
+
+    EXPECT_FALSE(r.IntersectRay({-5, 7}, {1, 0}).has_value()); // passes above
+    EXPECT_FALSE(r.IntersectRay({15, 2}, {1, 0}).has_value()); // the rectangle is behind it
+    EXPECT_FALSE(r.IntersectRay({-5, 2}, {0, 0}).has_value()); // no direction: Godot's 1e-10 on both axes misses
+}
 
 TEST(Frustum, PlanesOfAPerspectiveInBothDepthRanges) {
     for (const ClipDepth depth : {ClipDepth::MinusOneToOne, ClipDepth::ZeroToOne}) {

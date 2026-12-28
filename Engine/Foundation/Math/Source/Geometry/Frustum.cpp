@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), core/math/projection.cpp; modified.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/projection.cpp; modified.
 
 // The frustum of Frustum.hpp: Godot's plane extraction (Projection::get_projection_planes, after
 // Gribb and Hartmann) and Godot's box test (AABB::intersects_convex_shape, aabb.h), on GLM types.

@@ -68,3 +68,20 @@ TEST(MathConventions, ApproximateComparisonScalesWithMagnitude) {
     EXPECT_TRUE(IsZeroApprox(1e-6f));
     EXPECT_TRUE(IsEqualApprox(Vec3(1, 2, 3), Vec3(1, 2, 3.000001f)));
 }
+
+// MATH-2: Godot 4.8's is_equal_approx and is_zero_approx tests (tests/core/math/test_math_funcs.cpp),
+// float form, as compile-time checks: the comparisons are constexpr, as in Godot 4.8.
+static_assert(IsEqualApprox(2.0f, 2.0f));
+static_assert(IsEqualApprox(2.0f, 2.0f + kEpsilon));
+static_assert(!IsEqualApprox(2.0f, 2.0f + kEpsilon + kEpsilon));
+static_assert(IsEqualApprox(-2.0f, -2.0f));
+static_assert(IsEqualApprox(-2.0f, -2.0f - kEpsilon));
+static_assert(!IsEqualApprox(-2.0f, -2.0f - kEpsilon - kEpsilon));
+static_assert(IsZeroApprox(0.0f));
+static_assert(IsZeroApprox(0.0f + (kEpsilon / 2)));
+static_assert(!IsZeroApprox(0.0f + kEpsilon));
+static_assert(IsZeroApprox(-0.0f));
+static_assert(IsZeroApprox(-0.0f - (kEpsilon / 2)));
+static_assert(!IsZeroApprox(-0.0f - -kEpsilon));
+static_assert(IsEqualApprox(1.0f, 1.5f, 0.6f) && !IsEqualApprox(1.0f, 1.5f, 0.4f),
+              "the explicit tolerance is not scaled");

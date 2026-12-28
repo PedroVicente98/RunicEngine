@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), core/math/aabb.cpp; modified.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/aabb.cpp; modified.
 
 // The box algorithms of AABB.hpp: Godot's AABB (aabb.h, aabb.cpp) on GLM types. Negative sizes are
 // not supported, as in Godot.

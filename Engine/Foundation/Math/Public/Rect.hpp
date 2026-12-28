@@ -29,9 +29,12 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), core/math/rect2.h; modified.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/rect2.h; modified.
 
 #include "Math.hpp"
+
+#include <optional>
+#include <span>
 
 namespace Runic::Math {
 
@@ -42,6 +45,9 @@ struct Rect {
     Vec2 size{0.0f};
 
     static Rect FromMinMax(const Vec2 &min, const Vec2 &max) { return {min, max - min}; }
+    // The smallest rectangle holding the points; a default Rect when there are none (Godot 4.8's
+    // from_points, which reports that as an error and returns the same).
+    static Rect FromPoints(std::span<const Vec2> points);
 
     Vec2 Min() const { return position; }
     Vec2 Max() const { return position + size; }
@@ -56,6 +62,10 @@ struct Rect {
     Rect Merged(const Rect &other) const;
     Rect Intersection(const Rect &other) const; // a default Rect when they do not meet
     Rect Grown(float by) const;
+    // A ray from `from` along `direction` (any length): where it first meets the rectangle, or where
+    // it leaves it when it starts inside (Godot 4.8's intersects_ray, the slab method). An axis the
+    // direction does not move along gets Godot's 1e-10 in place of zero.
+    std::optional<Vec2> IntersectRay(const Vec2 &from, const Vec2 &direction) const;
 
     friend bool operator==(const Rect &, const Rect &) = default;
 };
