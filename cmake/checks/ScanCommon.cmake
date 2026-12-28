@@ -2,11 +2,16 @@
 include_guard(GLOBAL)
 
 # Source and header files under <root>, relative to it, skipping trees that break the rules on purpose or are
-# not ours: build test fixtures, third parties, submodules, build folders, VCS and tool state.
+# not ours: build test fixtures, third parties, submodules, build folders, VCS and tool state. Further patterns
+# (`*.glsl`) may follow out_var.
 function(runic_scan_files root out_var)
+    set(more "")
+    foreach(pattern IN LISTS ARGN)
+        list(APPEND more "${root}/${pattern}")
+    endforeach()
     file(GLOB_RECURSE files RELATIVE "${root}" LIST_DIRECTORIES FALSE
         "${root}/*.h" "${root}/*.hpp" "${root}/*.hh" "${root}/*.hxx" "${root}/*.inl"
-        "${root}/*.c" "${root}/*.cc" "${root}/*.cpp" "${root}/*.cxx")
+        "${root}/*.c" "${root}/*.cc" "${root}/*.cpp" "${root}/*.cxx" ${more})
     set(kept "")
     foreach(file IN LISTS files)
         if(file MATCHES "(^|/)(tests/build/fixtures|external|[Bb]uild[^/]*|cmake-build-[^/]*|out|\\.git|\\.godot|node_modules)/")

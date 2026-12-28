@@ -27,6 +27,7 @@
 /* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), drivers/vulkan/rendering_context_driver_vulkan.h and drivers/vulkan/godot_vulkan.h; rewritten in Runic types.
 
 // The Vulkan context (Godot's RenderingContextDriverVulkan): the loader through volk (godot_vulkan.h's USE_VOLK), the

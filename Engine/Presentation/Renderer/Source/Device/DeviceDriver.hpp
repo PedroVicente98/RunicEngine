@@ -27,6 +27,7 @@
 /* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_device_driver.h, servers/rendering/rendering_device_driver.cpp; rewritten in Runic types.
 
 // The driver interface under the render device (Godot's RenderingDeviceDriver), whole: what a graphics API must do,

@@ -27,6 +27,7 @@
 /* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), drivers/vulkan/vulkan_hooks.h, drivers/vulkan/vulkan_hooks.cpp; rewritten in Runic types.
 
 // Hooks an outside runtime (an XR runtime, in Godot) installs to make the Vulkan instance and device itself and to

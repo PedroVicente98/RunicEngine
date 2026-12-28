@@ -207,6 +207,12 @@ runic_script_test(public_header_godot_outside
     REGEX "RUNIC:[^\n]*PhysicsView\\.cpp[^\n]*Godot"
     ARGS "-DROOT=${S}/godot_outside" "-DCATALOG=${S}/godot_outside/catalog.cmake")
 
+# ---- Godot-derived files carry Godot's license header whole (RunicDocs › Godot-derived code; Phase B) ----
+runic_script_test(godot_header_broken
+    SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/GodotHeaderScan.cmake" EXPECT fail
+    REGEX "RUNIC:[^\n]*Broken\\.hpp[^\n]*border line"
+    ARGS "-DROOT=${S}/godot_header")
+
 # ---- CI hardening: every Action pinned to a full commit SHA (security requirement of BUILD-1) ----
 runic_script_test(workflow_pin_tag
     SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/WorkflowPinCheck.cmake" EXPECT fail
@@ -228,6 +234,9 @@ runic_script_test(repository_math
     ARGS "-DROOT=${RUNIC_BUILD_TESTS_ENGINE}")
 runic_script_test(repository_workflow_pins
     SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/WorkflowPinCheck.cmake" EXPECT pass
+    ARGS "-DROOT=${RUNIC_BUILD_TESTS_ENGINE}")
+runic_script_test(repository_godot_headers
+    SCRIPT "${RUNIC_BUILD_TESTS_CHECKS}/GodotHeaderScan.cmake" EXPECT pass
     ARGS "-DROOT=${RUNIC_BUILD_TESTS_ENGINE}")
 
 # ---- the catalog equals the Engine modules table in RunicDocs ----

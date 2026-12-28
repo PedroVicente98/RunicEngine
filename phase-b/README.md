@@ -208,6 +208,12 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   stays in `Source/Storage/` for the storage's own records until steps 5 and 6 (D73); the default depth texture's
   value is Godot's `make_half_float(1.0f)` written as a constant until a port needs the conversion itself (D78); the
   graph keeps Runic's EDT-1 fix, since Godot 4.8 has the same gap and a test fails without it (D69).
+- **A scan keeps Godot's license headers whole (provisional, D77):** step 3's new files had lost a line of the header
+  (a template slip), step 2's had lost its closing line, and MATH-2's `Approx.hpp` carried another file's name; all
+  are fixed, and `cmake/checks/GodotHeaderScan.cmake` (`checks.godot_header_broken`, `checks.repository_godot_headers`)
+  now fails on a derived file whose header or line of origin is missing or changed. It accepts an origin line the
+  formatter wrapped (P14: those are joined when their package next touches them). Removing it costs one script and
+  two tests.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements

@@ -72,6 +72,8 @@ All helpers live in `cmake/` in this repository. A consumer gets them with `list
 | `cmake/checks/CatalogSync.cmake` | Script: the catalog equals the module tables of RunicDocs › Repositories, build targets and processes |
 | `cmake/checks/DocsCheck.cmake`, `DocsRules.cmake` | Script: a module code change without its `ARCHITECTURE.md` |
 | `cmake/checks/WorkflowPinCheck.cmake` | Script: an Action referenced by tag or branch instead of a full commit SHA |
+| `cmake/checks/MathScan.cmake` | Script: GLM used outside Runic::Math |
+| `cmake/checks/GodotHeaderScan.cmake` | Script: a Godot-derived file whose license header or line of origin is missing or changed |
 
 Every diagnostic is one line that starts with `RUNIC:` and names the module, the offending target and the catalog row. The lines are printed verbatim (`message(NOTICE)`) before configure stops, because `message(FATAL_ERROR)` re-wraps text at 80 columns.
 
@@ -231,6 +233,8 @@ Fetches GoogleTest (decision 2), sets `INSTALL_GTEST OFF` and `gtest_force_share
 | `CatalogSync.cmake` | `-DCATALOG=<file> -DDOCS=<RunicDocs note> -DTABLE=<engine\|platform\|game>` | A module, its group, an allowed module dependency or its Headless value differs between the catalog and its table in RunicDocs › Repositories, build targets and processes |
 | `DocsCheck.cmake` | `-DCHANGED=<file> -DROOT=<repo> [-DRULES=<file>]` | A code change under a module folder has no change to that module's `ARCHITECTURE.md` (its contract and package status; a README-only change needs none) |
 | `WorkflowPinCheck.cmake` | `-DROOT=<repo>` | A `uses:` in `.github/workflows/` is not `owner/repo@<40-hex SHA>` (local actions and digest-pinned images are allowed) |
+| `MathScan.cmake` | `-DROOT=<repo>` | A file outside the Math module includes a GLM header or names `glm::` (MATH-1) |
+| `GodotHeaderScan.cmake` | `-DROOT=<repo>` | A file that says it derives from Godot (`// Runic: derived from Godot Engine`) has no Godot license header, a file with Godot's header has no line of origin, or the header is not Godot's word for word: a border line, the Godot file's name padded to the border's width, Godot's notice, then the line of origin (C and C++ files and `.glsl`; RunicDocs › Godot-derived code) |
 
 The scans skip `tests/build/fixtures/` (whose trees break the rules on purpose), `external/`, and build folders. A failing check is fixed by changing the code, never by widening the catalog; widening a row is an owner decision recorded in the architecture first.
 
@@ -328,7 +332,9 @@ Their parts are in their own `cmake/README.md`. In short:
 | `checks.docs_check_complete` | `scan_tree/docs_check` | The same change with the module's `ARCHITECTURE.md` passes |
 | `checks.workflow_pin_tag` | `scan_tree/workflow_tag` | A workflow with `actions/checkout@v4` fails |
 | `checks.workflow_pin_sha` | `scan_tree/workflow_sha` | A workflow pinned by SHA, with a local action, passes |
-| `checks.repository_public_headers`, `checks.repository_source_includes`, `checks.repository_workflow_pins` | this repository | This repository passes every scan |
+| `checks.math_outside` | `scan_tree/math_outside` | The scan fails on GLM in a module other than Math |
+| `checks.godot_header_broken` | `scan_tree/godot_header` | The scan fails on a license header that lost its border line and gained another file's name |
+| `checks.repository_public_headers`, `checks.repository_source_includes`, `checks.repository_math`, `checks.repository_workflow_pins`, `checks.repository_godot_headers` | this repository | This repository passes every scan |
 | `checks.catalog_sync` | this repository | `cmake/RunicModuleCatalog.cmake` equals the Engine modules table of RunicDocs (skipped when no RunicDocs checkout is found; CI checks it out) |
 
 Program checks (label `programs`): `programs.runic_server*` (the fixed loop, the clock, a bad setting, the parallel
