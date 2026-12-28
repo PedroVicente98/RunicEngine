@@ -242,6 +242,9 @@ struct UniformBinding {
     ShaderStages stages = ShaderStages::None;
     bool writable = true; // a storage buffer or image the shader writes (false: read only)
     std::uint32_t arraySize = 1;
+    // For a texture, sampler with texture or storage image: the texture type the shader declares, which every
+    // texture bound to it must have (Godot 4.8's texture_type; std::nullopt for the other uniforms).
+    std::optional<TextureType> textureType;
     friend bool operator==(const UniformBinding &, const UniformBinding &) = default;
 };
 

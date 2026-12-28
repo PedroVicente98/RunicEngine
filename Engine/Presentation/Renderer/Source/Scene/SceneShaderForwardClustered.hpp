@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp; rewritten in Runic types.
 // Godot's SceneShaderForwardClustered (REN-3): Godot's scene_forward_clustered.glsl as the template a spatial
 // material's code goes into, the identifier actions Godot gives its compiler, a material's ShaderData (its render modes
 // and usage flags, the depth and color variants, the pipelines made per key) and MaterialData (its uniform buffer and

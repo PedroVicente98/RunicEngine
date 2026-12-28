@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), drivers/vulkan/rendering_device_driver_vulkan.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), drivers/vulkan/rendering_device_driver_vulkan.h; rewritten in Runic types.
 
 // The Vulkan driver: the logical device with one graphics queue that also presents, memory through
 // the Vulkan Memory Allocator, and every DeviceDriver call in Vulkan. Device functions come from the
@@ -63,6 +63,7 @@ class VulkanDriver final : public DeviceDriver {
 
     const DriverCapabilities &Capabilities() const override { return m_Capabilities; }
     bool HonorsBarriers() const override { return true; }
+    bool TexturesRequireLayoutTransitions() const override { return true; }
 
     DriverBufferId BufferCreate(std::uint64_t size, BufferUsage usage, MemoryKind memory) override;
     void BufferFree(DriverBufferId buffer) override;

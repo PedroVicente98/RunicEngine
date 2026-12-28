@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), core/math/projection.cpp, core/math/vector3.cpp, servers/rendering/renderer_rd/storage_rd/material_storage.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/projection.cpp, core/math/vector3.cpp, servers/rendering/renderer_rd/storage_rd/material_storage.h; rewritten in Runic types.
 // The math the scene renderer takes from Godot (REN-3), on Runic's Math types: Godot's Projection functions the
 // renderer calls (perspective, orthogonal, depth correction, the light bias and atlas matrices, the z planes, the fov),
 // the octahedral normal encoding of its meshes, the store_* functions that lay matrices out for its shaders, and the

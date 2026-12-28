@@ -13,9 +13,9 @@ is not in `main` yet. RunicDocs' changes go to its own branch `phase/b`.
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** REN-14. The eight shaders of its Origin table merge cleanly by three-way merge (Godot 4.7.2 as the
-base, Runic's file, Godot 4.8); then the C++ side of their data (scene data, instance data, lightmaps, the DFG
-format, the new bindings 37 and 38), hunk by hunk, then the references rendered again by Godot 4.8.
+**Next step:** IMP-3. The Image code's 4.8 diff (`core/io/image.cpp` +406 −171, `image.h` +45 −16) into
+`Importer/Source/Images/Image.cpp` and `Importer/Public/Image.hpp`, hunk by hunk where Runic took the code it touches
+(RunicDocs › Godot port map › Slice 14a), then every Importer origin line on 4.8.
 
 The first session (28 December 2026) is done: RunicDocs' `phase/b` was cut from `docs/godot-4.8-port` with the owner's
 unpushed commits brought in (below), `checks.catalog_sync` passes, and the `debug` tests pass, 753 of 753, with the GPU and
@@ -29,7 +29,7 @@ work). Commits are the contract's and the code's.
 | Slice | Package or checkpoint | Status | Commits |
 | --- | --- | --- | --- |
 | 14a · New Godot base | MATH-2 | Done | e0ba5f0 |
-|  | REN-14 | In progress: reading the 4.8 diff (the shaders merge clean; the C++ side next) | |
+|  | REN-14 | Done | a6a8a40, REN14PART2 |
 |  | IMP-3 | Not started | |
 | | Slice check: seven presets, runnable result, note | Not started | |
 | 14b · The Godot port | IMP-4 | Not started | |
@@ -114,6 +114,18 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   Phase A unpacked and checked (`~/.cache/runic-xvfb`, `~/.cache/runic-lavapipe`), no sudo needed.
 - **MATH-2 landed as one commit** (contract and code together; provisional): the package is small and its contract
   does not build without its code.
+- **The AMD integrated-GPU allocation count (Godot 4.8, GH-125146).** Godot sets VMA's
+  `VMA_ALLOCATOR_CREATE_IGNORE_MAX_MEMORY_ALLOCATION_COUNT_BIT` on integrated AMD GPUs, a flag that exists only in
+  Godot's own patch to VMA (`thirdparty/vulkan/patches/0004-VMA-ignore-maxMemoryAllocationCount.patch`); Runic's VMA is
+  the pinned 3.5.0 download, and third-party code is never edited. Not ported: the owner chooses between a VMA release
+  that has the flag (if one does), Godot's patch applied at fetch time, or nothing (integrated AMD GPUs may then fail
+  allocations past the driver's count).
+- **Godot 4.8's `num_scientific` (grisu2) is not taken (provisional).** Godot prints a shader's float constants with a
+  third-party library new in 4.8; Runic's `ShaderStrings` already prints the shortest text that reads back as the same
+  float (`std::format`). The two can differ in notation, never in value. Taking grisu2 later
+  is one library and one function.
+- **REN-14 landed as two commits** (provisional): the shaders, the scene data and the references, then the shader
+  language, the device and the docs; each passes the debug tests on its own.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
@@ -121,6 +133,8 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 | What | Before | After | Godot 4.8 | Machine |
 | --- | --- | --- | --- | --- |
 | First lit scene: Godot 4.8's image against the 4.7.2 reference | — | 100% of the pixels within 8/255 (largest difference 4), 79.5% identical | — | lavapipe, 26 December 2026 |
+| First lit scene: Runic against Godot 4.8's image (REN-14) | 100% within 8/255 against 4.7.2's | 100.000% within 8/255, largest difference 1/255 | the reference | lavapipe, 28 December 2026 |
+| The same on a GPU | 99.997% against 4.7.2's | 99.997% within 8/255 | the reference (rendered on lavapipe) | NVIDIA, 28 December 2026 |
 | Culling, 10,000 and 50,000 instances | | | | |
 
 ## Hours

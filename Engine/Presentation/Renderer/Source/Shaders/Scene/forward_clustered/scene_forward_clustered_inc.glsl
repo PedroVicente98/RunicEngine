@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered_inc.glsl; unchanged.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered_inc.glsl; unchanged.
 
 #define M_PI 3.14159265359
 #define M_TAU 6.28318530718

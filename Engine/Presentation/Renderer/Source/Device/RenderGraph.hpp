@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/rendering_device_graph.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_device_graph.h; rewritten in Runic types.
 
 // The render graph: the device records every command here instead of into a command buffer. Each
 // command names the resources it uses and how (a ResourceUsage); the graph links it to the commands
@@ -256,6 +256,7 @@ class RenderGraph {
 
     DeviceDriver &m_Driver;
     bool m_DriverHonorsBarriers = true;
+    bool m_DriverTexturesRequireLayoutTransitions = true;
 
     std::vector<std::byte> m_CommandData;
     std::vector<std::uint32_t> m_CommandDataOffsets;

@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/shader_preprocessor.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/shader_preprocessor.cpp; rewritten in Runic types.
 #include "Shaders/ShaderPreprocessor.hpp"
 
 #include "Shaders/ShaderExpression.hpp"
@@ -89,24 +89,20 @@ char ShaderPreprocessor::Tokenizer::Peek() {
     return 0;
 }
 
-int ShaderPreprocessor::Tokenizer::ConsumeLineContinuations(int offset) {
+int ShaderPreprocessor::Tokenizer::ConsumeLineContinuations() {
     int skips = 0;
 
-    for (int i = index + offset; i < size; i++) {
-        char c = code[i];
-        if (c == '\\') {
-            if (i + 1 < size && code[i + 1] == '\n') {
-                // This line ends with "\" and "\n" continuation.
-                AddGenerated(Token('\n', line));
-                line++;
-                skips++;
-
-                i = i + 2;
-                index = i;
-            } else {
-                break;
-            }
-        } else if (!IsWhitespace(c)) {
+    for (; index < size; index++) {
+        char c = code[index];
+        if (c != '\\') {
+            break;
+        }
+        if (index + 1 < size && code[index + 1] == '\n') {
+            AddGenerated(Token('\n', line));
+            line++;
+            skips++;
+            index++;
+        } else {
             break;
         }
     }
@@ -117,10 +113,11 @@ std::vector<ShaderPreprocessor::Token> ShaderPreprocessor::Tokenizer::Advance(ch
     std::vector<ShaderPreprocessor::Token> tokens;
 
     while (index < size) {
-        char c = code[index++];
-        if (c == '\\' && ConsumeLineContinuations(-1) > 0) {
+        char c = code[index];
+        if (c == '\\' && ConsumeLineContinuations() > 0) {
             continue;
         }
+        index++;
 
         if (c == '\n') {
             AddGenerated(ShaderPreprocessor::Token('\n', line));
@@ -156,7 +153,7 @@ std::string ShaderPreprocessor::Tokenizer::GetIdentifier(bool *outIsCursor, bool
 
     while (true) {
         char c = Peek();
-        if (c == '\\' && ConsumeLineContinuations(0) > 0) {
+        if (c == '\\' && ConsumeLineContinuations() > 0) {
             continue;
         }
 

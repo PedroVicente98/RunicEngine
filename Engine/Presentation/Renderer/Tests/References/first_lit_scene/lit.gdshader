@@ -1,4 +1,4 @@
-// REN-3's reference material, compiled by Godot 4.7.2 (as a ShaderMaterial) and by Runic from this same file: the
+// REN-3's reference material, compiled by Godot 4.8 (as a ShaderMaterial) and by Runic from this same file: the
 // standard lit model (Burley diffuse, Schlick-GGX specular) with an albedo color times an optional texture.
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;

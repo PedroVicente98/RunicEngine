@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/rendering_device.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_device.h; rewritten in Runic types.
 
 // The render device's private state: its resources, kept in handle pools (Godot's RID owners), the
 // frames in flight with what each must free once the GPU is done with it, the screens and the open

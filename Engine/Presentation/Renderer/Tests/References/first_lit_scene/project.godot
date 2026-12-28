@@ -1,4 +1,4 @@
-; REN-3's reference scene, rendered by the official Godot 4.7.2 binary (Tests/References/render_reference.sh). Only the
+; REN-3's reference scene, rendered by the official Godot 4.8 binary (Tests/References/render_reference.sh). Only the
 ; settings the scene depends on are written; everything else is Godot's default.
 config_version=5
 

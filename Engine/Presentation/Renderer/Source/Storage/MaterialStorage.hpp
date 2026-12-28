@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/renderer_rd/storage_rd/material_storage.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/storage_rd/material_storage.cpp; rewritten in Runic types.
 // Godot's MaterialStorage for the scene renderer (REN-3): the default samplers (every filter and repeat pair, what the
 // scene shader's SAMPLER_* bindings take), a material's uniform buffer in std140 (its parameters, else the uniform
 // defaults, else Godot's zero values) and its textures (a parameter, else the default the uniform's hint names), and

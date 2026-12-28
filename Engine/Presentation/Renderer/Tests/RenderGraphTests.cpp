@@ -280,3 +280,22 @@ TEST_F(RenderGraphTest, AnEmptyFrameRecordsNothing) {
     EXPECT_TRUE(driver.calls.empty());
     EXPECT_EQ(graph.LastEndStats().commands, 0u);
 }
+
+TEST_F(RenderGraphTest, AChangeOfTextureUsageIsAWriteOnlyWhereTexturesHaveLayouts) {
+    // Godot 4.8: a texture read one way and then another changes layout, which orders the second read after the
+    // first; a driver without image layouts lets both reads share a level.
+    Tracker texture = TextureTracker(5);
+    AddCompute(graph, 1, {{&texture, Usage::TextureSample}});
+    AddCompute(graph, 2, {{&texture, Usage::StorageImageRead}});
+    graph.End(true, false, kCommandBuffer);
+    EXPECT_EQ(graph.LastEndStats().levels, 2u);
+
+    driver.texturesRequireLayoutTransitions = false;
+    RenderGraph noLayouts{driver};
+    noLayouts.Begin();
+    Tracker other = TextureTracker(6);
+    AddCompute(noLayouts, 1, {{&other, Usage::TextureSample}});
+    AddCompute(noLayouts, 2, {{&other, Usage::StorageImageRead}});
+    noLayouts.End(true, false, kCommandBuffer);
+    EXPECT_EQ(noLayouts.LastEndStats().levels, 1u);
+}

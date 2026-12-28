@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b),
+// Runic: derived from Godot Engine 4.8-stable (6b1d992),
 // servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp; rewritten in Runic types. Godot's
 // RenderForwardClustered for the passes Stage A draws (REN-3): the directional shadows into their atlas, the depth
 // prepass, the opaque pass, the alpha pass sorted back to front (REN-4) and the tonemapper into the render target, with

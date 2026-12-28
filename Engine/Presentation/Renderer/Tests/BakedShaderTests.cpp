@@ -61,17 +61,16 @@ TEST(ShaderReflection, ReadsTheBuiltInBlitLayout) {
 TEST(ShaderReflection, ReadsTheTestShadersLayouts) {
     const ShaderLayout triangle = Reflect(kTriangle);
     ASSERT_EQ(triangle.uniformSets.size(), 1u);
-    EXPECT_EQ(triangle.uniformSets[0],
-              (std::vector<UniformBinding>{
-                  {0, UniformType::UniformBuffer, ShaderStages::Fragment, false, 1}}));
+    EXPECT_EQ(triangle.uniformSets[0], (std::vector<UniformBinding>{{0, UniformType::UniformBuffer,
+                                                                     ShaderStages::Fragment, false, 1, std::nullopt}}));
     EXPECT_EQ(triangle.pushConstantBytes, 0u);
 
     const ShaderLayout scale = Reflect(kScale);
     ASSERT_EQ(scale.uniformSets.size(), 1u);
-    EXPECT_EQ(scale.uniformSets[0],
-              (std::vector<UniformBinding>{
-                  {0, UniformType::StorageBuffer, ShaderStages::Compute, false, 1},
-                  {1, UniformType::StorageBuffer, ShaderStages::Compute, true, 1}}));
+    EXPECT_EQ(
+        scale.uniformSets[0],
+        (std::vector<UniformBinding>{{0, UniformType::StorageBuffer, ShaderStages::Compute, false, 1, std::nullopt},
+                                     {1, UniformType::StorageBuffer, ShaderStages::Compute, true, 1, std::nullopt}}));
     EXPECT_EQ(scale.pushConstantBytes, 8u);
 }
 

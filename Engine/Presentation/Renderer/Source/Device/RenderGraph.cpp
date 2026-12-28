@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/rendering_device_graph.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_device_graph.cpp; rewritten in Runic types.
 
 #include "Device/RenderGraph.hpp"
 
@@ -329,7 +329,8 @@ BarrierAccess RenderGraph::UsageToAccessBits(ResourceUsage usage) {
 RenderGraph::~RenderGraph() = default;
 
 RenderGraph::RenderGraph(DeviceDriver &driver)
-    : m_Driver(driver), m_DriverHonorsBarriers(driver.HonorsBarriers()) {}
+    : m_Driver(driver), m_DriverHonorsBarriers(driver.HonorsBarriers()),
+      m_DriverTexturesRequireLayoutTransitions(driver.TexturesRequireLayoutTransitions()) {}
 
 void RenderGraph::Begin() {
     m_CommandData.clear();
@@ -472,7 +473,7 @@ void RenderGraph::AddCommandToGraph(ResourceTracker **trackers, const ResourceUs
         // barrier. But levels sort commands by their dependencies alone: a later reader that depends on less (here
         // only on the write) sorts into an earlier level than that first reader, ahead of its barrier. So every
         // reader of this frame's write carries the write's memory dependency itself; readers sorting into the same
-        // level share one barrier, as before. Godot 4.7.2's graph has the same gap.
+        // level share one barrier, as before. Godot 4.8's graph has the same gap.
         if (!writeUsage && tracker->writeCommandIndex >= 0 && tracker->writeAccess != BarrierAccess::None) {
             command->memoryBarrier.srcAccess = command->memoryBarrier.srcAccess | tracker->writeAccess;
             command->memoryBarrier.dstAccess = command->memoryBarrier.dstAccess | newAccess;
@@ -500,8 +501,9 @@ void RenderGraph::AddCommandToGraph(ResourceTracker **trackers, const ResourceUs
         }
 
         if (differentUsage) {
-            // Even a read is a write when an image changes layout.
-            writeUsage = writeUsage || static_cast<bool>(tracker->textureDriverId);
+            // Even a read is a write when an image changes layout; not if the driver has no image layouts (4.8).
+            writeUsage =
+                writeUsage || (m_DriverTexturesRequireLayoutTransitions && static_cast<bool>(tracker->textureDriverId));
             tracker->usage = newUsage;
         }
 

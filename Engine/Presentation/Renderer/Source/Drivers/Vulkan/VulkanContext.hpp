@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), drivers/vulkan/rendering_context_driver_vulkan.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), drivers/vulkan/rendering_context_driver_vulkan.h; rewritten in Runic types.
 
 // The Vulkan context: the loader (through volk), the instance with its layers and extensions, the
 // debug messenger that counts what the validation layer reports, the list of GPUs and the surfaces

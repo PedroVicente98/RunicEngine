@@ -1,4 +1,4 @@
-// REN-3's Done when: a cube on a plane with a sun shadow matches Godot 4.7.2's image of the same
+// REN-3's Done when: a cube on a plane with a sun shadow matches Godot 4.8's image of the same
 // scene within the tolerance (99% of the pixels within 8/255 on every channel). The scene comes from
 // Tests/References/first_lit_scene/scene.txt and the reference pixels from reference.rgba, both
 // written by Godot (render.gd); the material is the same lit.gdshader file on both sides.

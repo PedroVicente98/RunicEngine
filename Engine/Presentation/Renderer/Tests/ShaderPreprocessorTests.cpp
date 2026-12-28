@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cctype>
 #include <map>
 #include <string>
 
@@ -42,6 +43,58 @@ Preprocessed Preprocess(const std::string &code, std::map<std::string, std::stri
 std::string WithoutSpaces(std::string code) {
     std::erase(code, ' ');
     return code;
+}
+
+// Godot's compact_spaces (tests/servers/rendering/test_shader_preprocessor.cpp, 4.8): the lines without the empty
+// ones (split drops them; a line of one space is erased), each without the spaces that join nothing.
+bool IsVariableChar(unsigned char c) { return std::isalnum(c) || c == '_'; }
+
+bool IsOperatorChar(unsigned char c) {
+    return (c == '*') || (c == '+') || (c == '-') || (c == '/') || ((c >= '<') && (c <= '>'));
+}
+
+std::string RemoveSpaces(const std::string &line) {
+    std::string result;
+    unsigned char last = 0;
+    bool hasRemoved = false;
+    for (const char ch : line) {
+        const auto c = static_cast<unsigned char>(ch);
+        if (std::isblank(c)) {
+            hasRemoved = true;
+        } else {
+            if (hasRemoved) {
+                if ((IsVariableChar(c) && IsVariableChar(last)) || (IsOperatorChar(c) && IsOperatorChar(last))) {
+                    result.push_back(' ');
+                }
+                hasRemoved = false;
+            }
+            result.push_back(ch);
+            last = c;
+        }
+    }
+    return result;
+}
+
+std::string CompactSpaces(const std::string &code) {
+    std::string result;
+    std::size_t start = 0;
+    bool first = true;
+    while (start <= code.size()) {
+        std::size_t end = code.find('\n', start);
+        if (end == std::string::npos) {
+            end = code.size();
+        }
+        const std::string line = code.substr(start, end - start);
+        if (!line.empty() && line != " ") {
+            if (!first) {
+                result.push_back('\n');
+            }
+            result += RemoveSpaces(line);
+            first = false;
+        }
+        start = end + 1;
+    }
+    return result;
 }
 
 std::int64_t Evaluate(std::string_view expression) {
@@ -124,4 +177,48 @@ TEST(ShaderPreprocessor, AMissingIncludeAndACycleAreErrors) {
     const Preprocessed cycle =
         Preprocess("#include \"a\"\n", {{"a", "#include \"b\"\n"}, {"b", "#include \"a\"\n"}});
     EXPECT_NE(cycle.status, ShaderStatus::Ok);
+}
+
+// Godot 4.8's "[ShaderPreprocessor] Line continuations".
+TEST(ShaderPreprocessor, JoinsLineContinuations) {
+    const std::string code = "#define SAMPLE(N) vec4 tex##N = texture( \\\n"
+                             "material##N \\\n"
+                             ", \\\n"
+                             "UV \\\n"
+                             "\\\n"
+                             " )\n"
+                             "\n"
+                             "#define FUN_FUN(n)\\\n"
+                             "void fun1() { return;\\\n"
+                             "}\\\n"
+                             "void fun2() { return; }\n"
+                             "FUN_FUN(1.0)\n"
+                             "\n"
+                             "#define SCALE\\\n"
+                             " 0.5\n"
+                             "\n"
+                             "#define HALF\\\n"
+                             "  (0.5)\n"
+                             "\n"
+                             "#define DECL float\\\n"
+                             " v = 0.5;\n"
+                             "\n"
+                             "void fragment() {\n"
+                             "  DECL\n"
+                             "  SAMPLE(0);\n"
+                             "  ALBEDO = vec3(SCALE);\n"
+                             "  ALBEDO = vec3(HALF);\n"
+                             "}\n";
+    const std::string expected = "void fun1() { return;}"
+                                 "void fun2() { return; }\n"
+                                 "\n"
+                                 "void fragment() {\n"
+                                 "  float v = 0.5;\n"
+                                 "  vec4 tex0 = texture( material0 , UV  );\n"
+                                 "  ALBEDO = vec3(0.5);\n"
+                                 "  ALBEDO = vec3((0.5));\n"
+                                 "}\n";
+    const Preprocessed result = Preprocess(code);
+    ASSERT_EQ(result.status, ShaderStatus::Ok) << result.error;
+    EXPECT_EQ(CompactSpaces(result.code), CompactSpaces(expected));
 }

@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b),
+// Runic: derived from Godot Engine 4.8-stable (6b1d992),
 // servers/rendering/shader_preprocessor.h; rewritten in Runic types.
 
 #include "Shaders/ShaderCommon.hpp"
@@ -93,7 +93,7 @@ class ShaderPreprocessor {
         int GetLine() const;
         int GetIndex() const;
         char Peek();
-        int ConsumeLineContinuations(int offset);
+        int ConsumeLineContinuations();
 
         void GetAndClearGenerated(std::vector<char> *outOut);
         void Backtrack(char what);

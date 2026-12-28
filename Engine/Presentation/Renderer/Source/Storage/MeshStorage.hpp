@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp,
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp,
 // servers/rendering/rendering_server.cpp; rewritten in Runic types. Godot's MeshStorage for the scene renderer (REN-3),
 // with the surface packing of RenderingServer::mesh_create_surface_data_from_arrays (uncompressed format): positions as
 // three floats, the normal and tangent as octahedral 16-bit pairs in one RGBA16 attribute, uvs as two floats, indices

@@ -284,3 +284,39 @@ TEST(DeviceResources, AWireframePipelineDrawsEdges) {
     EXPECT_EQ(PixelAt(wire, 4, 4, kSmall.width)[0], 0) << "inside the triangle, away from its edges";
     ExpectValidationClean(*test.device);
 }
+
+TEST(DeviceResources, AUniformSetRefusesATextureOfAnotherType) {
+    // Godot 4.8: the shader's reflected texture type is checked against every texture bound to it.
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    RenderDevice &device = *test.device;
+
+    const ShaderId shader = device.CreateShader(*kTexturedQuad.Spec());
+    ASSERT_TRUE(shader);
+    const ShaderLayout layout = device.GetShaderLayout(shader);
+    ASSERT_EQ(layout.uniformSets.size(), 1u);
+    EXPECT_EQ(layout.uniformSets[0][0].textureType, TextureType::Texture2D);
+    EXPECT_EQ(layout.uniformSets[0][1].textureType, std::nullopt); // the sampler
+
+    TextureSpec arraySpec;
+    arraySpec.size = {1, 1};
+    arraySpec.type = TextureType::Texture2DArray;
+    arraySpec.arrayLayers = 2;
+    arraySpec.usage = TextureUsage::Sampling;
+    arraySpec.name = "engine:test_array";
+    const TextureId array = device.CreateTexture(arraySpec);
+    ASSERT_TRUE(array);
+    const TextureId solid = SolidTexture(device, {0, 0, 0, 255});
+    const SamplerId sampler = device.CreateSampler({});
+
+    const std::array<Uniform, 3> wrong{Uniform{0, UniformType::Texture, {}, array, {}, {}, {}},
+                                       Uniform{1, UniformType::Sampler, {}, {}, sampler, {}, {}},
+                                       Uniform{2, UniformType::Texture, {}, {}, {}, {solid, solid}, {}}};
+    EXPECT_FALSE(device.CreateUniformSet(wrong, shader, 0));
+
+    const std::array<Uniform, 3> right{Uniform{0, UniformType::Texture, {}, solid, {}, {}, {}},
+                                       Uniform{1, UniformType::Sampler, {}, {}, sampler, {}, {}},
+                                       Uniform{2, UniformType::Texture, {}, {}, {}, {solid, solid}, {}}};
+    EXPECT_TRUE(device.CreateUniformSet(right, shader, 0));
+    ExpectValidationClean(device);
+}

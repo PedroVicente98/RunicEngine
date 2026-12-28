@@ -38,6 +38,7 @@ class RecordingDriver final : public DeviceDriver {
   public:
     std::vector<RecordedCall> calls;
     bool honorsBarriers = true;
+    bool texturesRequireLayoutTransitions = true;
 
     // The kinds of the calls in order, for EXPECT_EQ against a short list.
     std::vector<std::string> Kinds() const {
@@ -59,6 +60,7 @@ class RecordingDriver final : public DeviceDriver {
 
     const DriverCapabilities &Capabilities() const override { return m_Capabilities; }
     bool HonorsBarriers() const override { return honorsBarriers; }
+    bool TexturesRequireLayoutTransitions() const override { return texturesRequireLayoutTransitions; }
 
     DriverBufferId BufferCreate(std::uint64_t, BufferUsage, MemoryKind) override { return {++m_Next}; }
     void BufferFree(DriverBufferId) override {}

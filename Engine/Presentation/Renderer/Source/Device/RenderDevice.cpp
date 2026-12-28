@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/rendering_device.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_device.cpp; rewritten in Runic types.
 
 #include "RenderDevice.hpp"
 
@@ -54,6 +54,23 @@ using namespace Detail;
 using Usage = RenderGraph::ResourceUsage;
 
 namespace {
+
+// Godot's TEXTURE_TYPE_NAMES, for the types Runic has.
+std::string_view TextureTypeName(TextureType type) {
+    switch (type) {
+    case TextureType::Texture2D:
+        return "2D";
+    case TextureType::Texture2DArray:
+        return "2DArray";
+    case TextureType::Texture3D:
+        return "3D";
+    case TextureType::TextureCube:
+        return "Cube";
+    case TextureType::TextureCubeArray:
+        return "CubeArray";
+    }
+    return {};
+}
 
 constexpr bool kReorderCommands = true; // Godot's RENDER_GRAPH_REORDER
 constexpr bool kFullBarriers = false;   // Godot's RENDER_GRAPH_FULL_BARRIERS, a debugging aid
@@ -795,7 +812,19 @@ UniformSetId RenderDevice::CreateUniformSet(std::span<const Uniform> uniforms, S
                 const DeviceTexture *texture = d.textures.Get(textureId.value);
                 const TextureUsage needed =
                     uniform.type == UniformType::StorageImage ? TextureUsage::Storage : TextureUsage::Sampling;
-                if (texture == nullptr || !HasAll(texture->spec.usage, needed)) {
+                if (texture == nullptr) {
+                    RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: binding {} names no texture", uniform.binding);
+                    return {};
+                }
+                // Godot 4.8: the texture has the type the shader declares for the binding.
+                if (binding.textureType && texture->spec.type != *binding.textureType) {
+                    RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: texture (binding: {}) needs to have the same "
+                                    "type as the uniform (expected: {}, actual: {})",
+                                    uniform.binding, TextureTypeName(*binding.textureType),
+                                    TextureTypeName(texture->spec.type));
+                    return {};
+                }
+                if (!HasAll(texture->spec.usage, needed)) {
                     RUNIC_LOG_ERROR("RUNIC: renderer: CreateUniformSet: binding {} names no texture with that usage",
                                     uniform.binding);
                     return {};

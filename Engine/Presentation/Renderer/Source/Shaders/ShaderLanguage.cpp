@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/shader_language.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/shader_language.cpp; rewritten in Runic types.
 #include "Shaders/ShaderLanguage.hpp"
 
 #include "Shaders/ShaderStrings.hpp"
@@ -220,6 +220,8 @@ const char *ShaderLanguage::m_TokenNames[TK_MAX] = {
     "FILTER_LINEAR_MIPMAP_ANISOTROPIC",
     "REPEAT_ENABLE",
     "REPEAT_DISABLE",
+    "NO_STORAGE",
+    "NO_EDITOR",
     "SHADER_TYPE",
     "CURSOR",
     "ERROR",
@@ -394,18 +396,15 @@ const ShaderLanguage::KeyWord ShaderLanguage::m_KeywordList[] = {
     {TK_FILTER_LINEAR, "filter_linear", CF_UNSPECIFIED, {}, {}},
     {TK_FILTER_NEAREST_MIPMAP, "filter_nearest_mipmap", CF_UNSPECIFIED, {}, {}},
     {TK_FILTER_LINEAR_MIPMAP, "filter_linear_mipmap", CF_UNSPECIFIED, {}, {}},
-    {TK_FILTER_NEAREST_MIPMAP_ANISOTROPIC,
-     "filter_nearest_mipmap_anisotropic",
-     CF_UNSPECIFIED,
-     {},
-     {}},
-    {TK_FILTER_LINEAR_MIPMAP_ANISOTROPIC,
-     "filter_linear_mipmap_anisotropic",
-     CF_UNSPECIFIED,
-     {},
-     {}},
+    {TK_FILTER_NEAREST_MIPMAP_ANISOTROPIC, "filter_nearest_mipmap_anisotropic", CF_UNSPECIFIED, {}, {}},
+    {TK_FILTER_LINEAR_MIPMAP_ANISOTROPIC, "filter_linear_mipmap_anisotropic", CF_UNSPECIFIED, {}, {}},
     {TK_REPEAT_ENABLE, "repeat_enable", CF_UNSPECIFIED, {}, {}},
     {TK_REPEAT_DISABLE, "repeat_disable", CF_UNSPECIFIED, {}, {}},
+
+    // usage flags
+
+    {TK_HINT_NO_STORAGE, "no_storage", CF_UNSPECIFIED, {}, {}},
+    {TK_HINT_NO_EDITOR, "no_editor", CF_UNSPECIFIED, {}, {}},
 
     {TK_ERROR, nullptr, CF_UNSPECIFIED, {}, {}}};
 
@@ -1274,6 +1273,21 @@ std::string ShaderLanguage::GetTextureRepeatName(TextureRepeat repeat) {
     return result;
 }
 
+std::string ShaderLanguage::GetUnsetPropertyUsageName(PropertyUsageFlags usage) {
+    std::string result;
+    switch (usage) {
+    case PROPERTY_USAGE_STORAGE: {
+        result = "no_storage";
+    } break;
+    case PROPERTY_USAGE_EDITOR: {
+        result = "no_editor";
+    } break;
+    default: {
+    } break;
+    }
+    return result;
+}
+
 bool ShaderLanguage::IsTokenNonvoidDatatype(TokenType type) {
     return IsTokenDatatype(type) && type != TK_TYPE_VOID;
 }
@@ -1287,6 +1301,7 @@ void ShaderLanguage::Clear() {
     m_CurrentUniformFilter = FILTER_DEFAULT;
     m_CurrentUniformRepeat = REPEAT_DEFAULT;
     m_CurrentUniformInstanceIndexDefined = false;
+    m_CurrentPropertyUsage = PROPERTY_USAGE_DEFAULT;
 
     m_CompletionType = COMPLETION_NONE;
     m_CompletionBlock = nullptr;
@@ -1519,10 +1534,11 @@ bool ShaderLanguage::FindIdentifier(const BlockNode *block, bool allowReassign,
         if (outStructName) {
             *outStructName = m_Shader->constants[identifier].structName;
         }
-        if (outConstantValues) {
-            if (m_Shader->constants[identifier].initializer &&
-                !m_Shader->constants[identifier].initializer->GetValues().empty()) {
-                *outConstantValues = m_Shader->constants[identifier].initializer->GetValues();
+        if (outConstantValues && m_Shader->constants[identifier].initializer) {
+            std::vector<Scalar> values =
+                GetNodeValues(block, functionInfo, m_Shader->constants[identifier].initializer);
+            if (!values.empty()) {
+                *outConstantValues = values;
             }
         }
         if (outType) {
@@ -2045,10 +2061,16 @@ bool ShaderLanguage::ValidateOperator(const BlockNode *block, const FunctionInfo
         *outRetStructName = retStructName;
     }
 
-    if (valid && (!block || block->useOpEval)) {
-        // Need to be placed here and not in the `_reduce_expression` because otherwise expressions
-        // like `1 + 2 / 2` will not work correctly.
-        valid = EvalOperator(block, functionInfo, op);
+    if (valid) {
+        if (op->arguments[0]->GetDatatype() == TYPE_STRUCT) {
+            return true; // Only applies on ==/!= operators for structs.
+        }
+
+        if (!block || block->useOpEval) {
+            // Need to be placed here and not in the `_reduce_expression` because otherwise expressions
+            // like `1 + 2 / 2` will not work correctly.
+            valid = EvalOperator(block, functionInfo, op);
+        }
     }
 
     return valid;
@@ -2425,7 +2447,7 @@ ShaderLanguage::EvalVectorTransform(const std::vector<Scalar> &va, const std::ve
             w[3].real =
                 (vb[12].real * v.x + vb[13].real * v.y + vb[14].real * v.z + vb[15].real * v.w);
         } else { // m * v
-            // Godot reads the matrix from vb here; the matrix is va, as for vec2 and vec3.
+            // The matrix is va, as for vec2 and vec3 (Godot 4.7.2 read vb here; 4.8 fixed it the same way).
             const FoldVector v{vb[0].real, vb[1].real, vb[2].real, vb[3].real};
 
             w[0].real =
@@ -4724,6 +4746,10 @@ const ShaderLanguage::BuiltinEntry ShaderLanguage::m_FragOnlyFuncDefs[] = {
     {"dFdyCoarse"}, {"dFdyFine"},        {"fwidth"},   {"fwidthCoarse"},
     {"fwidthFine"}, {"textureQueryLod"}, {nullptr}};
 
+const ShaderLanguage::BuiltinEntry ShaderLanguage::m_BuiltinVectorizedConstructors[] = {
+    {"vec2"},  {"vec3"},  {"vec4"},  {"ivec2"}, {"ivec3"}, {"ivec4"}, {"uvec2"}, {"uvec3"},
+    {"uvec4"}, {"bvec2"}, {"bvec3"}, {"bvec4"}, {"mat2"},  {"mat3"},  {"mat4"},  {nullptr}};
+
 bool ShaderLanguage::m_IsConstSuffixLutInitialized = false;
 
 bool ShaderLanguage::ValidateFunctionCall(BlockNode *inBlock, const FunctionInfo &functionInfo,
@@ -4837,12 +4863,24 @@ bool ShaderLanguage::ValidateFunctionCall(BlockNode *inBlock, const FunctionInfo
                             break;
                         }
                     }
-                    if (GetScalarType(args[i]) == args[i] &&
-                        func->arguments[i + 1]->type == Node::NODE_TYPE_CONSTANT &&
-                        ConvertConstant(static_cast<ConstantNode *>(func->arguments[i + 1]),
-                                        m_BuiltinFuncDefs[idx].args[i])) {
-                        // All good, but needs implicit conversion later.
-                    } else if (args[i] != m_BuiltinFuncDefs[idx].args[i]) {
+
+                    bool converted = false;
+                    if (GetScalarType(args[i]) == args[i]) {
+                        if (func->arguments[i + 1]->type == Node::NODE_TYPE_CONSTANT) {
+                            if (ConvertConstant(static_cast<ConstantNode *>(func->arguments[i + 1]),
+                                                m_BuiltinFuncDefs[idx].args[i], nullptr,
+                                                IsBuiltinVecConstructor(name))) {
+                                converted = true;
+                            }
+                        } else if (func->arguments[i + 1]->type == Node::NODE_TYPE_OPERATOR) {
+                            if (ConvertOperator(static_cast<OperatorNode *>(func->arguments[i + 1]),
+                                                m_BuiltinFuncDefs[idx].args[i], nullptr,
+                                                IsBuiltinVecConstructor(name))) {
+                                converted = true;
+                            }
+                        }
+                    }
+                    if (!converted && args[i] != m_BuiltinFuncDefs[idx].args[i]) {
                         fail = true;
                         break;
                     }
@@ -5417,43 +5455,117 @@ bool ShaderLanguage::IsTokenHint(TokenType type) {
     return int(type) > int(TK_STENCIL_MODE) && int(type) < int(TK_SHADER_TYPE);
 }
 
-bool ShaderLanguage::ConvertConstant(ConstantNode *constant, DataType toType, Scalar *value) {
-    if (constant->datatype == toType) {
+bool ShaderLanguage::ConvertOperator(const OperatorNode *op, DataType toType, Scalar *value, bool inConstructor) {
+    if (op->values.empty()) {
+        if (ConvertScalar(op->GetDatatype(), toType)) {
+            return true;
+        }
+        if (inConstructor) {
+            return ConvertBooleanScalar(op->GetDatatype(), toType);
+        }
+        return false;
+    }
+    if (op->GetDatatype() == toType) {
+        if (value) {
+            for (int i = 0; i < std::ssize(op->values); i++) {
+                value[i] = op->values[i];
+            }
+        }
+        return true;
+    }
+    if (ConvertScalar(op->GetDatatype(), toType, &op->values[0], value)) {
+        return true;
+    }
+    if (inConstructor) {
+        return ConvertBooleanScalar(op->GetDatatype(), toType, &op->values[0], value);
+    }
+    return false;
+}
+
+bool ShaderLanguage::ConvertConstant(const ConstantNode *constant, DataType toType, Scalar *value, bool inConstructor) {
+    if (constant->values.empty()) {
+        if (ConvertScalar(constant->GetDatatype(), toType)) {
+            return true;
+        }
+        if (inConstructor) {
+            return ConvertBooleanScalar(constant->GetDatatype(), toType);
+        }
+        return false;
+    }
+    if (constant->GetDatatype() == toType) {
         if (value) {
             for (int i = 0; i < std::ssize(constant->values); i++) {
                 value[i] = constant->values[i];
             }
         }
         return true;
-    } else if (constant->datatype == TYPE_INT && toType == TYPE_FLOAT) {
-        if (value) {
-            value->real = constant->values[0].sint;
+    }
+    if (ConvertScalar(constant->GetDatatype(), toType, &constant->values[0], value)) {
+        return true;
+    }
+    if (inConstructor) {
+        return ConvertBooleanScalar(constant->GetDatatype(), toType, &constant->values[0], value);
+    }
+    return false;
+}
+
+bool ShaderLanguage::ConvertScalar(DataType fromType, DataType toType, const Scalar *scalar, Scalar *value) {
+    if (fromType == TYPE_INT && toType == TYPE_FLOAT) {
+        if (scalar && value) {
+            value->real = scalar->sint;
         }
         return true;
-    } else if (constant->datatype == TYPE_UINT && toType == TYPE_FLOAT) {
-        if (value) {
-            value->real = constant->values[0].uint;
+    } else if (fromType == TYPE_UINT && toType == TYPE_FLOAT) {
+        if (scalar && value) {
+            value->real = scalar->uint;
         }
         return true;
-    } else if (constant->datatype == TYPE_INT && toType == TYPE_UINT) {
-        if (constant->values[0].sint < 0) {
-            return false;
-        }
-        if (value) {
-            value->uint = constant->values[0].sint;
+    } else if (fromType == TYPE_INT && toType == TYPE_UINT) {
+        if (scalar) {
+            if (scalar->sint < 0) {
+                return false;
+            }
+            if (value) {
+                value->uint = scalar->sint;
+            }
         }
         return true;
-    } else if (constant->datatype == TYPE_UINT && toType == TYPE_INT) {
-        if (constant->values[0].uint > 0x7FFFFFFF) {
-            return false;
-        }
-        if (value) {
-            value->sint = constant->values[0].uint;
+    } else if (fromType == TYPE_UINT && toType == TYPE_INT) {
+        if (scalar) {
+            if (scalar->uint > 0x7FFFFFFF) {
+                return false;
+            }
+            if (value) {
+                value->sint = scalar->uint;
+            }
         }
         return true;
     } else {
         return false;
     }
+}
+
+bool ShaderLanguage::ConvertBooleanScalar(DataType fromType, DataType toType, const Scalar *scalar, Scalar *value) {
+    if (fromType != TYPE_BOOL) {
+        return false;
+    }
+    if (toType == TYPE_FLOAT) {
+        if (scalar && value) {
+            value->real = scalar->boolean ? 1.0f : 0.0f;
+        }
+        return true;
+    } else if (toType == TYPE_UINT) {
+        if (scalar && value) {
+            value->uint = scalar->boolean ? 1U : 0U;
+        }
+        return true;
+    } else if (toType == TYPE_INT) {
+        if (scalar && value) {
+            value->sint = scalar->boolean ? 1 : 0;
+        }
+        return true;
+    }
+    return false;
 }
 
 bool ShaderLanguage::IsScalarType(DataType type) {
@@ -8204,6 +8316,7 @@ ShaderLanguage::ParseExpression(BlockNode *block, const FunctionInfo &functionIn
                                          GetOperatorText(op->op), at));
                     return nullptr;
                 }
+                expression[i].node = ReduceExpression(block, expression[i].node);
                 expression.erase(expression.begin() + (i + 1));
             }
 
@@ -9855,7 +9968,8 @@ ShaderLanguage::ParseShader(const std::unordered_map<std::string, FunctionInfo> 
             tk = GetToken();
             if (tk.type == TK_IDENTIFIER) {
                 st.name = tk.text;
-                if (m_Shader->constants.contains(st.name) || m_Shader->structs.contains(st.name)) {
+                if (m_Shader->functions.contains(st.name) || m_Shader->constants.contains(st.name) ||
+                    m_Shader->structs.contains(st.name)) {
                     SetRedefinitionError(std::string(st.name));
                     return ShaderStatus::ParseError;
                 }
@@ -10333,17 +10447,18 @@ ShaderLanguage::ParseShader(const std::unordered_map<std::string, FunctionInfo> 
                         }
 
                         if (uniform.arraySize > 0) {
-                            static std::vector<int> supportedHints = {
-                                TK_HINT_SOURCE_COLOR,
-                                TK_HINT_COLOR_CONVERSION_DISABLED,
-                                TK_REPEAT_DISABLE,
-                                TK_REPEAT_ENABLE,
-                                TK_FILTER_LINEAR,
-                                TK_FILTER_LINEAR_MIPMAP,
-                                TK_FILTER_LINEAR_MIPMAP_ANISOTROPIC,
-                                TK_FILTER_NEAREST,
-                                TK_FILTER_NEAREST_MIPMAP,
-                                TK_FILTER_NEAREST_MIPMAP_ANISOTROPIC};
+                            static std::vector<int> supportedHints = {TK_HINT_SOURCE_COLOR,
+                                                                      TK_HINT_COLOR_CONVERSION_DISABLED,
+                                                                      TK_REPEAT_DISABLE,
+                                                                      TK_REPEAT_ENABLE,
+                                                                      TK_FILTER_LINEAR,
+                                                                      TK_FILTER_LINEAR_MIPMAP,
+                                                                      TK_FILTER_LINEAR_MIPMAP_ANISOTROPIC,
+                                                                      TK_FILTER_NEAREST,
+                                                                      TK_FILTER_NEAREST_MIPMAP,
+                                                                      TK_FILTER_NEAREST_MIPMAP_ANISOTROPIC,
+                                                                      TK_HINT_NO_STORAGE,
+                                                                      TK_HINT_NO_EDITOR};
                             if (std::ranges::find(supportedHints, tk.type) == supportedHints.end()) {
                                 SetError("This hint is not supported for uniform arrays.");
                                 return ShaderStatus::ParseError;
@@ -10353,6 +10468,7 @@ ShaderLanguage::ParseShader(const std::unordered_map<std::string, FunctionInfo> 
                         ShaderNode::Uniform::Hint newHint = ShaderNode::Uniform::HINT_NONE;
                         TextureFilter newFilter = FILTER_DEFAULT;
                         TextureRepeat newRepeat = REPEAT_DEFAULT;
+                        PropertyUsageFlags unsetPropertyUsage = PROPERTY_USAGE_NONE;
 
                         switch (tk.type) {
                         case TK_HINT_SOURCE_COLOR: {
@@ -10508,6 +10624,12 @@ ShaderLanguage::ParseShader(const std::unordered_map<std::string, FunctionInfo> 
                             }
 
                             newHint = ShaderNode::Uniform::HINT_ENUM;
+                        } break;
+                        case TK_HINT_NO_STORAGE: {
+                            unsetPropertyUsage = PROPERTY_USAGE_STORAGE;
+                        } break;
+                        case TK_HINT_NO_EDITOR: {
+                            unsetPropertyUsage = PROPERTY_USAGE_EDITOR;
                         } break;
                         case TK_HINT_INSTANCE_INDEX: {
                             if (customInstanceIndex != -1) {
@@ -10701,6 +10823,17 @@ ShaderLanguage::ParseShader(const std::unordered_map<std::string, FunctionInfo> 
                             }
                         }
 
+                        if (unsetPropertyUsage != PROPERTY_USAGE_NONE) {
+                            if (!(uniform.propertyUsage & unsetPropertyUsage)) {
+                                SetError(std::format("Duplicated property usage flag '{}'.",
+                                                     GetUnsetPropertyUsageName(unsetPropertyUsage)));
+                                return ShaderStatus::ParseError;
+                            } else {
+                                uniform.propertyUsage &= ~unsetPropertyUsage;
+                                m_CurrentPropertyUsage = uniform.propertyUsage;
+                            }
+                        }
+
                         if (newFilter != FILTER_DEFAULT) {
                             if (uniform.filter != FILTER_DEFAULT) {
                                 if (uniform.filter == newFilter) {
@@ -10807,6 +10940,7 @@ ShaderLanguage::ParseShader(const std::unordered_map<std::string, FunctionInfo> 
                 m_CurrentUniformFilter = FILTER_DEFAULT;
                 m_CurrentUniformRepeat = REPEAT_DEFAULT;
                 m_CurrentUniformInstanceIndexDefined = false;
+                m_CurrentPropertyUsage = PROPERTY_USAGE_DEFAULT;
             } else { // varying
                 ShaderNode::Varying varying;
                 varying.type = type;
@@ -11183,7 +11317,7 @@ ShaderLanguage::ParseShader(const std::unordered_map<std::string, FunctionInfo> 
 
                             arraySize = constant.arraySize;
 
-                            ConstantNode *expr = new ConstantNode;
+                            ConstantNode *expr = AllocNode<ConstantNode>();
 
                             expr->datatype = constant.type;
 
@@ -11970,6 +12104,17 @@ std::string ShaderLanguage::GetShaderType(const std::string &code) {
     }
 
     return std::string();
+}
+
+bool ShaderLanguage::IsBuiltinVecConstructor(const std::string &name) {
+    int i = 0;
+    while (m_BuiltinVectorizedConstructors[i].name) {
+        if (name == m_BuiltinVectorizedConstructors[i].name) {
+            return true;
+        }
+        i++;
+    }
+    return false;
 }
 
 bool ShaderLanguage::IsBuiltinFuncOutParameter(const std::string &name, int param) {

@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/renderer_scene_cull.cpp; rewritten in
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_scene_cull.cpp; rewritten in
 // Runic types. RendererSceneCull's part of a frame (REN-3): the camera's projection, the instances inside its frustum
 // (a frustum test per instance stands for Godot's BVH), each visible surface with the material it draws with, and for
 // each directional light with a shadow its orthogonal shadow camera (_light_instance_setup_directional_shadow) and the

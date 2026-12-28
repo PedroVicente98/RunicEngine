@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b),
+// Runic: derived from Godot Engine 4.8-stable (6b1d992),
 // servers/rendering/renderer_rd/storage_rd/material_storage.cpp; rewritten in Runic types.
 #pragma once
 

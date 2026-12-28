@@ -44,13 +44,13 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
 | [`Source/Scene/`](Source/Scene/README.md) | The scene renderer: its handles, culling, the scene shader and the Forward+ passes; the debug layer, the view modes and the blit to a screen. | REN-3, REN-4 |
 | [`Bake/`](Bake/README.md) | `runic-shader-bake`, the build-time tool behind `runic_renderer_bake_shader`; `EmbedSources.cmake`, behind `runic_renderer_embed_sources`. | REN-2, REN-3 |
 | `Tests/` | `RunicRendererTests`: the graph on a recording driver; the device on a GPU (a triangle, dependent dispatches, frames, a screen that is resized); the shader code (GLSL, templates, the preprocessor, the parser and compiler, materials drawn on a GPU, baked shaders and their layouts, the pipeline cache); the device's REN-3 additions (views, samplers, arrays, indexed and multi-buffer draws, depth, specialization constants) and the scene renderer against Godot's image; the debug layer, the view modes, the render info, the scissor, wireframe pipelines and a target shown on a screen (REN-4). `Tests/Shaders/` holds the GLSL the tests bake and the material tests' template. | REN-1 to REN-4 |
-| [`Tests/References/`](Tests/References/README.md) | Reference scenes: Godot projects the official Godot 4.7.2 binary renders (`render_reference.sh`), with the image, its raw pixels and the scene's numbers. | REN-3 |
+| [`Tests/References/`](Tests/References/README.md) | Reference scenes: Godot projects the official Godot 4.8 binary renders (`render_reference.sh`), with the image, its raw pixels and the scene's numbers. | REN-3 |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The module contract. | REN-1 |
 | [`CMakeLists.txt`](CMakeLists.txt) | One `runic_add_module(...)` call; Vulkan, glslang and SPIRV-Reflect private; the bake tool and `runic_renderer_bake_shader`; the built-in and test bakes; the scene shader's embedded sources; the tests see `Source/`, the window and SDL. | REN-1, REN-2, REN-3 |
 
 ## Origin
 
-Every derived file carries Godot's MIT header and a line naming its origin. Godot 4.7.2-stable (ed1daf0b):
+Every derived file carries Godot's MIT header and a line naming its origin. Godot 4.8-stable (6b1d992):
 
 | Runic file | Godot file |
 | --- | --- |

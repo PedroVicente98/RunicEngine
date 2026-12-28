@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), scene/resources/material.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), scene/resources/material.cpp; rewritten in Runic types.
 // The scene renderer's debug layer (REN-4): Core's DebugGeometry drawn as Godot draws its editor gizmos. Each batch's
 // lines and triangles are one surface each, with one vertex buffer per batch and primitive refilled every frame
 // (positions and packed colors uploaded as Core wrote them); text becomes billboarded quads of an 8×8 bitmap font at

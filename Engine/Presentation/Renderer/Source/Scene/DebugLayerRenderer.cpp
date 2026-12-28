@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), scene/resources/material.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), scene/resources/material.cpp; rewritten in Runic types.
 // The debug layer (REN-4): see DebugLayerRenderer.hpp. The material code is what BaseMaterial3D::_update_shader writes
 // for the gizmo and label materials (get_material_for_2d_params); the rest is the Runic side of the upload.
 

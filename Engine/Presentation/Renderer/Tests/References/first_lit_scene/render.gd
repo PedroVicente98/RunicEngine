@@ -57,7 +57,7 @@ func make_material(name: String, albedo: Color, texture: Texture2D, uv_scale: fl
 func _initialize() -> void:
 	var root3d := Node3D.new()
 	root.add_child(root3d)
-	lines.append("# Written by render.gd (Godot 4.7.2) with reference.png; read by Tests/SceneRendererTests.cpp.")
+	lines.append("# Written by render.gd (Godot 4.8) with reference.png; read by Tests/SceneRendererTests.cpp.")
 	lines.append("viewport 640 360")
 
 	var environment := Environment.new()

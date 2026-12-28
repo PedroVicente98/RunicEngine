@@ -142,3 +142,55 @@ TEST(ShaderCompiler, ADiagnosticNamesTheFileAndLine) {
     EXPECT_EQ(compiler.GetDiagnostic().line, 3);
     EXPECT_FALSE(compiler.GetDiagnostic().message.empty());
 }
+
+TEST(ShaderLanguage, ConvertsBooleansAndFoldedOperatorsInVectorConstructors) {
+    // Godot 4.8: a vector constructor takes a boolean scalar and a folded integer expression where a float goes.
+    ShaderLanguage parser;
+    EXPECT_EQ(parser.Compile("shader_type spatial;\n"
+                             "void fragment() { ALBEDO = vec3(true); ALBEDO = vec3(1 + 1); }\n",
+                             SpatialInfo()),
+              ShaderStatus::Ok)
+        << parser.GetErrorText();
+    // Outside a constructor a boolean stays refused.
+    ShaderLanguage refused;
+    EXPECT_NE(
+        refused.Compile("shader_type spatial;\nvoid fragment() { ALBEDO = vec3(max(true, 1.0)); }\n", SpatialInfo()),
+        ShaderStatus::Ok);
+}
+
+TEST(ShaderLanguage, NoStorageAndNoEditorClearAUniformsPropertyUsage) {
+    ShaderLanguage parser;
+    ASSERT_EQ(parser.Compile("shader_type spatial;\nuniform float hidden : no_storage, no_editor;\n"
+                             "uniform float kept;\nvoid fragment() { ALBEDO = vec3(hidden + kept); }\n",
+                             SpatialInfo()),
+              ShaderStatus::Ok)
+        << parser.GetErrorText();
+    EXPECT_EQ(parser.GetShader()->uniforms.at("hidden").propertyUsage, ShaderLanguage::PROPERTY_USAGE_NONE);
+    EXPECT_EQ(parser.GetShader()->uniforms.at("kept").propertyUsage, ShaderLanguage::PROPERTY_USAGE_DEFAULT);
+
+    ShaderLanguage duplicated;
+    EXPECT_NE(duplicated.Compile("shader_type spatial;\nuniform float twice : no_storage, no_storage;\n"
+                                 "void fragment() {}\n",
+                                 SpatialInfo()),
+              ShaderStatus::Ok);
+    EXPECT_NE(duplicated.GetErrorText().find("no_storage"), std::string::npos) << duplicated.GetErrorText();
+}
+
+TEST(ShaderLanguage, AStructCannotTakeAFunctionsName) {
+    ShaderLanguage parser;
+    EXPECT_NE(parser.Compile("shader_type spatial;\nvoid shared_name() {}\nstruct shared_name { float x; };\n"
+                             "void fragment() {}\n",
+                             SpatialInfo()),
+              ShaderStatus::Ok);
+}
+
+TEST(ShaderLanguage, ComparesStructsWithoutFolding) {
+    // Godot 4.8: == and != on structs validate without being evaluated as constants.
+    ShaderLanguage parser;
+    EXPECT_EQ(parser.Compile("shader_type spatial;\nstruct Pair { float a; float b; };\n"
+                             "void fragment() { Pair p = Pair(1.0, 2.0); Pair q = Pair(1.0, 2.0);"
+                             " if (p == q) { ALBEDO = vec3(1.0); } }\n",
+                             SpatialInfo()),
+              ShaderStatus::Ok)
+        << parser.GetErrorText();
+}

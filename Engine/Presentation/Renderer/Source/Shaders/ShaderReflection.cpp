@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/rendering_shader_container.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_shader_container.cpp; rewritten in Runic types.
 #include "Shaders/ShaderReflection.hpp"
 
 #include <spirv_reflect.h>
@@ -42,6 +42,7 @@ namespace {
 
 constexpr std::uint32_t kSingleDescriptor = 1;
 constexpr std::uint32_t kRuntimeSizedArray = 0; // SPIRV-Reflect's count for "uint values[]"
+constexpr const char *kUnnamedBinding = "";     // a binding SPIRV-Reflect found no name for
 
 ShaderStages ToStages(ShaderStage stage) {
     switch (stage) {
@@ -71,6 +72,25 @@ constexpr std::uint32_t kMaxVertexInputLocations = 64; // the bits of ShaderLayo
 
 // The descriptor types a Runic shader may declare (Godot's mapping in reflect_spirv); the texel
 // buffers and input attachments Godot also maps arrive when a rung uses them.
+// Godot 4.8's _spv_image_dim_to_texture_type. Runic has no 1D textures, so a 1D image is, like Godot's other
+// dimensions, no valid texture type.
+std::optional<TextureType> ToTextureType(SpvDim dim, bool arrayed) {
+    switch (dim) {
+    case SpvDim2D:
+        return arrayed ? TextureType::Texture2DArray : TextureType::Texture2D;
+    case SpvDim3D:
+        return TextureType::Texture3D;
+    case SpvDimCube:
+        return arrayed ? TextureType::TextureCubeArray : TextureType::TextureCube;
+    default:
+        return std::nullopt;
+    }
+}
+
+bool IsImage(UniformType type) {
+    return type == UniformType::SamplerWithTexture || type == UniformType::Texture || type == UniformType::StorageImage;
+}
+
 std::optional<UniformType> ToUniformType(SpvReflectDescriptorType type) {
     switch (type) {
     case SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER:
@@ -154,6 +174,15 @@ Core::Result<ShaderLayout> ReflectShader(std::span<const ShaderStageCode> stages
             found.stages = ToStages(stage.stage);
             found.writable = IsWritable(*binding, *type);
             found.arraySize = binding->count == kRuntimeSizedArray ? kSingleDescriptor : binding->count;
+            // Gather the texture type for runtime validation when creating uniform sets (Godot 4.8).
+            if (IsImage(*type)) {
+                found.textureType = ToTextureType(binding->image.dim, binding->image.arrayed != 0);
+                if (!found.textureType) {
+                    return Core::Fail(
+                        std::format("On shader stage '{}', uniform '{}' does not have a valid texture type.",
+                                    StageName(stage.stage), binding->name ? binding->name : kUnnamedBinding));
+                }
+            }
 
             auto &set = sets[binding->set];
             const auto existing = set.find(binding->binding);

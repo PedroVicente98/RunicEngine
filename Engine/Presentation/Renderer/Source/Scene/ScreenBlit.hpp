@@ -27,7 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/renderer_rd/renderer_compositor_rd.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/renderer_compositor_rd.cpp; rewritten in Runic types.
 // RendererCompositorRD's blit_render_targets_to_screen for one render target (REN-4): the built-in blit shader
 // (BLIT_MODE_NORMAL) draws the target's texture over a screen's draw list, with one pipeline per screen format and one
 // uniform set per target texture. The caller opens and ends the list (Godot's opens and ends it here), so a program may

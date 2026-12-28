@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/rendering_device_driver.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_device_driver.h; rewritten in Runic types.
 
 // The driver interface under the render device: what a graphics API must do, in the device's own
 // terms. The Vulkan driver (Source/Drivers/Vulkan/) implements it; the render graph's tests use a
@@ -263,6 +263,9 @@ class DeviceDriver {
     virtual const DriverCapabilities &Capabilities() const = 0;
     // Godot's API trait "honors pipeline barriers": a driver that does not gets no barriers.
     virtual bool HonorsBarriers() const = 0;
+    // Godot 4.8's API trait "textures require layout transitions": a driver without image layouts does not count a
+    // texture's change of usage as a write.
+    virtual bool TexturesRequireLayoutTransitions() const = 0;
 
     // ---- buffers and textures ----
     virtual DriverBufferId BufferCreate(std::uint64_t size, BufferUsage usage, MemoryKind memory) = 0;

@@ -21,14 +21,15 @@ and the Origin table are in [README.md](README.md); the packages are
 
 ## Purpose
 
-The Engine's renderer: Godot 4.7.2's rendering code, copied once and rewritten in Runic types, rung by rung. REN-1 is
+The Engine's renderer: Godot 4.8's rendering code (Phase A ported 4.7.2; REN-14 brought its 4.8 changes), copied once
+and rewritten in Runic types, rung by rung. REN-1 is
 the first rung, the **render device**: Godot's RenderingDevice, its render graph and its Vulkan driver. Everything the
 later rungs (storage, the scene renderer, effects, the canvas) draw goes through it. REN-2 is the second, the
 **shaders**: Godot's shading language (its preprocessor, parser and GLSL compiler), GLSL to SPIR-V, the layout a
 shader declares read from its SPIR-V, the pipeline cache, and the built-in GLSL compiled at build time. REN-3 is
 the third, **storage and the scene renderer**: Godot's texture, material, mesh and light storage, render targets,
 culling and the Forward+ path (depth prepass, opaque pass, directional shadow, tonemapper), drawing with Godot's own
-scene shader (`scene_forward_clustered.glsl`) and checked against images the official Godot 4.7.2 binary renders of
+scene shader (`scene_forward_clustered.glsl`) and checked against images the official Godot 4.8 binary renders of
 the same scenes. REN-4 is the fourth, **debug drawing**: Core's DebugGeometry (CORE-3) drawn by the scene renderer's
 debug layer, as Godot draws its editor gizmos (unshaded materials that take the vertex color, one depth-tested and one
 drawn over the scene, in the transparent pass), the layer toggles, Godot's basic view modes and its render info.
@@ -194,7 +195,7 @@ images into textures, parameters into the material), and a material keeps its sh
   the view modes working; with no Vulkan GPU it logs why and runs on (`programs.runic_client_draws`).
 - The development overlay (DEV-1, Runic::DevOverlay) bakes its shader with `runic_renderer_bake_shader` (REN-2), draws
   through the RenderDevice, and toggles the debug layers and view modes through `SceneRenderer`.
-- REN-3's reference scenes (`Tests/References/`): a Godot project per scene that the official Godot 4.7.2 binary
+- REN-3's reference scenes (`Tests/References/`): a Godot project per scene that the official Godot 4.8 binary
   renders (`render_reference.sh`, on lavapipe under an X server such as Xvfb), writing the reference image, its raw
   pixels and `scene.txt`, every number the Runic test builds the same scene from. The match is 99% of the pixels
   within 8/255 on every channel (the owner's tolerance, 2026-12-11).
@@ -278,6 +279,35 @@ Changes in the debug layer and the view modes (REN-4):
   indices with no barrier (synchronization validation: read after write). `RenderGraphTest.EveryReaderOfAWriteWaitsForItEvenWhenReorderedFirst`
   reproduces it on the recording driver. Readers in one level still share one barrier.
 
+## The 4.7.2 to 4.8 changes (REN-14)
+
+REN-14 took Godot 4.8's changes to every file the Renderer derives from (RunicDocs › Godot port map): the diff of each
+file where Runic took the code it touches. The eight shaders of the scene path merge cleanly by three-way merge
+(Runic's copy, Godot 4.7.2, Godot 4.8); the C++ was taken hunk by hunk. Every origin line names 4.8-stable (6b1d992).
+The reference image was rendered again by the official Godot 4.8 binary.
+
+| Godot 4.8 change | Here |
+| --- | --- |
+| Scene shaders: reflections from the background color, the compressed AABB and material feedback per instance, the contact-shadow index per directional light, renumbered scene flags, the shadow split and fade fixes, the bicubic filter and streaming includes (new files) | Merged unchanged (`Source/Shaders/Scene/`, `BuiltIn/integrate_dfg.glsl`) |
+| `render_forward_clustered.cpp`, `render_scene_data_rd.cpp`, `light_storage.cpp`: the reflection color (sRGB background × energy, `SCENE_DATA_FLAGS_USE_REFLECTION_COLOR`), the instance and light data above, the split taken only up to the last one, the bias scaled by at least 1, the fade from the last split, the LTC tables as textures, the DFG table in `R16G16_SFLOAT`, the contact-shadow binding (37) | Ported (`Scene/RenderForwardClustered.cpp`); contact shadows are off (Godot's default), so binding 37 gets the black 2D array |
+| `scene_shader_forward_clustered.cpp`, `shader_compiler.cpp`, `shader_types.cpp`: `streaming_lod`, the `DISCARD`, `DEPTH` and `STREAMING_LOD` usage defines, the depth render-mode defines, stencil-mode defines, the multi-bounce, streaming and depth-prepass defines, global uniform access by function, `PI`/`TAU`/`E` as constants in every mode, `premul_alpha` for texture blits, `STREAMING_LOD` | Ported |
+| `shader_language.cpp`: the `no_storage` and `no_editor` hints (a uniform's property usage), constants folded through their initializer's values, `==`/`!=` on structs not folded, booleans and folded integer expressions converted in vector constructors (`convert_operator`, `convert_scalar`, `convert_boolean_scalar`), a struct may not take a function's name, a unary operator's operand reduced, the constant array node owned by the parser, `FunctionInfo`'s initializers; the `mat4 * vec4` fold Godot fixed was already fixed here | Ported (`ShaderLanguage.*`, 4 tests) |
+| `shader_preprocessor.cpp`: line continuations consumed where they stand (whitespace before a `\` no longer swallowed) | Ported, with Godot's new test (`ShaderPreprocessor.JoinsLineContinuations`) |
+| `rendering_shader_container.cpp`, `rendering_device.cpp`: each image binding's texture type from SPIR-V, checked against every texture a uniform set binds to it | Ported (`UniformBinding::textureType`, `DeviceResources.AUniformSetRefusesATextureOfAnotherType`); a 1D image has no Runic texture type and is refused |
+| `rendering_device_graph.cpp`, `rendering_device_driver.h`: the trait "textures require layout transitions" (a change of a texture's usage is a write only where images have layouts) | Ported (`DeviceDriver::TexturesRequireLayoutTransitions`, true on Vulkan; `RenderGraphTest.AChangeOfTextureUsageIsAWriteOnlyWhereTexturesHaveLayouts`) |
+| `rendering_device.cpp`: GPU-mappable buffers (ReBAR or UMA) written directly at creation; `rendering_device_driver_vulkan.cpp` finds the memory type | Not taken: Runic has no transfer workers (`_buffer_initialize`); slice 14b |
+| `rendering_device.cpp`: multisample textures must be 2D, the nearest supported sample count; `texture_storage.cpp`: the nearest supported MSAA | Not taken: no MSAA yet (slice 14b) |
+| `rendering_device.cpp`: a compute pipeline with another push-constant size invalidates every bound set | Not taken: Runic's compute list keeps no bound-set state to invalidate |
+| `rendering_device.cpp`: storage use of index buffers, the bound uniforms kept for `texture_replace`, the verbose image-format check, the graph's reorder and barrier switches from project settings, ray tracing | Not taken: Runic has one buffer kind, no `texture_replace`, no SPIR-V format table, constants for the switches; ray tracing is slice 14b |
+| `rendering_device_graph.cpp`: the parent early exit for slices, separate copy-engine clears, the NVIDIA store-op workaround, rasterization rate maps, compute-pass and group hooks | Not taken: no texture slices, copy-engine clears or discardable attachments (slice 14b); the rest is Metal's |
+| `rendering_device_driver_vulkan.cpp`, `rendering_context_driver_vulkan.cpp`: ray query and SPIR-V 1.4, the PowerVR Rogue creation lock, the debug-marker name type, the messenger's object filter, Swappy, the AMD integrated-GPU allocation count | Not taken: ray tracing is slice 14b; Runic creates shaders and pipelines on one thread, names through debug utils only and prints no objects; Swappy is Android's. The AMD flag needs Godot's patch to VMA (`thirdparty/vulkan/patches/0004`), and third-party code is never edited: an open item |
+| `shader_rd.cpp`: cached variants loaded in parallel, compressed embedded code | Not taken: no shader cache on disk (slice 14b); Runic embeds its shaders as text |
+| `material_storage.cpp`, `mesh_storage.cpp`, `texture_storage.cpp`, `rendering_server.cpp`: texture streaming feedback, `samplerExternalOES` defaults (Runic's default branch already covers it), multimesh, storage-buffer surfaces, decals, `texture_replace`, 3D textures, format validation, the surface decoder's fix, new project settings | Not taken: none of these is in the code Runic took; streaming is REN-6 checkpoint 6 |
+| `renderer_scene_cull.cpp`: XR projections on the camera, the light culler's cascades, inactive particles | Not taken: XR is excluded; the light culler and particles are slice 14b |
+| `material.cpp`: particle animation outside particle billboards, the refraction and proximity-fade fixes, streaming feedback for triplanar | Not taken: the gizmo and label materials use none of them |
+| `renderer_compositor_rd.cpp`, `projection.cpp` | Nothing to take: one blit mode here; the combined projection is XR's |
+| `ustring.cpp`, `ustring.h`: renames and refactors; `num_scientific` moved to grisu2 (`thirdparty/grisu2`) | Not taken (provisional, Phase B open items): `ShaderStrings` already prints the shortest text that reads back as the same float through `std::format`; the two can differ in notation, never in value |
+
 ## Work packages
 
 | ID | Package | Done when | Status |
@@ -287,6 +317,7 @@ Changes in the debug layer and the view modes (REN-4):
 | REN-3 | Storage and the scene renderer: meshes, materials, textures, lights and render targets; culling and the Forward+ path; reference scenes rendered by Godot 4.7.2 as the check | A cube on a plane with a sun shadow matches Godot 4.7.2's image of the same scene within the tolerance | **Implemented** (Phase A, slice 4): `SceneRenderer.*` (6 tests: the reference match, culling, material errors and parameters, mesh bounds, render targets) and `DeviceResources.*` (5) in `RunicRendererTests`, with validation clean on Intel (Mesa), NVIDIA and lavapipe; the first lit scene matches Godot's image on 99.997% of the pixels on Intel and NVIDIA and on all of them on lavapipe (the tolerance asks 99%) |
 | REN-4 | Debug drawing on the Runic renderer: Core's DebugGeometry (CORE-3) drawn batched with depth-tested and overlay materials; toggled layers; the basic view modes (wireframe, overdraw, unshaded) and the draw counters | Every debug shape and text draws batched in one frame; layers and view modes toggle; the counters show objects, primitives and draw calls | **Implemented** (Phase A, slice 5): `DebugLayerTest.*` (11 tests since slice 11) (shapes and text batched, depth and overlay, opacity, text, cached meshes, a hidden layer, the physics geometry as its own layer (slice 11, for EDT-3), the three view modes, the render info), the render info of the first lit scene in `SceneRenderer.*`, `DeviceResources.DrawsOnlyInsideTheScissor` and `AWireframePipelineDrawsEdges`, `OffscreenScreen.ShowsASceneRendererTarget`; 81 tests in `RunicRendererTests` pass with validation (synchronization included) clean on Intel (Mesa), NVIDIA and lavapipe |
 | REN-5 | Presenter into the renderer: the presenter's change lists go straight into storage by RenderInstanceId; instances keep 64-bit positions per cell, with one camera-relative offset per visible cell each frame; no rebase | 50,000 static instances cost nothing per frame unless they change; a 20 km walk shows no jitter and no hitch; the cost per changed instance is measured and recorded | **Implemented** (Phase A, slice 8): `CellOffsets.*` (3) and `Presenter.*` (10) in `Tests/PresenterTests.cpp` pass with validation clean (slice 12 added a mesh instance in its cell 8,600 km out and mirrored, drawing as at the origin); RunicClient's `programs.runic_client_moving` draws the moving entities 20 km out from the RenderFrame alone, and `programs.runic_client_cooked` draws cooked meshes in their cells. Measurements below |
+| REN-14 | Godot 4.8: the 4.7.2 to 4.8 changes of every file the Renderer derives from | Each change in the code Runic took is ported or named with its slice; the first lit scene matches Godot 4.8's image within the tolerance | **Implemented** (Phase B, slice 14a): the table above; 7 new tests; the first lit scene against Godot 4.8's image: 100% of the pixels within 8/255 on lavapipe (largest difference 1/255), 99.997% on NVIDIA |
 
 ## Measurements (REN-5)
 

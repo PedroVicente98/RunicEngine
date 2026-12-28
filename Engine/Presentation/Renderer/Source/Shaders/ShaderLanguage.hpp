@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.7.2-stable (ed1daf0b), servers/rendering/shader_language.h;
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/shader_language.h;
 // rewritten in Runic types.
 
 #include "Shaders/ShaderCommon.hpp"
@@ -197,6 +197,8 @@ class ShaderLanguage {
         TK_FILTER_LINEAR_MIPMAP_ANISOTROPIC,
         TK_REPEAT_ENABLE,
         TK_REPEAT_DISABLE,
+        TK_HINT_NO_STORAGE,
+        TK_HINT_NO_EDITOR,
         TK_SHADER_TYPE,
         TK_CURSOR,
         TK_ERROR,
@@ -347,6 +349,15 @@ class ShaderLanguage {
         REPEAT_DISABLE,
         REPEAT_ENABLE,
         REPEAT_DEFAULT,
+    };
+
+    // The flags of Godot's PropertyUsageFlags a uniform carries (core/object/property_info.h): it is stored and shown
+    // in the editor unless no_storage or no_editor clears the flag (4.8).
+    enum PropertyUsageFlags : std::uint32_t {
+        PROPERTY_USAGE_NONE = 0,
+        PROPERTY_USAGE_STORAGE = 1 << 1,
+        PROPERTY_USAGE_EDITOR = 1 << 2,
+        PROPERTY_USAGE_DEFAULT = PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR,
     };
 
     enum { MAX_INSTANCE_UNIFORM_INDICES = 16 };
@@ -709,6 +720,7 @@ class ShaderLanguage {
             TextureRepeat repeat = REPEAT_DEFAULT;
             float hintRange[3];
             std::vector<std::string> hintEnumNames;
+            std::uint32_t propertyUsage = PROPERTY_USAGE_DEFAULT;
             int instanceIndex = 0;
             std::string group;
 
@@ -748,14 +760,14 @@ class ShaderLanguage {
             std::string structName;
             DataPrecision precision;
             // for passing textures as arguments
-            bool texArgumentCheck;
+            bool texArgumentCheck = false;
             TextureFilter texArgumentFilter;
             TextureRepeat texArgumentRepeat;
-            bool texBuiltinCheck;
+            bool texBuiltinCheck = false;
             std::string texBuiltin;
-            ShaderNode::Uniform::Hint texHint;
-            bool isConst;
-            int arraySize;
+            ShaderNode::Uniform::Hint texHint = ShaderNode::Uniform::HINT_NONE;
+            bool isConst = false;
+            int arraySize = 0;
 
             std::unordered_map<std::string, std::unordered_set<int>> texArgumentConnect;
         };
@@ -846,12 +858,21 @@ class ShaderLanguage {
     static std::string GetUniformHintName(ShaderNode::Uniform::Hint hint);
     static std::string GetTextureFilterName(TextureFilter filter);
     static std::string GetTextureRepeatName(TextureRepeat repeat);
+    static std::string GetUnsetPropertyUsageName(PropertyUsageFlags usage);
     static bool IsTokenNonvoidDatatype(TokenType inType);
     static bool IsTokenOperator(TokenType inType);
     static bool IsTokenOperatorAssign(TokenType inType);
     static bool IsTokenHint(TokenType inType);
 
-    static bool ConvertConstant(ConstantNode *inConstant, DataType toType, Scalar *value = nullptr);
+    static bool ConvertOperator(const OperatorNode *op, DataType toType, Scalar *value = nullptr,
+                                bool inConstructor = false);
+    static bool ConvertConstant(const ConstantNode *inConstant, DataType toType, Scalar *value = nullptr,
+                                bool inConstructor = false);
+    static bool ConvertScalar(DataType fromType, DataType toType, const Scalar *scalar = nullptr,
+                              Scalar *value = nullptr);
+    static bool ConvertBooleanScalar(DataType fromType, DataType toType, const Scalar *scalar = nullptr,
+                                     Scalar *value = nullptr);
+
     static DataType GetScalarType(DataType inType);
     static int GetCardinality(DataType inType);
     static bool IsScalarType(DataType inType);
@@ -1192,6 +1213,7 @@ class ShaderLanguage {
     TextureFilter m_CurrentUniformFilter = FILTER_DEFAULT;
     TextureRepeat m_CurrentUniformRepeat = REPEAT_DEFAULT;
     bool m_CurrentUniformInstanceIndexDefined = false;
+    std::uint32_t m_CurrentPropertyUsage = PROPERTY_USAGE_DEFAULT;
     int m_CompletionLine = 0;
     BlockNode *m_CompletionBlock = nullptr;
     DataType m_CompletionBase;
@@ -1212,6 +1234,7 @@ class ShaderLanguage {
     static const std::unordered_set<std::string> &GlobalFuncSet();
     static const BuiltinFuncOutArgs m_BuiltinFuncOutArgs[];
     static const BuiltinFuncConstArgs m_BuiltinFuncConstArgs[];
+    static const BuiltinEntry m_BuiltinVectorizedConstructors[];
     static const BuiltinEntry m_FragOnlyFuncDefs[];
 
     static bool m_IsConstSuffixLutInitialized;
@@ -1282,6 +1305,7 @@ class ShaderLanguage {
     void Clear();
 
     static std::string GetShaderType(const std::string &code);
+    static bool IsBuiltinVecConstructor(const std::string &name);
     static bool IsBuiltinFuncOutParameter(const std::string &name, int param);
 
     struct ShaderCompileInfo {
