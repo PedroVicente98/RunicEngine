@@ -22,6 +22,9 @@ timeline, decisions, problems, metrics, commits). Work that does not build yet i
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
 **Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 3 below (steps 1 and 2 are done).
+Step 3's work so far is in `phase-b/wip-ren6-step3/` (its README says what is done and what is left): Godot's whole
+`rendering_device.cpp`, the graph and the uniform set cache are written and compile; next are the driver's resource
+pool (D63), `multi_uma_buffer`, `rendering_shader_library`, the public facade and the callers, then the build.
 RunicDocs › Godot port map › "REN-6 · checkpoint 1" lists its Godot files (about 50,000 lines not yet ported), so
 the checkpoint goes in seven steps, each read whole, built and checked on the three presets and committed on its own
 (provisional split, Open items); the checkpoint's reference scenes and the comparison close it:
@@ -59,7 +62,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 and 2 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included, with the device and the graph on Godot's driver); next: step 3, the device whole | step 1: c77dc3e; step 2: 0d57f3b |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 and 2 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included, with the device and the graph on Godot's driver); step 3 (the device whole) in progress: Godot's rendering_device.cpp ported whole, not yet built (`phase-b/wip-ren6-step3/`) | step 1: c77dc3e; step 2: 0d57f3b |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -190,6 +193,16 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   excludes that, and a commit that does not build would break the rule that every commit builds and passes. So the
   unfinished step is committed under `phase-b/wip-<package>/` (its new parts as files, its changes to existing files as
   one patch), which no build reads, and the step's own commit applies it and removes the folder.
+- **REN-6 step 3's decisions (provisional; each in `phase-b/wip-ren6-step3/PLAN.md` with its alternative):** Godot's
+  grouped profiler zones run on Core's zones through a Renderer header (D60; Core's own macro is the other way, ten
+  lines to move); the frame number Godot reads from its Engine singleton is given by the caller (D61; the device's own
+  count is the other way, one line); Godot's uniform set cache, which the device's texture replacement calls, comes
+  forward from step 5 into `Source/Storage/` and registers itself with its device instead of being a singleton (D62);
+  Godot's hash helpers, `PagedAllocator` and `SpinLock` join Core beside RID, with tests (D59); a device made for a
+  window is Godot's main instance (it logs the header, keeps the pipeline cache, cannot Submit), and the spec's
+  `pipelineCachePath` is the folder Godot calls `user://vulkan/`, the file named as Godot names it (D64: Godot also
+  requires the first device made; Runic has no singleton). Step 2's driver allocated its bookkeeping with new and
+  delete where Godot uses a paged pool: step 3 puts Godot's pool back (D63).
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements

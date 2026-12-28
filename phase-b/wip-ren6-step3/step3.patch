@@ -1,0 +1,2880 @@
+diff --git a/Engine/Foundation/Core/ARCHITECTURE.md b/Engine/Foundation/Core/ARCHITECTURE.md
+index 35d2168..eee1e83 100644
+--- a/Engine/Foundation/Core/ARCHITECTURE.md
++++ b/Engine/Foundation/Core/ARCHITECTURE.md
+@@ -70,6 +70,8 @@ included by their path under `Public/` (`#include "WorldSpace.hpp"`, `#include "
+ | `TickArena.hpp` | `TickArena` (`Allocate`, `AllocateArray`, `Create`, `Reset`, `UsedBytes`, `ReservedBytes`, `BlockCount`), `kDefaultArenaBlockBytes` | CORE-2 |
+ | `MetricsRegistry.hpp` | `MetricKind`, `MetricDescription` (name, clock-domain label, help), `kNoMetricDomain`, `CounterId`, `GaugeId`, `TimingId`, `TimingSnapshot` (`Mean`, `Percentile`), `MetricSnapshot`, `MetricsRegistry` (`AddCounter`, `AddGauge`, `AddTiming`, `Increment`, `Add`, `Set`, `Record`, `Count`, `Capacity`, `Read`), `ScopedTiming`, `kDefaultMetricCapacity`, `kTimingBuckets`, `kFirstTimingBucket`, `TimingBucketLimit` | CORE-2 |
+ | `ProcessConfig.hpp` | `ConfigSource`, `ConfigSourceName`, `SettingKind`, `BoolSetting`, `IntSetting`, `TextSetting`, `IntRange`, `ConfigProblem`, `ConfigInputs`, `SettingInfo`, `ProcessConfig` (`DeclareBool`, `DeclareInt`, `DeclareText`, `Load`, `LoadForProcess`, `IsLoaded`, `Problems`, `Get`, `SourceOf`, `Count`, `Describe`, `Modules`), `SettingsFile`, `kSettingsFolderFlag` (`--settings`), `kSettingFlagPrefix` (`--`), `kSettingsFileExtension` (`.json`), `kConfigTrue`, `kConfigFalse` | CORE-8 |
++| `Rid.hpp` | `Rid` (Godot's RID whole: the pool's index in the low 32 bits, its validator in the high 32; `IsValid`, `IsNull`, `GetLocalIndex`, `FromUint64`, `GetId`, ordered, Godot's hash), `RidHash`, `kRidLocalIndexMask`, `kRidValidatorShift`, and `TypedRid<Tag>` (RunicDocs' typed handle: a `Rid` that names its kind, explicit from a `Rid`, a `Rid` wherever Godot takes any id) | REN-6 (Phase B, slice 14b) |
++| `RidOwner.hpp` | Godot's `RID_Alloc`, `RID_Owner` and `RID_PtrOwner` whole, as `RidAllocBase`, `RidAlloc<T, kThreadSafe>`, `RidOwner<T, kThreadSafe>`, `RidPtrOwner<T, kThreadSafe>` (`MakeRid`, `AllocateRid`, `InitializeRid`, `GetOrNull`, `Owns`, `Free`, `GetRidCount`, `GetOwnedList`, `FillOwnedBuffer`, `SetDescription`; `Replace` for pointers): chunks that never move, a free list, a validator per element; `kRidDefaultChunkByteSize`, `kRidDefaultMaximumElements` | REN-6 (Phase B, slice 14b) |
+ | `DebugStreamRegistry.hpp` | `DebugStreamSpec`, `DebugStreamId`, `DebugRecordRead`, `DebugStreamInfo`, `DebugStreamRegistry` (`Add`, `SetEnabled`, `IsEnabled`, `Publish`, `Read`, `Count`, `IdAt`, `Find`, `Describe`), `kFirstDebugRecord`, `kDefaultDebugStreamCapacity`, `kDefaultDebugStreamBytes` | CORE-2 |
+ 
+ RenderData (`Public/RenderData/`, namespace `Runic::RenderData`): plain data, no Flecs, Jolt or Godot types, and
+@@ -109,6 +111,7 @@ under `kMaxLocalOffsetM` (10 km, where the float step is about 1 mm).
+ - The world-space types and the type rule, with `ToLocal` as the only way to 32 bits.
+ - The process's one monotonic clock and the exact arithmetic of a fixed tick rate.
+ - Three process-wide hooks the host sets at start: the log sink, the minimum log level and the assert handler.
++- Godot's RID pools (REN-6): validators drawn from one process-wide counter, so an id from one pool is never another pool's, and a freed id never resolves again.
+ - The RenderData types and their rules: plain data; debug geometry and the camera as floats relative to the frame's
+   64-bit origin; instances as a render cell and a float offset inside it (slice 8), so they never follow the camera;
+   debug vertices in
+@@ -234,8 +237,12 @@ crosses.
+ 
+ ## Data ownership
+ 
+-Core keeps three pieces of process-wide state: the log sink with its user pointer, the minimum log level, and the
+-assert handler. Everything else is a value owned by whoever holds it. A `RenderFrameExchange` owns its three frames;
++Core keeps three pieces of process-wide state the host sets: the log sink with its user pointer, the minimum log level,
++and the assert handler; and one nobody sets: the RID pools' id counter (`RidAllocBase`, Godot's `base_id`), an atomic
++that only counts up, so validators differ across every pool of the process (REN-6, provisional: a counter object handed
++to each pool is the alternative). Everything else is a value owned by whoever holds it. A `RidOwner` owns its chunks
++and the values in them; a pointer from `GetOrNull` stays valid until that id is freed, and a pool destroyed with live
++values logs the leak and destroys them. A `RenderFrameExchange` owns its three frames;
+ the writer owns the frame `WriteFrame` returned until it publishes it, and the reader the frame `ReadNewest` returned
+ until its next call. A `WorkerPool` owns its threads and its queue; a job's `user` data and its `JobGroup` belong to
+ whoever submitted it, and stay alive until the group has been waited for. A registry owns its slots and a copy of
+@@ -271,6 +278,10 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
+   construction and adds, `DebugDraw`'s shapes, `RenderFrameExchange`, from slice 5 `ShapeInstances.cpp` and from slice 8 `DebugMeshes.cpp`). `Ids/` and `Memory/` have no folder yet: those
+   subsystems are header-only so far. In RenderData, `Color`, `Camera`, `RenderFrame` and the line-count functions are
+   header-only.
++- Code derived from Godot (REN-6, Phase B): `Public/Rid.hpp` (core/templates/rid.h) and `Public/RidOwner.hpp`
++  (core/templates/rid_owner.h), header-only, with Godot's MIT header and their origin line; `Tests/RidTests.cpp`
++  ports tests/core/templates/test_rid.cpp (its thread-safety case included) and adds the cases the device relies on.
++  The pools' reports go through the log as `RUNIC: rid: …`, with Godot's wording.
+ - CORE-2's code: `Source/WorkerPool/` (the pool), `Source/Memory/` (`TickArena`), `Source/Metrics/` and
+   `Source/DebugStreams/` (the registries). `PerWorker` and the template part of `ParallelFor` are header-only.
+ - DEV-4's code: `Source/CpuTimeline/CpuTimeline.cpp` (the timeline and the zone) and `TracyBridge.hpp/.cpp` (the one
+@@ -314,6 +325,7 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
+ | CORE-2 | Worker pool, metrics registry, debug-stream registry, per-tick arenas and per-worker buffers | Jobs run on the pool; metrics are recorded per tick domain; a per-tick arena resets without returning memory to the system | **Implemented** (slice 3, preview branch): `RunicCoreTests` passes with the 40 CORE-2 tests below, with GCC, with clang and warnings as errors, and under ThreadSanitizer, AddressSanitizer and UBSan. Reviewed in Phase A's slice 6 against RunicDocs v5 and kept as built: `WorkerPool.*` (jobs run on the pool), `MetricsRegistry.KeepsOneMetricPerClockDomain`, `TickArena.ResetKeepsItsMemory…` meet the Done when |
+ | CORE-3 | RenderData foundation: the double-buffered RenderFrame, DebugGeometry and the debug-draw API | A frame is written on one thread and read on another with no lock; debug vertices need no conversion before upload; every debug shape becomes lines and triangles | **Implemented** (slice 2): `RunicCoreTests` passes with the 23 CORE-3 tests below; decisions D1–D3, D5 and D6 in RunicEngine#145; reviewed and kept in Phase A (slice 5), where REN-4 draws it |
+ | (DEV-4, slice 6) | The CPU timeline: zones through Runic macros on every thread, Tracy for detailed captures, development builds only | A frame's zones per thread show in the trace window; a shipping build compiles the macros to nothing | **Implemented** (Phase A, slice 6): `RunicCoreTests` passes with the 10 tests below; the trace window is DevOverlay's |
++| (REN-6 addition, Phase B) | Godot's RID and RID_Owner (core/templates), which the render device's port needs and later ports (text, audio) share | Godot's RID tests pass, the thread-safety case under ThreadSanitizer | **Implemented** (Phase B, slice 14b, REN-6 checkpoint 1 step 3): `Rid.*`, `TypedRid.*`, `RidOwner.*`, `RidPtrOwner.*`. Core is Godot's core/templates' home: RunicDocs › Godot-derived code makes RID_Owner a chunked handle pool with generations and typed handles; the port map gains rows for rid.h and rid_owner.h |
+ | CORE-4 to CORE-7 | RenderData kinds: scene, world state, water and fields, effects | See RunicDocs › Modules, work packages | Not started (slices 22, 25a, 42a, 44+) |
+ | (slice 5 addition) | `RenderInstanceId` and shape instances: debug shapes the presenter keeps between frames | Unchanged shapes keep their revision whatever the origin does; a reader that skipped a frame can tell | **Implemented** (slice 5, preview branch): `RunicCoreTests` passes with the 12 tests below (10 where asserts are compiled out). Not in the plan: GDB-3 (slice 5) presents instances by `RenderInstanceId`, which the plan defines with CORE-4 in slice 22; they stay (RunicDocs › Decisions log › Render instances in Core, the owner, 10 December 2026). Phase A's slice 8 (REN-5) puts each shape in a render cell (`RenderCell.hpp`): `Begin` takes no origin, nothing is dropped for its distance, and `RenderCell.*` and `ShapeInstances.*` test it |
+ | (slice 8 addition) | Cached debug meshes and the physics layer's geometry | A large shape's geometry crosses to the reader once and each frame carries only its instances; the physics geometry travels apart from the debug shapes | **Implemented** (slice 8, preview branch): `RunicCoreTests` passes with the 4 tests below. CORE-3 lists cached debug meshes; slice 2 left them for their first user, GDB-4 (slice 8). `RenderFrame::physics` is not in the plan's RenderFrame (which has one `debug`): the physics layer toggles apart from the debug shapes; awaiting the owner |
+diff --git a/Engine/Foundation/Core/README.md b/Engine/Foundation/Core/README.md
+index ff2ba2f..a07679c 100644
+--- a/Engine/Foundation/Core/README.md
++++ b/Engine/Foundation/Core/README.md
+@@ -20,6 +20,7 @@ CORE-1 implemented (slice 1); CORE-3 implemented (slice 2); CORE-2 and CORE-8 im
+ | [`Source/RenderData/`](Source/RenderData/README.md) | The code behind `Public/RenderData/` (namespace `Runic::RenderData`): the double-buffered RenderFrame, DebugGeometry and the debug-draw API that turns shapes into lines and triangles, then each render-data kind as the package that first needs it adds it (mesh, skinned, anchors; lights, environment, volumes; water and field grids; effects). | CORE-3 (slice 2), CORE-4 (slice 22), CORE-5 (slice 25a), CORE-6 (slice 42a), CORE-7 (slice 44+) |
+ | [`Source/Memory/`](Source/Memory/README.md) | Memory utilities: fixed-capacity containers for allocation-free paths (ring buffers, small vectors; CORE-1, header-only in `Public/`) and the per-tick arenas and per-worker buffers the simulation phases write into (CORE-2: `TickArena.cpp`; `PerWorker` is header-only). | CORE-1 (slice 1), CORE-2 (slice 3) |
+ | (header-only, `Public/`) | The thread-crossing primitives: `Task`, `SpscQueue`, `MpscQueue` and `kCacheLineBytes` (`CacheLine.hpp`); the concurrency note in `ARCHITECTURE.md`. | CORE-1 (Phase A, slice 1) |
++| (header-only, `Public/`) | Godot's RID and its pools (`Rid.hpp`, `RidOwner.hpp`: RID, RID_Owner, RID_PtrOwner, and RunicDocs' typed handles), derived from Godot's core/templates. | REN-6 (Phase B, slice 14b) |
+ | [`Source/CpuTimeline/`](Source/CpuTimeline/README.md) | The CPU timeline: zones from `RUNIC_ZONE` per thread and per frame, and Tracy for detailed captures; development builds only. | DEV-4 (slice 6) |
+ | [`Source/Config/`](Source/Config/README.md) | Process configuration: typed settings read once at start from defaults, the module's JSON settings file (checked against its schema) and the command line (`--key=value`), in that order of precedence; no environment variables; an unknown key or a bad value is reported with its source. | CORE-8 (slice 3; reworked in slice 6) |
+ | [`Source/WorkerPool/`](Source/WorkerPool/README.md) | The worker pool every simulation runs its phases on; Jolt's job system is adapted onto it inside Physics (PHYS-4), so no library owns threads. | CORE-2 (slice 3) |
+diff --git a/Engine/Foundation/Math/ARCHITECTURE.md b/Engine/Foundation/Math/ARCHITECTURE.md
+index 830b441..2866b7a 100644
+--- a/Engine/Foundation/Math/ARCHITECTURE.md
++++ b/Engine/Foundation/Math/ARCHITECTURE.md
+@@ -28,6 +28,7 @@ A place in the world is not a vector here: it is Core's 64-bit `WorldPosition`,
+ | `Ray.hpp` | `Ray` (origin and unit direction) against boxes and planes |
+ | `Frustum.hpp` | `Frustum` (six outward planes) from a view-projection matrix in either clip depth range (`ClipDepth`); points, boxes, corners |
+ | `Rect.hpp` | `Rect` (2D corner and size), Godot's edge rules; `FromPoints`, `IntersectRay` (Godot 4.8) |
++| `Rect2i.hpp` | `Rect2i` (Godot's integer rectangle, whole: its edge rules, set operations, growth and hash) and `Side`; for the render device's regions and slices (REN-6) |
+ | `Basis.hpp` | `Basis`: a 3×3 stored as rows (`kStorage == StorageOrder::Rows`), with `ToMat3`/`FromMat3`, quaternion and scale, inverse, transpose, orthonormalization |
+ 
+ ### Conventions (pinned by `Tests/ConventionTests.cpp`)
+@@ -96,6 +97,7 @@ an origin line.
+ | `Public/Plane.hpp`, `Source/Geometry/Plane.cpp` | `core/math/plane.h`, `core/math/plane.cpp` |
+ | `Public/Frustum.hpp`, `Source/Geometry/Frustum.cpp` | `core/math/projection.cpp` (plane extraction), `core/math/aabb.h` (`intersects_convex_shape`) |
+ | `Public/Rect.hpp`, `Source/Geometry/Rect.cpp` | `core/math/rect2.h`, `core/math/rect2.cpp` (`intersects_ray`) |
++| `Public/Rect2i.hpp` | `core/math/rect2i.h`, `core/math/rect2i.cpp` (its conversion to `Rect2`), `core/math/math_defs.h` (`Side`), `core/templates/hashfuncs.h` (the hash) |
+ | `Public/Basis.hpp`, `Source/Geometry/Basis.cpp` | `core/math/basis.h`, `core/math/basis.cpp` |
+ | `Public/Approx.hpp` | `core/math/math_funcs.h` (`abs`, `is_equal_approx`, `is_zero_approx`) |
+ 
+diff --git a/Engine/Foundation/Math/README.md b/Engine/Foundation/Math/README.md
+index f0540fe..6a1c632 100644
+--- a/Engine/Foundation/Math/README.md
++++ b/Engine/Foundation/Math/README.md
+@@ -13,7 +13,7 @@ convention is written in the type); geometry algorithms from Godot carry their o
+ 
+ | Folder | Holds | Packages |
+ | --- | --- | --- |
+-| `Public/` | `Math.hpp` (types, constants, functions) and the geometry headers: `AABB.hpp`, `Plane.hpp`, `Ray.hpp`, `Frustum.hpp`, `Rect.hpp`, `Basis.hpp`; `Approx.hpp` (the approximate comparisons, derived). | MATH-1 (slice 0) |
++| `Public/` | `Math.hpp` (types, constants, functions) and the geometry headers: `AABB.hpp`, `Plane.hpp`, `Ray.hpp`, `Frustum.hpp`, `Rect.hpp`, `Rect2i.hpp`, `Basis.hpp`; `Approx.hpp` (the approximate comparisons, derived). | MATH-1 (slice 0) |
+ | [`Source/Geometry/`](Source/Geometry/README.md) | The geometry algorithms, derived from Godot 4.8-stable's `core/math`, and the out-of-line functions of `Math.hpp`. | MATH-1 (slice 0) |
+ | `Tests/` | `RunicMathTests`: the conventions, the geometry, Basis and the GLM-versus-Godot benchmark. | MATH-1 (slice 0) |
+ | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The module contract, with the Origin table. | MATH-1 |
+diff --git a/Engine/Foundation/Math/Tests/GeometryTests.cpp b/Engine/Foundation/Math/Tests/GeometryTests.cpp
+index 019ea5c..7d00ca1 100644
+--- a/Engine/Foundation/Math/Tests/GeometryTests.cpp
++++ b/Engine/Foundation/Math/Tests/GeometryTests.cpp
+@@ -4,6 +4,7 @@
+ #include "Plane.hpp"
+ #include "Ray.hpp"
+ #include "Rect.hpp"
++#include "Rect2i.hpp"
+ 
+ #include <gtest/gtest.h>
+ 
+@@ -118,6 +119,32 @@ TEST(Rect, GodotsEdgeRulesAndSetOperations) {
+     EXPECT_FLOAT_EQ(r.Area(), 50.0f);
+ }
+ 
++// REN-6: Godot 4.8's Rect2i (core/math/rect2i.h), which the render device and its graph use for regions and slices.
++// The values follow Godot's code; its own test_rect2i.h checks the same rules.
++TEST(Rect2i, GodotsEdgeRulesAndSetOperations) {
++    const Rect2i r(0, 0, 10, 5);
++    EXPECT_TRUE(r.HasPoint({0, 0}));
++    EXPECT_FALSE(r.HasPoint({10, 5})); // the max edges are out
++    EXPECT_FALSE(r.Intersects(Rect2i(10, 0, 10, 5)));
++    EXPECT_TRUE(r.Intersects(Rect2i(9, 4, 10, 5)));
++    EXPECT_EQ(r.Merge(Rect2i(10, 0, 10, 5)), Rect2i(0, 0, 20, 5));
++    EXPECT_EQ(r.Intersection(Rect2i(5, 2, 10, 7)), Rect2i(5, 2, 5, 3));
++    EXPECT_EQ(r.Intersection(Rect2i(50, 50, 10, 10)), Rect2i());
++    EXPECT_TRUE(r.Encloses(Rect2i(1, 1, 1, 1)));
++    EXPECT_FALSE(r.Encloses(Rect2i(9, 4, 2, 2)));
++    EXPECT_EQ(r.Grow(1), Rect2i(-1, -1, 12, 7));
++    EXPECT_EQ(r.GrowSide(Side::Right, 2), Rect2i(0, 0, 12, 5));
++    EXPECT_EQ(r.Expand({-2, 8}), Rect2i(-2, 0, 12, 8));
++    EXPECT_EQ(Rect2i(5, 5, -2, -3).Abs(), Rect2i(3, 2, 2, 3));
++    EXPECT_EQ(r.GetArea(), 50);
++    EXPECT_TRUE(r.HasArea());
++    EXPECT_FALSE(Rect2i(0, 0, 0, 5).HasArea());
++    EXPECT_EQ(r.GetEnd(), IVec2(10, 5));
++    EXPECT_EQ(r.GetCenter(), IVec2(5, 2));
++    EXPECT_EQ(r.Hash(), Rect2i(0, 0, 10, 5).Hash());
++    EXPECT_NE(r.Hash(), Rect2i(0, 0, 5, 10).Hash());
++}
++
+ namespace {
+ // A camera at the origin looking down -Z, 90° vertical field of view, square, near 1, far 100.
+ Mat4 TestProjection(ClipDepth depth) {
+diff --git a/Engine/Presentation/Renderer/Public/RenderDeviceTypes.hpp b/Engine/Presentation/Renderer/Public/RenderDeviceTypes.hpp
+index 62bb941..548cec9 100644
+--- a/Engine/Presentation/Renderer/Public/RenderDeviceTypes.hpp
++++ b/Engine/Presentation/Renderer/Public/RenderDeviceTypes.hpp
+@@ -320,6 +320,9 @@ inline constexpr std::size_t kDataFormatCount = static_cast<std::size_t>(DataFor
+ 
+ // Godot's ColorSpace: how a screen's colors are encoded.
+ enum class ColorSpace : std::uint8_t { Rec709Linear, Rec709NonlinearSrgb };
++inline constexpr std::size_t kColorSpaceCount = static_cast<std::size_t>(ColorSpace::Rec709NonlinearSrgb) + 1;
++// Godot's COLOR_SPACE_MAX: a color space not known.
++inline constexpr ColorSpace kNoColorSpace = static_cast<ColorSpace>(kColorSpaceCount);
+ 
+ // Godot's BreadcrumbMarker: tags a GPU command with the pass it belongs to, so a dump after a lost
+ // device names the passes that ran. Shifted by 16 bits, so user data fits below (marker | n).
+@@ -474,9 +477,15 @@ inline constexpr std::size_t kTextureSamplesCount = static_cast<std::size_t>(Tex
+ 
+ // Godot's TextureSwizzle: what a view's channel reads.
+ enum class TextureSwizzle : std::uint8_t { Identity, Zero, One, R, G, B, A };
++inline constexpr std::size_t kTextureSwizzleCount = static_cast<std::size_t>(TextureSwizzle::A) + 1;
+ 
+ // Godot's TextureSliceType: how a shared slice of a texture is addressed.
+ enum class TextureSliceType : std::uint8_t { Slice2D, SliceCubemap, Slice3D, Slice2DArray };
++inline constexpr std::size_t kTextureSliceTypeCount = static_cast<std::size_t>(TextureSliceType::Slice2DArray) + 1;
++
++// Godot's TEXTURE_SAMPLES_MAX and TEXTURE_SLICE_MAX where they stand for "none" (a texture that is no shared slice).
++inline constexpr TextureSamples kNoTextureSamples = static_cast<TextureSamples>(kTextureSamplesCount);
++inline constexpr TextureSliceType kNoTextureSliceType = static_cast<TextureSliceType>(kTextureSliceTypeCount);
+ 
+ // Godot's RenderPrimitive.
+ enum class PrimitiveTopology : std::uint8_t {
+@@ -492,11 +501,14 @@ enum class PrimitiveTopology : std::uint8_t {
+     TriangleStripWithRestartIndex,
+     TesselationPatch,
+ };
++inline constexpr std::size_t kPrimitiveTopologyCount = static_cast<std::size_t>(PrimitiveTopology::TesselationPatch) + 1;
+ // Godot's PolygonCullMode and PolygonFrontFace.
+ enum class CullMode : std::uint8_t { None, Front, Back };
++inline constexpr std::size_t kCullModeCount = static_cast<std::size_t>(CullMode::Back) + 1;
+ enum class FrontFace : std::uint8_t { Clockwise, CounterClockwise };
+ // Godot's CompareOperator.
+ enum class CompareOp : std::uint8_t { Never, Less, Equal, LessOrEqual, Greater, NotEqual, GreaterOrEqual, Always };
++inline constexpr std::size_t kCompareOpCount = static_cast<std::size_t>(CompareOp::Always) + 1;
+ // Godot's StencilOperation.
+ enum class StencilOp : std::uint8_t {
+     Keep,
+@@ -508,6 +520,7 @@ enum class StencilOp : std::uint8_t {
+     IncrementAndWrap,
+     DecrementAndWrap,
+ };
++inline constexpr std::size_t kStencilOpCount = static_cast<std::size_t>(StencilOp::DecrementAndWrap) + 1;
+ // Godot's LogicOperation.
+ enum class LogicOp : std::uint8_t {
+     Clear,
+@@ -527,6 +540,7 @@ enum class LogicOp : std::uint8_t {
+     Nand,
+     Set,
+ };
++inline constexpr std::size_t kLogicOpCount = static_cast<std::size_t>(LogicOp::Set) + 1;
+ // Godot's BlendFactor, in its order.
+ enum class BlendFactor : std::uint8_t {
+     Zero,
+@@ -549,8 +563,10 @@ enum class BlendFactor : std::uint8_t {
+     Src1Alpha,
+     OneMinusSrc1Alpha,
+ };
++inline constexpr std::size_t kBlendFactorCount = static_cast<std::size_t>(BlendFactor::OneMinusSrc1Alpha) + 1;
+ // Godot's BlendOperation.
+ enum class BlendOp : std::uint8_t { Add, Subtract, ReverseSubtract, Min, Max };
++inline constexpr std::size_t kBlendOpCount = static_cast<std::size_t>(BlendOp::Max) + 1;
+ // Godot's IndexBufferFormat and VertexFrequency.
+ enum class IndexFormat : std::uint8_t { Uint16, Uint32 };
+ enum class VertexFrequency : std::uint8_t { Vertex, Instance };
+@@ -558,6 +574,7 @@ enum class VertexFrequency : std::uint8_t { Vertex, Instance };
+ // How a sampler reads a texture (Godot's SamplerState enums, in its order).
+ enum class SamplerFilter : std::uint8_t { Nearest, Linear };
+ enum class SamplerRepeat : std::uint8_t { Repeat, MirroredRepeat, ClampToEdge, ClampToBorder, MirrorClampToEdge };
++inline constexpr std::size_t kSamplerRepeatCount = static_cast<std::size_t>(SamplerRepeat::MirrorClampToEdge) + 1;
+ enum class SamplerBorderColor : std::uint8_t {
+     FloatTransparentBlack,
+     IntTransparentBlack,
+@@ -766,6 +783,36 @@ struct TextureView {
+     friend bool operator==(const TextureView &, const TextureView &) = default;
+ };
+ 
++// Godot's SamplerState.
++struct SamplerState {
++    SamplerFilter magFilter = SamplerFilter::Nearest;
++    SamplerFilter minFilter = SamplerFilter::Nearest;
++    SamplerFilter mipFilter = SamplerFilter::Nearest;
++    SamplerRepeat repeatU = SamplerRepeat::ClampToEdge;
++    SamplerRepeat repeatV = SamplerRepeat::ClampToEdge;
++    SamplerRepeat repeatW = SamplerRepeat::ClampToEdge;
++    float lodBias = 0.0f;
++    bool useAnisotropy = false;
++    float anisotropyMax = 1.0f;
++    bool enableCompare = false;
++    CompareOp compareOp = CompareOp::Always;
++    float minLod = 0.0f;
++    float maxLod = 1e20f; // Something very large should do.
++    SamplerBorderColor borderColor = SamplerBorderColor::FloatOpaqueBlack;
++    bool unnormalizedUvw = false;
++};
++
++// Godot's VertexAttribute: binding kAttributeOwnBinding (Godot's UINT32_MAX) uses the attribute's index in the layout.
++inline constexpr std::uint32_t kAttributeOwnBinding = UINT32_MAX;
++struct VertexAttribute {
++    std::uint32_t binding = kAttributeOwnBinding; // Attribute buffer binding index.
++    std::uint32_t location = 0;                   // Shader location.
++    std::uint32_t offset = 0;
++    DataFormat format = DataFormat::Undefined;
++    std::uint32_t stride = 0;
++    VertexFrequency frequency = VertexFrequency::Vertex;
++};
++
+ // Godot's VertexAttributeBinding.
+ struct VertexAttributeBinding {
+     std::uint32_t stride = 0;
+@@ -861,6 +908,9 @@ struct ShaderReflection {
+     ShaderStages pushConstantStages = ShaderStages::None;
+ };
+ 
++// Godot's STEPIFY (rendering_device_commons.h): number rounded up to a multiple of alignment.
++template <class T> constexpr T Stepify(T number, T alignment) { return ((number + (alignment - 1)) / alignment) * alignment; }
++
+ // ---- format queries (rendering_device_commons.cpp) -------------------------------------------------
+ 
+ // Godot's FORMAT_NAMES, TEXTURE_TYPE_NAMES and SHADER_STAGE_NAMES ("Undefined" for no format; the ray tracing
+@@ -898,169 +948,6 @@ std::uint32_t FormatPlaneCount(DataFormat format);
+ // cannot be a vertex attribute.
+ std::uint32_t FormatVertexSize(DataFormat format);
+ 
+-// What a draw list does with an attachment's contents when it starts.
+-enum class AttachmentLoad : std::uint8_t { Clear, Keep, Discard };
+-
+-// ---- handles ---------------------------------------------------------------------------------------
+-
+-// A device object, valid until freed. 0 is no object. A handle names its slot and the slot's
+-// generation, so a freed handle is never mistaken for a newer object.
+-template <class Tag> struct DeviceHandle {
+-    std::uint64_t value = 0;
+-
+-    constexpr explicit operator bool() const { return value != 0; }
+-    friend constexpr bool operator==(DeviceHandle, DeviceHandle) = default;
+-};
+-
+-using BufferId = DeviceHandle<struct BufferTag>;
+-using TextureId = DeviceHandle<struct TextureTag>;
+-using ShaderId = DeviceHandle<struct ShaderTag>;
+-using UniformSetId = DeviceHandle<struct UniformSetTag>;
+-using RenderPipelineId = DeviceHandle<struct RenderPipelineTag>;
+-using ComputePipelineId = DeviceHandle<struct ComputePipelineTag>;
+-using FramebufferId = DeviceHandle<struct FramebufferTag>;
+-using ScreenId = DeviceHandle<struct ScreenTag>;
+-using DrawListId = DeviceHandle<struct DrawListTag>;
+-using ComputeListId = DeviceHandle<struct ComputeListTag>;
+-using SamplerId = DeviceHandle<struct SamplerTag>;
+-
+-// ---- descriptions ----------------------------------------------------------------------------------
+-
+-struct Extent {
+-    std::uint32_t width = 0;
+-    std::uint32_t height = 0;
+-    friend constexpr bool operator==(Extent, Extent) = default;
+-};
+-
+-struct BufferSpec {
+-    std::uint64_t size = 0;
+-    BufferUsage usage = BufferUsage::None;
+-    std::string name;                       // the GPU debug name (tools such as RenderDoc show it)
+-    std::span<const std::byte> initialData; // copied before the frame's first command; may be empty
+-};
+-
+-// A texture (Godot's TextureFormat). A view of it in another format (CreateTextureView) needs that
+-// format among viewFormats: Godot's shareable formats, such as the sRGB view of an RGBA8 texture.
+-struct TextureSpec {
+-    DataFormat format = DataFormat::R8G8B8A8Unorm;
+-    Extent size;
+-    TextureUsage usage = TextureUsage::None;
+-    std::string name;
+-    TextureType type = TextureType::Texture2D;
+-    std::uint32_t depth = 1;       // Texture3D only
+-    std::uint32_t arrayLayers = 1; // 6 per cube
+-    std::uint32_t mipmaps = 1;
+-    std::vector<DataFormat> viewFormats{};
+-    // Each layer's first mipmap, tightly packed (size.width * size.height * depth * FormatPixelSize);
+-    // empty, or one span per layer. Uploaded before the frame's first command.
+-    std::vector<std::span<const std::byte>> initialData{};
+-};
+-
+-// A view of a texture (Godot's TextureView and texture_create_shared_from_slice): the same memory
+-// read in another format among the texture's viewFormats, or a range of its layers and mipmaps.
+-struct TextureViewSpec {
+-    DataFormat format = DataFormat::Undefined; // Undefined: the texture's own format
+-    std::uint32_t baseLayer = 0;
+-    std::uint32_t layerCount = 0; // 0: every layer from baseLayer
+-    std::uint32_t baseMipmap = 0;
+-    std::uint32_t mipmapCount = 0; // 0: every mipmap from baseMipmap
+-    std::optional<TextureType> type{}; // how the view is addressed (a layer of an array as a 2D...)
+-    std::string name;
+-};
+-
+-// Godot's SamplerState.
+-struct SamplerSpec {
+-    SamplerFilter magFilter = SamplerFilter::Nearest;
+-    SamplerFilter minFilter = SamplerFilter::Nearest;
+-    SamplerFilter mipFilter = SamplerFilter::Nearest;
+-    SamplerRepeat repeatU = SamplerRepeat::ClampToEdge;
+-    SamplerRepeat repeatV = SamplerRepeat::ClampToEdge;
+-    SamplerRepeat repeatW = SamplerRepeat::ClampToEdge;
+-    float lodBias = 0.0f;
+-    bool useAnisotropy = false;
+-    float anisotropyMax = 1.0f;
+-    bool enableCompare = false;
+-    CompareOp compareOp = CompareOp::Always;
+-    float minLod = 0.0f;
+-    float maxLod = 1e20f; // every mipmap
+-    SamplerBorderColor borderColor = SamplerBorderColor::FloatOpaqueBlack;
+-    bool unnormalizedUvw = false;
+-    std::string name;
+-};
+-
+-struct ShaderStageCode {
+-    ShaderStage stage = ShaderStage::Vertex;
+-    std::span<const std::uint32_t> spirv; // copied by CreateShader
+-};
+-
+-// One binding of a uniform set, as the shader declares it (reflected from its SPIR-V).
+-struct UniformBinding {
+-    std::uint32_t binding = 0;
+-    UniformType type = UniformType::UniformBuffer;
+-    ShaderStages stages = ShaderStages::None;
+-    bool writable = true; // a storage buffer or image the shader writes (false: read only)
+-    std::uint32_t arraySize = 1;
+-    // For a texture, sampler with texture or storage image: the texture type the shader declares, which every
+-    // texture bound to it must have (Godot 4.8's texture_type; std::nullopt for the other uniforms).
+-    std::optional<TextureType> textureType;
+-    friend bool operator==(const UniformBinding &, const UniformBinding &) = default;
+-};
+-
+-// What a shader's stages declare, read from their SPIR-V when the shader is created (Godot's
+-// shader reflection): the uniform sets with their bindings in binding order, the push constant
+-// block's size, and the vertex stage's input locations (bit n set: location n is read; Godot's
+-// vertex_input_mask), so a pipeline binds only the attributes its shader reads.
+-struct ShaderLayout {
+-    std::vector<std::vector<UniformBinding>> uniformSets; // index = the set number
+-    std::uint32_t pushConstantBytes = 0;
+-    std::uint64_t vertexInputMask = 0;
+-    friend bool operator==(const ShaderLayout &, const ShaderLayout &) = default;
+-};
+-
+-// SPIR-V stages (vertex and fragment, or one compute stage). The layout is reflected, never given.
+-struct ShaderSpec {
+-    std::vector<ShaderStageCode> stages;
+-    std::string name;
+-};
+-
+-// What a binding of a uniform set points at: a buffer (UniformBuffer, StorageBuffer), a texture
+-// (StorageImage, Texture), a sampler (Sampler), or both (SamplerWithTexture). A binding declared as
+-// an array takes one texture (and sampler) per element in textures (and samplers).
+-struct Uniform {
+-    std::uint32_t binding = 0;
+-    UniformType type = UniformType::UniformBuffer;
+-    BufferId buffer{};
+-    TextureId texture{};
+-    SamplerId sampler{};
+-    std::vector<TextureId> textures{};
+-    std::vector<SamplerId> samplers{};
+-};
+-
+-// One vertex input (Godot's VertexAttribute): read from vertex buffer `binding` (the index in
+-// DrawListBindVertexBuffers) every stride bytes, per vertex or per instance. Attributes of one
+-// binding share its stride and frequency.
+-struct VertexAttribute {
+-    std::uint32_t location = 0;
+-    DataFormat format = DataFormat::R32G32Sfloat;
+-    std::uint32_t offset = 0;
+-    std::uint32_t binding = 0;
+-    std::uint32_t stride = 0;
+-    VertexFrequency frequency = VertexFrequency::Vertex;
+-};
+-
+-// The vertex inputs; none means the shader makes its own vertices.
+-struct VertexLayout {
+-    std::vector<VertexAttribute> attributes;
+-};
+-
+-// A specialization constant a pipeline fixes (Godot's PipelineSpecializationConstant): the
+-// constant_id in the shader and its 32 bits (a bool, int, uint or float's bits).
+-struct SpecializationConstant {
+-    std::uint32_t constantId = 0;
+-    std::uint32_t bits = 0;
+-    friend bool operator==(const SpecializationConstant &, const SpecializationConstant &) = default;
+-};
+-
+ // Godot's PipelineRasterizationState.
+ struct PipelineRasterizationState {
+     bool enableDepthClamp = false;
+@@ -1137,60 +1024,6 @@ struct PipelineColorBlendState {
+     Math::Vec4 blendConstant{0.0f, 0.0f, 0.0f, 1.0f}; // Godot's Color(): opaque black
+ };
+ 
+-// The color blending of one attachment (Godot's PipelineColorBlendState::Attachment).
+-struct ColorBlend {
+-    bool enable = false;
+-    BlendFactor srcColor = BlendFactor::One;
+-    BlendFactor dstColor = BlendFactor::Zero;
+-    BlendOp colorOp = BlendOp::Add;
+-    BlendFactor srcAlpha = BlendFactor::One;
+-    BlendFactor dstAlpha = BlendFactor::Zero;
+-    BlendOp alphaOp = BlendOp::Add;
+-    bool writeColor = true; // false: the attachment is not written (a depth-only pass)
+-};
+-
+-// The attachments a pipeline draws into; a framebuffer or a screen has one.
+-struct FramebufferFormat {
+-    std::vector<DataFormat> colors;
+-    DataFormat depth = DataFormat::Undefined;
+-    friend bool operator==(const FramebufferFormat &, const FramebufferFormat &) = default;
+-};
+-
+-struct RenderPipelineSpec {
+-    ShaderId shader;
+-    FramebufferFormat framebufferFormat;
+-    VertexLayout vertexLayout;
+-    PrimitiveTopology topology = PrimitiveTopology::Triangles;
+-    CullMode cull = CullMode::None;
+-    FrontFace frontFace = FrontFace::Clockwise; // Godot's default
+-    bool depthTest = false;
+-    bool depthWrite = false;
+-    CompareOp depthCompare = CompareOp::LessOrEqual;
+-    bool depthClamp = false;
+-    bool wireframe = false; // triangles drawn as their edges (Godot's wireframe raster state)
+-    std::vector<ColorBlend> blend{}; // one per color attachment; empty: no blending, every channel written
+-    std::vector<SpecializationConstant> specializationConstants{};
+-    std::string name;
+-};
+-
+-struct ComputePipelineSpec {
+-    ShaderId shader;
+-    std::string name;
+-    std::vector<SpecializationConstant> specializationConstants{};
+-};
+-
+-struct FramebufferSpec {
+-    std::vector<TextureId> attachments; // color attachments in order, then an optional depth one
+-    std::string name;
+-};
+-
+-// A pixel rectangle (a draw list's region).
+-struct Region {
+-    std::int32_t x = 0;
+-    std::int32_t y = 0;
+-    Extent size;
+-};
+-
+ // A label color, as RenderDoc and the validation layers show it.
+ using LabelColor = Math::Vec4;
+ using ClearColor = Math::Vec4;
+diff --git a/Engine/Presentation/Renderer/Source/Device/DeviceDriver.hpp b/Engine/Presentation/Renderer/Source/Device/DeviceDriver.hpp
+index 7f8830a..0a45177 100644
+--- a/Engine/Presentation/Renderer/Source/Device/DeviceDriver.hpp
++++ b/Engine/Presentation/Renderer/Source/Device/DeviceDriver.hpp
+@@ -36,6 +36,7 @@
+ // the native handles or addresses, and no call back into the device.
+ 
+ #include "Basis.hpp"
++#include "Rect2i.hpp"
+ #include "RenderDeviceTypes.hpp"
+ 
+ #include "Result.hpp"
+@@ -53,6 +54,9 @@ namespace Runic::Renderer::Detail {
+ class ShaderContainer;
+ class ShaderContainerFormat;
+ 
++// Godot's VectorView(const T &): a view of one value, where the driver takes a span.
++template <class T> constexpr std::span<const T> SpanOfOne(const T &value) { return std::span<const T>(&value, 1); }
++
+ // A driver object: an opaque value only the driver reads (Vulkan's driver keeps a pointer or a Vulkan handle in it).
+ // 0 is no object. Godot's ID and DEFINE_ID.
+ template <class Tag> struct DriverId {
+@@ -194,17 +198,6 @@ struct TextureCopyableLayout {
+ // Godot's VertexAttributeBindingsMap.
+ using VertexAttributeBindingsMap = std::unordered_map<std::uint32_t, VertexAttributeBinding>;
+ 
+-// Godot's VertexAttribute as the driver takes it: binding kAttributeOwnBinding uses the attribute's index.
+-inline constexpr std::uint32_t kAttributeOwnBinding = UINT32_MAX;
+-struct DriverVertexAttribute {
+-    std::uint32_t binding = kAttributeOwnBinding;
+-    std::uint32_t location = 0;
+-    std::uint32_t offset = 0;
+-    DataFormat format = DataFormat::Undefined;
+-    std::uint32_t stride = 0;
+-    VertexFrequency frequency = VertexFrequency::Vertex;
+-};
+-
+ // ---- barriers ----------------------------------------------------------------------------------------------------
+ 
+ enum class PipelineStages : std::uint32_t {
+@@ -372,13 +365,6 @@ struct BufferTextureCopyRegion {
+     Math::IVec3 textureRegionSize{0};
+ };
+ 
+-// A pixel rectangle (Godot's Rect2i).
+-struct PixelRect {
+-    std::int32_t x = 0;
+-    std::int32_t y = 0;
+-    Extent size;
+-};
+-
+ // ---- rendering ---------------------------------------------------------------------------------------------------
+ 
+ enum class AttachmentLoadOp : std::uint8_t { Load = 0, Clear = 1, DontCare = 2 };
+@@ -612,12 +598,12 @@ class DeviceDriver {
+                                                 bool &rawReinterpretation) = 0;
+ 
+     // ---- samplers ----
+-    virtual DriverSamplerId SamplerCreate(const SamplerSpec &state) = 0;
++    virtual DriverSamplerId SamplerCreate(const SamplerState &state) = 0;
+     virtual void SamplerFree(DriverSamplerId sampler) = 0;
+     virtual bool SamplerIsFormatSupportedForFilter(DataFormat format, SamplerFilter filter) = 0;
+ 
+     // ---- vertex arrays ----
+-    virtual DriverVertexFormatId VertexFormatCreate(std::span<const DriverVertexAttribute> vertexAttribs,
++    virtual DriverVertexFormatId VertexFormatCreate(std::span<const VertexAttribute> vertexAttribs,
+                                                     const VertexAttributeBindingsMap &vertexBindings) = 0;
+     virtual void VertexFormatFree(DriverVertexFormatId vertexFormat) = 0;
+ 
+@@ -760,15 +746,15 @@ class DeviceDriver {
+ 
+     virtual void CommandBeginRenderPass(DriverCommandBufferId commandBuffer, DriverRenderPassId renderPass,
+                                         DriverFramebufferId framebuffer, CommandBufferType commandBufferType,
+-                                        const PixelRect &rect, std::span<const RenderPassClearValue> clearValues) = 0;
++                                        const Math::Rect2i &rect, std::span<const RenderPassClearValue> clearValues) = 0;
+     virtual void CommandEndRenderPass(DriverCommandBufferId commandBuffer) = 0;
+     virtual void CommandNextRenderSubpass(DriverCommandBufferId commandBuffer, CommandBufferType commandBufferType) = 0;
+     virtual void CommandRenderSetViewport(DriverCommandBufferId commandBuffer,
+-                                          std::span<const PixelRect> viewports) = 0;
+-    virtual void CommandRenderSetScissor(DriverCommandBufferId commandBuffer, std::span<const PixelRect> scissors) = 0;
++                                          std::span<const Math::Rect2i> viewports) = 0;
++    virtual void CommandRenderSetScissor(DriverCommandBufferId commandBuffer, std::span<const Math::Rect2i> scissors) = 0;
+     virtual void CommandRenderClearAttachments(DriverCommandBufferId commandBuffer,
+                                                std::span<const AttachmentClear> attachmentClears,
+-                                               std::span<const PixelRect> rects) = 0;
++                                               std::span<const Math::Rect2i> rects) = 0;
+ 
+     virtual void CommandBindRenderPipeline(DriverCommandBufferId commandBuffer, DriverPipelineId pipeline) = 0;
+     virtual void CommandBindRenderUniformSets(DriverCommandBufferId commandBuffer,
+diff --git a/Engine/Presentation/Renderer/Source/Drivers/Vulkan/VulkanDriver.cpp b/Engine/Presentation/Renderer/Source/Drivers/Vulkan/VulkanDriver.cpp
+index 229b087..f851d8f 100644
+--- a/Engine/Presentation/Renderer/Source/Drivers/Vulkan/VulkanDriver.cpp
++++ b/Engine/Presentation/Renderer/Source/Drivers/Vulkan/VulkanDriver.cpp
+@@ -465,7 +465,7 @@ static_assert(Raw(CompareOp::NotEqual) == VK_COMPARE_OP_NOT_EQUAL);
+ static_assert(Raw(CompareOp::GreaterOrEqual) == VK_COMPARE_OP_GREATER_OR_EQUAL);
+ static_assert(Raw(CompareOp::Always) == VK_COMPARE_OP_ALWAYS);
+ 
+-static_assert(sizeof(PixelRect) == sizeof(VkRect2D));
++static_assert(sizeof(Math::Rect2i) == sizeof(VkRect2D));
+ 
+ } // namespace
+ 
+@@ -3158,7 +3158,7 @@ static_assert(Raw(SamplerBorderColor::IntOpaqueBlack) == VK_BORDER_COLOR_INT_OPA
+ static_assert(Raw(SamplerBorderColor::FloatOpaqueWhite) == VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE);
+ static_assert(Raw(SamplerBorderColor::IntOpaqueWhite) == VK_BORDER_COLOR_INT_OPAQUE_WHITE);
+ 
+-DriverSamplerId VulkanDriver::SamplerCreate(const SamplerSpec &state) {
++DriverSamplerId VulkanDriver::SamplerCreate(const SamplerState &state) {
+     VkSamplerCreateInfo samplerCreateInfo = {};
+     samplerCreateInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+     samplerCreateInfo.pNext = nullptr;
+@@ -3214,7 +3214,7 @@ bool VulkanDriver::SamplerIsFormatSupportedForFilter(DataFormat format, SamplerF
+ /**** VERTEX ARRAY ****/
+ /**********************/
+ 
+-DriverVertexFormatId VulkanDriver::VertexFormatCreate(std::span<const DriverVertexAttribute> vertexAttribs,
++DriverVertexFormatId VulkanDriver::VertexFormatCreate(std::span<const VertexAttribute> vertexAttribs,
+                                                       const VertexAttributeBindingsMap &vertexBindings) {
+     // Pre-bookkeep.
+     auto *vfInfo = new VertexFormatInfo();
+@@ -6319,7 +6319,7 @@ static_assert(sizeof(RenderPassClearValue) == sizeof(VkClearValue) &&
+ 
+ void VulkanDriver::CommandBeginRenderPass(DriverCommandBufferId commandBufferId, DriverRenderPassId renderPassId,
+                                           DriverFramebufferId framebufferId, CommandBufferType commandBufferType,
+-                                          const PixelRect &rect, std::span<const RenderPassClearValue> clearValues) {
++                                          const Math::Rect2i &rect, std::span<const RenderPassClearValue> clearValues) {
+     CommandBufferInfo *commandBuffer = As<CommandBufferInfo>(commandBufferId.id);
+     RenderPassInfo *renderPass = As<RenderPassInfo>(renderPassId.id);
+     Framebuffer *framebuffer = As<Framebuffer>(framebufferId.id);
+@@ -6345,10 +6345,10 @@ void VulkanDriver::CommandBeginRenderPass(DriverCommandBufferId commandBufferId,
+     renderPassBegin.renderPass = renderPass->vkRenderPass;
+     renderPassBegin.framebuffer = framebuffer->vkFramebuffer;
+ 
+-    renderPassBegin.renderArea.offset.x = rect.x;
+-    renderPassBegin.renderArea.offset.y = rect.y;
+-    renderPassBegin.renderArea.extent.width = rect.size.width;
+-    renderPassBegin.renderArea.extent.height = rect.size.height;
++    renderPassBegin.renderArea.offset.x = rect.position.x;
++    renderPassBegin.renderArea.offset.y = rect.position.y;
++    renderPassBegin.renderArea.extent.width = static_cast<std::uint32_t>(rect.size.x);
++    renderPassBegin.renderArea.extent.height = static_cast<std::uint32_t>(rect.size.y);
+ 
+     renderPassBegin.clearValueCount = static_cast<std::uint32_t>(clearValues.size());
+     renderPassBegin.pClearValues = reinterpret_cast<const VkClearValue *>(clearValues.data());
+@@ -6409,15 +6409,15 @@ void VulkanDriver::CommandNextRenderSubpass(DriverCommandBufferId commandBufferI
+ }
+ 
+ void VulkanDriver::CommandRenderSetViewport(DriverCommandBufferId commandBufferId,
+-                                            std::span<const PixelRect> viewports) {
++                                            std::span<const Math::Rect2i> viewports) {
+     const CommandBufferInfo *commandBuffer = As<const CommandBufferInfo>(commandBufferId.id);
+     std::vector<VkViewport> vkViewports(viewports.size());
+     for (std::uint32_t i = 0; i < viewports.size(); i++) {
+         vkViewports[i] = {};
+-        vkViewports[i].x = static_cast<float>(viewports[i].x);
+-        vkViewports[i].y = static_cast<float>(viewports[i].y);
+-        vkViewports[i].width = static_cast<float>(viewports[i].size.width);
+-        vkViewports[i].height = static_cast<float>(viewports[i].size.height);
++        vkViewports[i].x = static_cast<float>(viewports[i].position.x);
++        vkViewports[i].y = static_cast<float>(viewports[i].position.y);
++        vkViewports[i].width = static_cast<float>(viewports[i].size.x);
++        vkViewports[i].height = static_cast<float>(viewports[i].size.y);
+         vkViewports[i].minDepth = kViewportMinDepth;
+         vkViewports[i].maxDepth = kViewportMaxDepth;
+     }
+@@ -6425,7 +6425,7 @@ void VulkanDriver::CommandRenderSetViewport(DriverCommandBufferId commandBufferI
+                      PtrOrNull(vkViewports));
+ }
+ 
+-void VulkanDriver::CommandRenderSetScissor(DriverCommandBufferId commandBufferId, std::span<const PixelRect> scissors) {
++void VulkanDriver::CommandRenderSetScissor(DriverCommandBufferId commandBufferId, std::span<const Math::Rect2i> scissors) {
+     const CommandBufferInfo *commandBuffer = As<const CommandBufferInfo>(commandBufferId.id);
+     vkCmdSetScissor(commandBuffer->vkCommandBuffer, kFirstScissor, static_cast<std::uint32_t>(scissors.size()),
+                     reinterpret_cast<const VkRect2D *>(scissors.data()));
+@@ -6433,7 +6433,7 @@ void VulkanDriver::CommandRenderSetScissor(DriverCommandBufferId commandBufferId
+ 
+ void VulkanDriver::CommandRenderClearAttachments(DriverCommandBufferId commandBufferId,
+                                                  std::span<const AttachmentClear> attachmentClears,
+-                                                 std::span<const PixelRect> rects) {
++                                                 std::span<const Math::Rect2i> rects) {
+     const CommandBufferInfo *commandBuffer = As<const CommandBufferInfo>(commandBufferId.id);
+ 
+     std::vector<VkClearAttachment> vkClears(attachmentClears.size());
+@@ -6447,10 +6447,10 @@ void VulkanDriver::CommandRenderClearAttachments(DriverCommandBufferId commandBu
+     std::vector<VkClearRect> vkRects(rects.size());
+     for (std::uint32_t i = 0; i < rects.size(); i++) {
+         vkRects[i] = {};
+-        vkRects[i].rect.offset.x = rects[i].x;
+-        vkRects[i].rect.offset.y = rects[i].y;
+-        vkRects[i].rect.extent.width = rects[i].size.width;
+-        vkRects[i].rect.extent.height = rects[i].size.height;
++        vkRects[i].rect.offset.x = rects[i].position.x;
++        vkRects[i].rect.offset.y = rects[i].position.y;
++        vkRects[i].rect.extent.width = static_cast<std::uint32_t>(rects[i].size.x);
++        vkRects[i].rect.extent.height = static_cast<std::uint32_t>(rects[i].size.y);
+         vkRects[i].baseArrayLayer = kClearBaseLayer;
+         vkRects[i].layerCount = kOneLayer;
+     }
+diff --git a/Engine/Presentation/Renderer/Source/Drivers/Vulkan/VulkanDriver.hpp b/Engine/Presentation/Renderer/Source/Drivers/Vulkan/VulkanDriver.hpp
+index 4e2a629..0a639b8 100644
+--- a/Engine/Presentation/Renderer/Source/Drivers/Vulkan/VulkanDriver.hpp
++++ b/Engine/Presentation/Renderer/Source/Drivers/Vulkan/VulkanDriver.hpp
+@@ -547,10 +547,10 @@ class VulkanDriver final : public DeviceDriver {
+     TextureUsage TextureGetUsagesSupportedByFormat(DataFormat format, bool cpuReadable) override final;
+     bool TextureCanMakeSharedWithFormat(DriverTextureId texture, DataFormat format,
+                                         bool &rawReinterpretation) override final;
+-    DriverSamplerId SamplerCreate(const SamplerSpec &state) override final;
++    DriverSamplerId SamplerCreate(const SamplerState &state) override final;
+     void SamplerFree(DriverSamplerId sampler) override final;
+     bool SamplerIsFormatSupportedForFilter(DataFormat format, SamplerFilter filter) override final;
+-    DriverVertexFormatId VertexFormatCreate(std::span<const DriverVertexAttribute> vertexAttribs,
++    DriverVertexFormatId VertexFormatCreate(std::span<const VertexAttribute> vertexAttribs,
+                                             const VertexAttributeBindingsMap &vertexBindings) override final;
+     void VertexFormatFree(DriverVertexFormatId vertexFormat) override final;
+     void
+@@ -651,18 +651,18 @@ class VulkanDriver final : public DeviceDriver {
+     void RenderPassFree(DriverRenderPassId renderPass) override final;
+     void CommandBeginRenderPass(DriverCommandBufferId commandBuffer, DriverRenderPassId renderPass,
+                                 DriverFramebufferId framebuffer, CommandBufferType commandBufferType,
+-                                const PixelRect &rect,
++                                const Math::Rect2i &rect,
+                                 std::span<const RenderPassClearValue> clearValues) override final;
+     void CommandEndRenderPass(DriverCommandBufferId commandBuffer) override final;
+     void CommandNextRenderSubpass(DriverCommandBufferId commandBuffer,
+                                   CommandBufferType commandBufferType) override final;
+     void CommandRenderSetViewport(DriverCommandBufferId commandBuffer,
+-                                  std::span<const PixelRect> viewports) override final;
++                                  std::span<const Math::Rect2i> viewports) override final;
+     void CommandRenderSetScissor(DriverCommandBufferId commandBuffer,
+-                                 std::span<const PixelRect> scissors) override final;
++                                 std::span<const Math::Rect2i> scissors) override final;
+     void CommandRenderClearAttachments(DriverCommandBufferId commandBuffer,
+                                        std::span<const AttachmentClear> attachmentClears,
+-                                       std::span<const PixelRect> rects) override final;
++                                       std::span<const Math::Rect2i> rects) override final;
+     void CommandBindRenderPipeline(DriverCommandBufferId commandBuffer, DriverPipelineId pipeline) override final;
+     void CommandBindRenderUniformSets(DriverCommandBufferId commandBuffer,
+                                       std::span<const DriverUniformSetId> uniformSets, DriverShaderId shader,
+diff --git a/Engine/Presentation/Renderer/Source/Shaders/GlslCompiler.cpp b/Engine/Presentation/Renderer/Source/Shaders/GlslCompiler.cpp
+index ed814c1..8979cd8 100644
+--- a/Engine/Presentation/Renderer/Source/Shaders/GlslCompiler.cpp
++++ b/Engine/Presentation/Renderer/Source/Shaders/GlslCompiler.cpp
+@@ -38,6 +38,7 @@
+ 
+ #include <array>
+ #include <charconv>
++#include <cstring>
+ #include <mutex>
+ 
+ namespace Runic::Renderer::Detail {
+@@ -151,4 +152,79 @@ SpirvResult CompileGlsl(ShaderStage stage, std::string_view code,
+     return result;
+ }
+ 
++std::vector<std::uint8_t> CompileGlslangShader(ShaderStage stage, const std::string &sourceCode,
++                                               ShaderLanguageVersion languageVersion,
++                                               ShaderSpirvVersion spirvVersion, bool generateSpirvDebugInfo,
++                                               std::string *error) {
++    InitializeGlslang();
++    std::vector<std::uint8_t> ret;
++    const EShLanguage language = ToGlslang(stage);
++
++    // The enum values can be converted directly.
++    const auto clientVersion = static_cast<glslang::EShTargetClientVersion>(languageVersion);
++    const auto targetVersion = static_cast<glslang::EShTargetLanguageVersion>(spirvVersion);
++
++    glslang::TShader shader(language);
++    const char *csStrings = sourceCode.c_str();
++    const std::string preamble;
++
++    shader.setStrings(&csStrings, kOneString);
++    shader.setEnvInput(glslang::EShSourceGlsl, language, glslang::EShClientVulkan, kClientInputSemanticsVersion);
++    shader.setEnvClient(glslang::EShClientVulkan, clientVersion);
++    shader.setEnvTarget(glslang::EShTargetSpv, targetVersion);
++
++    if (!preamble.empty()) {
++        shader.setPreamble(preamble.c_str());
++    }
++
++    // Godot turns debug info off under D3D12 (its SPIR-V to DXIL conversion has none); Runic has no D3D12 driver.
++    EShMessages messages = kMessages;
++    if (generateSpirvDebugInfo) {
++        messages = static_cast<EShMessages>(messages | EShMsgDebugInfo);
++    }
++
++    // parse
++    if (!shader.parse(GetDefaultResources(), kDefaultVersion, kForwardCompatible, messages)) {
++        if (error) {
++            (*error) = "Failed parse:\n";
++            (*error) += shader.getInfoLog();
++            (*error) += "\n";
++            (*error) += shader.getInfoDebugLog();
++        }
++        return ret;
++    }
++
++    // link
++    glslang::TProgram program;
++    program.addShader(&shader);
++
++    if (!program.link(messages)) {
++        if (error) {
++            (*error) = "Failed link:\n";
++            (*error) += program.getInfoLog();
++            (*error) += "\n";
++            (*error) += program.getInfoDebugLog();
++        }
++
++        return ret;
++    }
++
++    std::vector<std::uint32_t> spirv;
++    spv::SpvBuildLogger logger;
++    glslang::SpvOptions spvOptions;
++
++    if (generateSpirvDebugInfo) {
++        spvOptions.generateDebugInfo = true;
++        spvOptions.emitNonSemanticShaderDebugInfo = true;
++        spvOptions.emitNonSemanticShaderDebugSource = true;
++    }
++
++    glslang::GlslangToSpv(*program.getIntermediate(language), spirv, &logger, &spvOptions);
++
++    ret.resize(spirv.size() * sizeof(std::uint32_t));
++    std::memcpy(ret.data(), spirv.data(), spirv.size() * sizeof(std::uint32_t));
++
++    return ret;
++}
++
+ } // namespace Runic::Renderer::Detail
+diff --git a/Engine/Presentation/Renderer/Source/Shaders/GlslCompiler.hpp b/Engine/Presentation/Renderer/Source/Shaders/GlslCompiler.hpp
+index 558dd5f..3d46b95 100644
+--- a/Engine/Presentation/Renderer/Source/Shaders/GlslCompiler.hpp
++++ b/Engine/Presentation/Renderer/Source/Shaders/GlslCompiler.hpp
+@@ -31,9 +31,10 @@
+ // rewritten in Runic types.
+ #pragma once
+ 
+-// GLSL to SPIR-V through glslang (REN-2), as Godot's glslang module does it: Vulkan semantics,
+-// Vulkan 1.1 and SPIR-V 1.3, no optimizer. Used at run time (material shaders) and by the bake tool
+-// at build time.
++// GLSL to SPIR-V through glslang, as Godot's glslang module does it: Vulkan semantics, no optimizer.
++// CompileGlsl (REN-2) targets Vulkan 1.1 and SPIR-V 1.3 and reports each error with its file and line, for material
++// shaders at run time and the bake tool at build time; CompileGlslangShader (REN-6) is Godot's function, with the
++// versions the device's driver names.
+ 
+ #include "RenderDeviceTypes.hpp"
+ #include "Shaders/ShaderCommon.hpp"
+@@ -58,4 +59,13 @@ struct SpirvResult {
+ SpirvResult CompileGlsl(ShaderStage stage, std::string_view code,
+                         std::span<const std::string> sourceNames = {});
+ 
++// Godot's compile_glslang_shader: one stage to SPIR-V bytes, for the language and SPIR-V versions the driver's shader
++// container format names (the device's ShaderCompileSpirvFromSource). Empty on failure, with glslang's logs in *error
++// when error is given. Godot reads whether to emit debug info from its command line (--generate-spirv-debug-info);
++// the caller passes it. Safe to call from any thread.
++std::vector<std::uint8_t> CompileGlslangShader(ShaderStage stage, const std::string &sourceCode,
++                                               ShaderLanguageVersion languageVersion,
++                                               ShaderSpirvVersion spirvVersion, bool generateSpirvDebugInfo,
++                                               std::string *error);
++
+ } // namespace Runic::Renderer::Detail
+diff --git a/Engine/Presentation/Renderer/Tests/DeviceCommonsTests.cpp b/Engine/Presentation/Renderer/Tests/DeviceCommonsTests.cpp
+index a7eedba..5c17d70 100644
+--- a/Engine/Presentation/Renderer/Tests/DeviceCommonsTests.cpp
++++ b/Engine/Presentation/Renderer/Tests/DeviceCommonsTests.cpp
+@@ -133,7 +133,7 @@ TEST(DeviceCommons, TablesAndStatesAreGodots) {
+     const PipelineDepthStencilState depth;
+     EXPECT_EQ(depth.depthCompareOperator, CompareOp::Always);
+     EXPECT_EQ(depth.frontOp.fail, StencilOp::Zero);
+-    const SamplerSpec sampler;
++    const SamplerState sampler;
+     EXPECT_EQ(sampler.borderColor, SamplerBorderColor::FloatOpaqueBlack);
+     EXPECT_FALSE(sampler.unnormalizedUvw);
+ }
+diff --git a/Engine/Presentation/Renderer/Tests/RecordingDriver.hpp b/Engine/Presentation/Renderer/Tests/RecordingDriver.hpp
+index b6f04e2..7d5b2fb 100644
+--- a/Engine/Presentation/Renderer/Tests/RecordingDriver.hpp
++++ b/Engine/Presentation/Renderer/Tests/RecordingDriver.hpp
+@@ -102,14 +102,14 @@ class RecordingDriver final : public DeviceDriver {
+         calls.push_back({"copy-texture", src.id});
+     }
+     void CommandBeginRenderPass(DriverCommandBufferId, DriverRenderPassId, DriverFramebufferId fb, CommandBufferType,
+-                                const PixelRect &, std::span<const RenderPassClearValue>) override {
++                                const Math::Rect2i &, std::span<const RenderPassClearValue>) override {
+         calls.push_back({"begin-pass", fb.id});
+     }
+     void CommandEndRenderPass(DriverCommandBufferId) override { calls.push_back({"end-pass"}); }
+-    void CommandRenderSetViewport(DriverCommandBufferId, std::span<const PixelRect>) override {
++    void CommandRenderSetViewport(DriverCommandBufferId, std::span<const Math::Rect2i>) override {
+         calls.push_back({"viewport"});
+     }
+-    void CommandRenderSetScissor(DriverCommandBufferId, std::span<const PixelRect>) override {
++    void CommandRenderSetScissor(DriverCommandBufferId, std::span<const Math::Rect2i>) override {
+         calls.push_back({"scissor"});
+     }
+     void CommandBindRenderPipeline(DriverCommandBufferId, DriverPipelineId p) override {
+@@ -187,10 +187,10 @@ class RecordingDriver final : public DeviceDriver {
+     std::vector<std::uint8_t> TextureGetData(DriverTextureId, std::uint32_t) override { return {}; }
+     TextureUsage TextureGetUsagesSupportedByFormat(DataFormat, bool) override { return TextureUsage::None; }
+     bool TextureCanMakeSharedWithFormat(DriverTextureId, DataFormat, bool &) override { return false; }
+-    DriverSamplerId SamplerCreate(const SamplerSpec &) override { return {++m_Next}; }
++    DriverSamplerId SamplerCreate(const SamplerState &) override { return {++m_Next}; }
+     void SamplerFree(DriverSamplerId) override {}
+     bool SamplerIsFormatSupportedForFilter(DataFormat, SamplerFilter) override { return false; }
+-    DriverVertexFormatId VertexFormatCreate(std::span<const DriverVertexAttribute>,
++    DriverVertexFormatId VertexFormatCreate(std::span<const VertexAttribute>,
+                                             const VertexAttributeBindingsMap &) override {
+         return {++m_Next};
+     }
+@@ -272,7 +272,7 @@ class RecordingDriver final : public DeviceDriver {
+     void RenderPassFree(DriverRenderPassId) override {}
+     void CommandNextRenderSubpass(DriverCommandBufferId, CommandBufferType) override {}
+     void CommandRenderClearAttachments(DriverCommandBufferId, std::span<const AttachmentClear>,
+-                                       std::span<const PixelRect>) override {}
++                                       std::span<const Math::Rect2i>) override {}
+     void CommandRenderDrawIndexedIndirect(DriverCommandBufferId, DriverBufferId, std::uint64_t, std::uint32_t,
+                                           std::uint32_t) override {}
+     void CommandRenderDrawIndexedIndirectCount(DriverCommandBufferId, DriverBufferId, std::uint64_t, DriverBufferId,
+diff --git a/Engine/Foundation/Core/Public/HashFunctions.hpp b/Engine/Foundation/Core/Public/HashFunctions.hpp
+new file mode 100644
+index 0000000..a821916
+--- /dev/null
++++ b/Engine/Foundation/Core/Public/HashFunctions.hpp
+@@ -0,0 +1,76 @@
++#pragma once
++
++
++/*  hashfuncs.h                                                          */
++/*  rid_owner.h                                                           */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/templates/hashfuncs.h; rewritten in Runic types.
++
++// Godot's MurmurHash3 helpers the ported code hashes with (hash_murmur3_one_32, hash_murmur3_one_64, hash_fmix32), with
++// Godot's seed, so a ported hash gives Godot's values. Godot's other hash helpers arrive with their first user.
++// MurmurHash3 is public domain software; its author disclaims all copyright to the code.
++
++#include <cstdint>
++
++namespace Runic::Core {
++
++// Godot's HASH_MURMUR3_SEED.
++inline constexpr std::uint32_t kHashMurmur3Seed = 0x7F07C65;
++
++// Godot's hash_murmur3_one_32: one 32-bit value folded into the hash.
++constexpr std::uint32_t HashMurmur3One32(std::uint32_t in, std::uint32_t seed = kHashMurmur3Seed) {
++    in *= 0xcc9e2d51;
++    in = (in << 15) | (in >> 17);
++    in *= 0x1b873593;
++
++    seed ^= in;
++    seed = (seed << 13) | (seed >> 19);
++    seed = seed * 5 + 0xe6546b64;
++
++    return seed;
++}
++
++// Godot's hash_murmur3_one_64: the low 32 bits, then the high 32 bits.
++constexpr std::uint32_t HashMurmur3One64(std::uint64_t in, std::uint32_t seed = kHashMurmur3Seed) {
++    seed = HashMurmur3One32(static_cast<std::uint32_t>(in & 0xFFFFFFFF), seed);
++    return HashMurmur3One32(static_cast<std::uint32_t>(in >> 32), seed);
++}
++
++// Godot's hash_fmix32: MurmurHash3's finalizer.
++constexpr std::uint32_t HashFmix32(std::uint32_t h) {
++    h ^= h >> 16;
++    h *= 0x85ebca6b;
++    h ^= h >> 13;
++    h *= 0xc2b2ae35;
++    h ^= h >> 16;
++
++    return h;
++}
++
++} // namespace Runic::Core
+diff --git a/Engine/Foundation/Core/Public/PagedAllocator.hpp b/Engine/Foundation/Core/Public/PagedAllocator.hpp
+new file mode 100644
+index 0000000..045404e
+--- /dev/null
++++ b/Engine/Foundation/Core/Public/PagedAllocator.hpp
+@@ -0,0 +1,246 @@
++#pragma once
++
++
++/*  paged_allocator.h                                                    */
++/*  rid_owner.h                                                           */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/templates/paged_allocator.h; rewritten in Runic types.
++
++// Godot's PagedAllocator: a pool of T in pages that never move, with a stack of free slots. Allocate constructs a T in a
++// free slot (adding a page when none is left) and Free destroys it and returns the slot; nothing is given back to the
++// system until Reset or the destructor. kThreadSafe guards both with a SpinLock. The page size is rounded up to a
++// power of two.
++
++#include "Log.hpp"
++#include "SpinLock.hpp"
++
++#include <cstddef>
++#include <cstdint>
++#include <cstdlib>
++#include <new>
++#include <type_traits>
++#include <typeinfo>
++#include <utility>
++
++namespace Runic::Core {
++
++// Godot's DEFAULT_PAGE_SIZE: elements per page.
++inline constexpr std::uint32_t kPagedAllocatorDefaultPageSize = 4096;
++
++namespace Detail {
++
++// Godot's Math::get_shift_from_power_of_2 (core/math/math_funcs_binary.h): the bit of a power of two; -1 otherwise.
++constexpr std::int32_t GetShiftFromPowerOf2(std::uint64_t bits) {
++    for (std::uint64_t i = 0; i < (std::uint64_t)64; i++) {
++        if (bits == (std::uint64_t)((std::uint64_t)1 << i)) {
++            return static_cast<std::int32_t>(i);
++        }
++    }
++
++    return -1;
++}
++
++constexpr std::int32_t GetShiftFromPowerOf2(std::uint32_t bits) {
++    for (std::uint32_t i = 0; i < (std::uint32_t)32; i++) {
++        if (bits == (std::uint32_t)((std::uint32_t)1 << i)) {
++            return static_cast<std::int32_t>(i);
++        }
++    }
++
++    return -1;
++}
++
++// Godot's Math::nearest_power_of_2_templated: the smallest power of two not below the number.
++template <typename T> constexpr T NearestPowerOf2Templated(T number) {
++    --number;
++
++    // The number of operations on x is the base two logarithm
++    // of the number of bits in the type. Add three to account
++    // for sizeof(T) being in bytes.
++    constexpr std::size_t kShiftSteps = GetShiftFromPowerOf2((std::uint64_t)sizeof(T)) + 3;
++
++    // If the compiler is smart, it unrolls this loop.
++    // If it's dumb, this is a bit slow.
++    for (std::size_t i = 0; i < kShiftSteps; i++) {
++        number |= number >> (1 << i);
++    }
++
++    return ++number;
++}
++
++} // namespace Detail
++
++template <typename T, bool kThreadSafe = false, std::uint32_t kDefaultPageSize = kPagedAllocatorDefaultPageSize>
++class PagedAllocator {
++    T **m_PagePool = nullptr;
++    T ***m_AvailablePool = nullptr;
++    std::uint32_t m_PagesAllocated = 0;
++    std::uint32_t m_AllocsAvailable = 0;
++
++    std::uint32_t m_PageShift = 0;
++    std::uint32_t m_PageMask = 0;
++    std::uint32_t m_PageSize = 0;
++    SpinLock m_SpinLock;
++
++  public:
++    template <typename... Args> T *Allocate(Args &&...args) {
++        if constexpr (kThreadSafe) {
++            m_SpinLock.Lock();
++        }
++        if (m_AllocsAvailable == 0) [[unlikely]] {
++            const std::uint32_t pagesUsed = m_PagesAllocated;
++
++            m_PagesAllocated++;
++            m_PagePool = static_cast<T **>(std::realloc(m_PagePool, sizeof(T *) * m_PagesAllocated));
++            m_AvailablePool = static_cast<T ***>(std::realloc(m_AvailablePool, sizeof(T **) * m_PagesAllocated));
++
++            m_PagePool[pagesUsed] = static_cast<T *>(std::malloc(sizeof(T) * m_PageSize));
++            m_AvailablePool[pagesUsed] = static_cast<T **>(std::malloc(sizeof(T *) * m_PageSize));
++
++            for (std::uint32_t i = 0; i < m_PageSize; i++) {
++                m_AvailablePool[0][i] = &m_PagePool[pagesUsed][i];
++            }
++            m_AllocsAvailable += m_PageSize;
++        }
++
++        m_AllocsAvailable--;
++        T *allocation = m_AvailablePool[m_AllocsAvailable >> m_PageShift][m_AllocsAvailable & m_PageMask];
++        if constexpr (kThreadSafe) {
++            m_SpinLock.Unlock();
++        }
++        ::new (allocation) T(std::forward<Args>(args)...);
++        return allocation;
++    }
++
++    void Free(T *memory) {
++        if constexpr (kThreadSafe) {
++            m_SpinLock.Lock();
++        }
++        memory->~T();
++        m_AvailablePool[m_AllocsAvailable >> m_PageShift][m_AllocsAvailable & m_PageMask] = memory;
++        m_AllocsAvailable++;
++        if constexpr (kThreadSafe) {
++            m_SpinLock.Unlock();
++        }
++    }
++
++    template <typename... Args> T *NewAllocation(Args &&...args) { return Allocate(std::forward<Args>(args)...); }
++    void DeleteAllocation(T *memory) { Free(memory); }
++
++  private:
++    void ResetInternal(bool allowUnfreed) {
++        if (!allowUnfreed || !std::is_trivially_destructible_v<T>) {
++            if (m_AllocsAvailable < m_PagesAllocated * m_PageSize) [[unlikely]] {
++                RUNIC_LOG_ERROR("RUNIC: paged allocator: Condition \"m_AllocsAvailable < m_PagesAllocated * "
++                                "m_PageSize\" is true. (at Reset)");
++                return;
++            }
++        }
++        if (m_PagesAllocated) {
++            for (std::uint32_t i = 0; i < m_PagesAllocated; i++) {
++                std::free(m_PagePool[i]);
++                std::free(m_AvailablePool[i]);
++            }
++            std::free(m_PagePool);
++            std::free(m_AvailablePool);
++            m_PagePool = nullptr;
++            m_AvailablePool = nullptr;
++            m_PagesAllocated = 0;
++            m_AllocsAvailable = 0;
++        }
++    }
++
++  public:
++    void Reset(bool allowUnfreed = false) {
++        if constexpr (kThreadSafe) {
++            m_SpinLock.Lock();
++        }
++        ResetInternal(allowUnfreed);
++        if constexpr (kThreadSafe) {
++            m_SpinLock.Unlock();
++        }
++    }
++
++    bool IsConfigured() const {
++        if constexpr (kThreadSafe) {
++            m_SpinLock.Lock();
++        }
++        const bool result = m_PageSize > 0;
++        if constexpr (kThreadSafe) {
++            m_SpinLock.Unlock();
++        }
++        return result;
++    }
++
++    void Configure(std::uint32_t pageSize) {
++        if constexpr (kThreadSafe) {
++            m_SpinLock.Lock();
++        }
++        // Godot's ERR_FAIL_COND returns here with the spin lock still held (kept as Godot writes it).
++        if (m_PagePool != nullptr) [[unlikely]] { // Safety check.
++            RUNIC_LOG_ERROR("RUNIC: paged allocator: Condition \"m_PagePool != nullptr\" is true. (at Configure)");
++            return;
++        }
++        if (pageSize == 0) [[unlikely]] {
++            RUNIC_LOG_ERROR("RUNIC: paged allocator: Condition \"pageSize == 0\" is true. (at Configure)");
++            return;
++        }
++        m_PageSize = Detail::NearestPowerOf2Templated(pageSize);
++        m_PageMask = m_PageSize - 1;
++        m_PageShift = static_cast<std::uint32_t>(Detail::GetShiftFromPowerOf2(m_PageSize));
++        if constexpr (kThreadSafe) {
++            m_SpinLock.Unlock();
++        }
++    }
++
++    // Power of 2 recommended because of alignment with OS page sizes.
++    // Even if element is bigger, it's still a multiple and gets rounded to amount of pages.
++    explicit PagedAllocator(std::uint32_t pageSize = kDefaultPageSize) { Configure(pageSize); }
++
++    PagedAllocator(const PagedAllocator &) = delete;
++    PagedAllocator &operator=(const PagedAllocator &) = delete;
++
++    ~PagedAllocator() {
++        if constexpr (kThreadSafe) {
++            m_SpinLock.Lock();
++        }
++        const bool leaked = m_AllocsAvailable < m_PagesAllocated * m_PageSize;
++        if (leaked) {
++            // Godot reports this when its leak reporting is on, which is its default.
++            RUNIC_LOG_ERROR("RUNIC: paged allocator: Pages in use exist at exit in PagedAllocator: {}", typeid(T).name());
++        } else {
++            ResetInternal(false);
++        }
++        if constexpr (kThreadSafe) {
++            m_SpinLock.Unlock();
++        }
++    }
++};
++
++} // namespace Runic::Core
+diff --git a/Engine/Foundation/Core/Public/Rid.hpp b/Engine/Foundation/Core/Public/Rid.hpp
+new file mode 100644
+index 0000000..efba3e4
+--- /dev/null
++++ b/Engine/Foundation/Core/Public/Rid.hpp
+@@ -0,0 +1,124 @@
++#pragma once
++
++/**************************************************************************/
++/*  rid.h                                                                 */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/templates/rid.h; rewritten in Runic types.
++
++// Godot's RID: an object's id in the pool (RidOwner) that holds it. 0 is no object. The low 32 bits are the pool's
++// index and the high 32 its validator, a number every allocation draws from one counter for the whole process, so ids
++// stay distinct across pools and a freed id is never mistaken for a newer object. The engine's typed handles carry
++// the same value (RunicDocs › Godot-derived code: typed handles with a generation, in chunked pools).
++
++#include <cstddef>
++#include <cstdint>
++#include <functional>
++
++namespace Runic::Core {
++
++class RidAllocBase;
++
++// The bits of an id that hold the pool's index.
++inline constexpr std::uint64_t kRidLocalIndexMask = 0xFFFFFFFF;
++// Where an id's validator starts.
++inline constexpr unsigned kRidValidatorShift = 32;
++
++class Rid {
++    friend class RidAllocBase;
++
++    std::uint64_t m_Id = 0;
++
++  public:
++    friend constexpr bool operator==(const Rid &, const Rid &) = default;
++    friend constexpr auto operator<=>(const Rid &, const Rid &) = default;
++
++    constexpr bool IsValid() const { return m_Id != 0; }
++    constexpr bool IsNull() const { return m_Id == 0; }
++
++    constexpr std::uint32_t GetLocalIndex() const { return std::uint32_t(m_Id & kRidLocalIndexMask); }
++
++    static constexpr Rid FromUint64(std::uint64_t id) {
++        Rid rid;
++        rid.m_Id = id;
++        return rid;
++    }
++
++    constexpr std::uint64_t GetId() const { return m_Id; }
++
++    // Godot's hash(): HashMapHasherDefault on the id (hash_one_uint64, core/templates/hashfuncs.h).
++    std::uint32_t Hash() const {
++        std::uint64_t v = m_Id;
++        v = (~v) + (v << 18); // v = (v << 18) - v - 1;
++        v = v ^ (v >> 31);
++        v = v * 21; // v = (v + (v << 2)) + (v << 4);
++        v = v ^ (v >> 11);
++        v = v + (v << 6);
++        v = v ^ (v >> 22);
++        return std::uint32_t(v);
++    }
++};
++
++struct RidHash {
++    std::size_t operator()(const Rid &rid) const { return rid.Hash(); }
++};
++
++// RunicDocs' typed handle on Godot's RID (Godot-derived code › What gets rewritten: RID, RID_Owner): a Rid that says
++// which kind of object it names, so a texture is never passed where a shader is expected. It becomes a Rid where Godot
++// takes any id (freeing one, a uniform's ids, an owner's check); a Rid becomes one only explicitly. Each module names
++// its kinds: `using TextureId = Core::TypedRid<struct TextureTag>;`.
++template <class Tag> class TypedRid {
++    Rid m_Rid;
++
++  public:
++    constexpr TypedRid() = default;
++    constexpr explicit TypedRid(Rid rid) : m_Rid(rid) {}
++
++    constexpr operator Rid() const { return m_Rid; }
++    constexpr Rid GetRid() const { return m_Rid; }
++
++    constexpr bool IsValid() const { return m_Rid.IsValid(); }
++    constexpr bool IsNull() const { return m_Rid.IsNull(); }
++    constexpr explicit operator bool() const { return m_Rid.IsValid(); }
++    constexpr std::uint64_t GetId() const { return m_Rid.GetId(); }
++
++    friend constexpr bool operator==(const TypedRid &, const TypedRid &) = default;
++    friend constexpr auto operator<=>(const TypedRid &, const TypedRid &) = default;
++
++    std::uint32_t Hash() const { return m_Rid.Hash(); }
++};
++
++} // namespace Runic::Core
++
++template <> struct std::hash<Runic::Core::Rid> {
++    std::size_t operator()(const Runic::Core::Rid &rid) const { return rid.Hash(); }
++};
++
++template <class Tag> struct std::hash<Runic::Core::TypedRid<Tag>> {
++    std::size_t operator()(const Runic::Core::TypedRid<Tag> &rid) const { return rid.Hash(); }
++};
+diff --git a/Engine/Foundation/Core/Public/RidOwner.hpp b/Engine/Foundation/Core/Public/RidOwner.hpp
+new file mode 100644
+index 0000000..52942d5
+--- /dev/null
++++ b/Engine/Foundation/Core/Public/RidOwner.hpp
+@@ -0,0 +1,554 @@
++#pragma once
++
++/**************************************************************************/
++/*  rid_owner.h                                                           */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/templates/rid_owner.h; rewritten in Runic types.
++
++// Godot's RID_Owner: a pool of T in chunks that never move (a pointer to an element stays valid while it lives, as
++// Godot's servers rely on), with a free list and a validator per element. RidAlloc is the pool; RidOwner holds values
++// and RidPtrOwner pointers. kThreadSafe guards allocation and freeing with a mutex and lets other threads read
++// (Godot's THREAD_SAFE).
++
++#include "Log.hpp"
++#include "Rid.hpp"
++
++#include <atomic>
++#include <cstdint>
++#include <cstdlib>
++#include <mutex>
++#include <new>
++#include <typeinfo>
++#include <vector>
++
++// Godot's TSAN_ENABLED: ThreadSanitizer builds annotate the reads Godot knows are not races in practice.
++#if defined(__SANITIZE_THREAD__)
++#define RUNIC_RID_TSAN_ENABLED 1
++#elif defined(__has_feature)
++#if __has_feature(thread_sanitizer)
++#define RUNIC_RID_TSAN_ENABLED 1
++#endif
++#endif
++#ifdef RUNIC_RID_TSAN_ENABLED
++#include <sanitizer/tsan_interface.h>
++#endif
++
++namespace Runic::Core {
++
++// Godot's SYNC_ACQUIRE and SYNC_RELEASE without WEAK_MEMORY_ORDER: compiler barriers are enough on the architectures
++// the engine builds for.
++#define RUNIC_RID_SYNC_ACQUIRE std::atomic_signal_fence(std::memory_order_acquire);
++#define RUNIC_RID_SYNC_RELEASE std::atomic_signal_fence(std::memory_order_release);
++
++// Godot's defaults: 64 KiB chunks and 262,144 elements at most in a thread-safe pool.
++inline constexpr std::uint32_t kRidDefaultChunkByteSize = 65536;
++inline constexpr std::uint32_t kRidDefaultMaximumElements = 262144;
++
++class RidAllocBase {
++    // One counter for every pool of the process, as Godot's base_id: validators differ across pools.
++    static inline std::atomic<std::uint64_t> s_BaseId{1};
++
++  protected:
++    static Rid MakeFromId(std::uint64_t id) {
++        Rid rid;
++        rid.m_Id = id;
++        return rid;
++    }
++
++    static Rid GenRid() { return MakeFromId(GenId()); }
++
++    static std::uint64_t GenId() { return s_BaseId.fetch_add(1, std::memory_order_acq_rel) + 1; }
++
++    // A free element's validator, and the bit that marks an allocated element not yet initialized.
++    static constexpr std::uint32_t kInvalidValidator = 0xFFFFFFFF;
++    static constexpr std::uint32_t kUninitializedBit = 0x80000000;
++    static constexpr std::uint32_t kValidatorMask = 0x7FFFFFFF;
++    // Validators run from 1 to this (Godot's 1 + id % 0x7FFFFFFE).
++    static constexpr std::uint32_t kValidatorRange = 0x7FFFFFFE;
++
++  public:
++    virtual ~RidAllocBase() {}
++};
++
++template <typename T, bool kThreadSafe = false> class RidAlloc : public RidAllocBase {
++    struct Chunk {
++        T data;
++        std::uint32_t validator;
++    };
++    Chunk **m_Chunks = nullptr;
++    std::uint32_t **m_FreeListChunks = nullptr;
++
++    std::uint32_t m_ElementsInChunk;
++    std::uint32_t m_MaxAlloc = 0;
++    std::uint32_t m_AllocCount = 0;
++    std::uint32_t m_ChunkLimit = 0;
++
++    const char *m_Description = nullptr;
++
++    mutable std::mutex m_Mutex;
++
++    Rid AllocateRidInternal() {
++        if constexpr (kThreadSafe) {
++            m_Mutex.lock();
++        }
++
++        if (m_AllocCount == m_MaxAlloc) {
++            // allocate a new chunk
++            const std::uint32_t chunkCount = m_AllocCount == 0 ? 0 : (m_MaxAlloc / m_ElementsInChunk);
++            if (kThreadSafe && chunkCount == m_ChunkLimit) {
++                m_Mutex.unlock();
++                if (m_Description != nullptr) {
++                    RUNIC_LOG_ERROR("RUNIC: rid: Element limit for RID of type '{}' reached.", m_Description);
++                    return Rid();
++                } else {
++                    RUNIC_LOG_ERROR("RUNIC: rid: Element limit reached.");
++                    return Rid();
++                }
++            }
++
++            // grow chunks
++            if constexpr (!kThreadSafe) {
++                m_Chunks = static_cast<Chunk **>(std::realloc(m_Chunks, sizeof(Chunk *) * (chunkCount + 1)));
++            }
++            m_Chunks[chunkCount] = static_cast<Chunk *>(std::malloc(sizeof(Chunk) * m_ElementsInChunk)); // but don't initialize
++            // grow free lists
++            if constexpr (!kThreadSafe) {
++                m_FreeListChunks = static_cast<std::uint32_t **>(
++                    std::realloc(m_FreeListChunks, sizeof(std::uint32_t *) * (chunkCount + 1)));
++            }
++            m_FreeListChunks[chunkCount] =
++                static_cast<std::uint32_t *>(std::malloc(sizeof(std::uint32_t) * m_ElementsInChunk));
++
++            // initialize
++            for (std::uint32_t i = 0; i < m_ElementsInChunk; i++) {
++                // Don't initialize chunk.
++                m_Chunks[chunkCount][i].validator = kInvalidValidator;
++                m_FreeListChunks[chunkCount][i] = m_AllocCount + i;
++            }
++
++            if constexpr (kThreadSafe) {
++                // Store atomically to avoid data race with the load in GetOrNull().
++                std::atomic_ref<std::uint32_t>(m_MaxAlloc).store(m_MaxAlloc + m_ElementsInChunk,
++                                                                 std::memory_order_relaxed);
++            } else {
++                m_MaxAlloc += m_ElementsInChunk;
++            }
++        }
++
++        const std::uint32_t freeIndex =
++            m_FreeListChunks[m_AllocCount / m_ElementsInChunk][m_AllocCount % m_ElementsInChunk];
++
++        const std::uint32_t freeChunk = freeIndex / m_ElementsInChunk;
++        const std::uint32_t freeElement = freeIndex % m_ElementsInChunk;
++
++        const std::uint32_t validator = 1 + std::uint32_t(GenId() % kValidatorRange);
++        std::uint64_t id = validator;
++        id <<= kRidValidatorShift;
++        id |= freeIndex;
++
++        m_Chunks[freeChunk][freeElement].validator = validator;
++        m_Chunks[freeChunk][freeElement].validator |= kUninitializedBit; // mark uninitialized bit
++
++        m_AllocCount++;
++
++        if constexpr (kThreadSafe) {
++            m_Mutex.unlock();
++        }
++
++        return MakeFromId(id);
++    }
++
++  public:
++    Rid MakeRid() {
++        const Rid rid = AllocateRidInternal();
++        InitializeRid(rid);
++        return rid;
++    }
++    Rid MakeRid(const T &value) {
++        const Rid rid = AllocateRidInternal();
++        InitializeRid(rid, value);
++        return rid;
++    }
++
++    // allocate but don't initialize, use InitializeRid afterwards
++    Rid AllocateRid() { return AllocateRidInternal(); }
++
++    T *GetOrNull(const Rid &rid, bool initialize = false) {
++        if (rid == Rid()) {
++            return nullptr;
++        }
++
++        if constexpr (kThreadSafe) {
++            RUNIC_RID_SYNC_ACQUIRE;
++        }
++
++        const std::uint64_t id = rid.GetId();
++        const std::uint32_t idx = std::uint32_t(id & kRidLocalIndexMask);
++        std::uint32_t ma;
++        if constexpr (kThreadSafe) { // Read atomically to avoid data race with the store in AllocateRidInternal().
++            ma = std::atomic_ref<std::uint32_t>(m_MaxAlloc).load(std::memory_order_relaxed);
++        } else {
++            ma = m_MaxAlloc;
++        }
++        if (idx >= ma) [[unlikely]] {
++            return nullptr;
++        }
++
++        const std::uint32_t idxChunk = idx / m_ElementsInChunk;
++        const std::uint32_t idxElement = idx % m_ElementsInChunk;
++
++        const std::uint32_t validator = std::uint32_t(id >> kRidValidatorShift);
++
++        if constexpr (kThreadSafe) {
++#ifdef RUNIC_RID_TSAN_ENABLED
++            __tsan_acquire(&m_Chunks[idxChunk]);             // We know not a race in practice.
++            __tsan_acquire(&m_Chunks[idxChunk][idxElement]); // We know not a race in practice.
++#endif
++        }
++
++        Chunk &c = m_Chunks[idxChunk][idxElement];
++
++        if constexpr (kThreadSafe) {
++#ifdef RUNIC_RID_TSAN_ENABLED
++            __tsan_release(&m_Chunks[idxChunk]);
++            __tsan_release(&m_Chunks[idxChunk][idxElement]);
++            __tsan_acquire(&c.validator); // We know not a race in practice.
++#endif
++        }
++
++        if (initialize) [[unlikely]] {
++            if (!(c.validator & kUninitializedBit)) [[unlikely]] {
++                RUNIC_LOG_ERROR("RUNIC: rid: Initializing already initialized RID");
++                return nullptr;
++            }
++
++            if ((c.validator & kValidatorMask) != validator) [[unlikely]] {
++                RUNIC_LOG_ERROR("RUNIC: rid: Attempting to initialize the wrong RID");
++                return nullptr;
++            }
++
++            c.validator &= kValidatorMask; // initialized
++
++        } else if (c.validator != validator) [[unlikely]] {
++            if ((c.validator & kUninitializedBit) && c.validator != kInvalidValidator) {
++                RUNIC_LOG_ERROR("RUNIC: rid: Attempting to use an uninitialized RID");
++                return nullptr;
++            }
++            return nullptr;
++        }
++
++        if constexpr (kThreadSafe) {
++#ifdef RUNIC_RID_TSAN_ENABLED
++            __tsan_release(&c.validator);
++#endif
++        }
++
++        T *ptr = &c.data;
++
++        return ptr;
++    }
++    void InitializeRid(Rid rid) {
++        T *mem = GetOrNull(rid, true);
++        if (mem == nullptr) {
++            RUNIC_LOG_ERROR("RUNIC: rid: the RID to initialize is not this pool's");
++            return;
++        }
++
++        if constexpr (kThreadSafe) {
++#ifdef RUNIC_RID_TSAN_ENABLED
++            __tsan_acquire(mem); // We know not a race in practice.
++#endif
++        }
++
++        new (mem) T;
++
++        if constexpr (kThreadSafe) {
++#ifdef RUNIC_RID_TSAN_ENABLED
++            __tsan_release(mem);
++#endif
++            RUNIC_RID_SYNC_RELEASE;
++        }
++    }
++
++    void InitializeRid(Rid rid, const T &value) {
++        T *mem = GetOrNull(rid, true);
++        if (mem == nullptr) {
++            RUNIC_LOG_ERROR("RUNIC: rid: the RID to initialize is not this pool's");
++            return;
++        }
++
++        if constexpr (kThreadSafe) {
++#ifdef RUNIC_RID_TSAN_ENABLED
++            __tsan_acquire(mem); // We know not a race in practice.
++#endif
++        }
++
++        new (mem) T(value);
++
++        if constexpr (kThreadSafe) {
++#ifdef RUNIC_RID_TSAN_ENABLED
++            __tsan_release(mem);
++#endif
++            RUNIC_RID_SYNC_RELEASE;
++        }
++    }
++
++    bool Owns(const Rid &rid) const {
++        if constexpr (kThreadSafe) {
++            m_Mutex.lock();
++        }
++
++        const std::uint64_t id = rid.GetId();
++        const std::uint32_t idx = std::uint32_t(id & kRidLocalIndexMask);
++        if (idx >= m_MaxAlloc) [[unlikely]] {
++            if constexpr (kThreadSafe) {
++                m_Mutex.unlock();
++            }
++            return false;
++        }
++
++        const std::uint32_t idxChunk = idx / m_ElementsInChunk;
++        const std::uint32_t idxElement = idx % m_ElementsInChunk;
++
++        const std::uint32_t validator = std::uint32_t(id >> kRidValidatorShift);
++
++        const bool owned = (m_Chunks[idxChunk][idxElement].validator & kValidatorMask) == validator;
++
++        if constexpr (kThreadSafe) {
++            m_Mutex.unlock();
++        }
++
++        return owned;
++    }
++
++    void Free(const Rid &rid) {
++        if constexpr (kThreadSafe) {
++            m_Mutex.lock();
++        }
++
++        const std::uint64_t id = rid.GetId();
++        const std::uint32_t idx = std::uint32_t(id & kRidLocalIndexMask);
++        if (idx >= m_MaxAlloc) [[unlikely]] {
++            if constexpr (kThreadSafe) {
++                m_Mutex.unlock();
++            }
++            RUNIC_LOG_ERROR("RUNIC: rid: freeing an id this pool never gave");
++            return;
++        }
++
++        const std::uint32_t idxChunk = idx / m_ElementsInChunk;
++        const std::uint32_t idxElement = idx % m_ElementsInChunk;
++
++        const std::uint32_t validator = std::uint32_t(id >> kRidValidatorShift);
++        if (m_Chunks[idxChunk][idxElement].validator & kUninitializedBit) [[unlikely]] {
++            if constexpr (kThreadSafe) {
++                m_Mutex.unlock();
++            }
++            RUNIC_LOG_ERROR("RUNIC: rid: Attempted to free an uninitialized or invalid RID");
++            return;
++        } else if (m_Chunks[idxChunk][idxElement].validator != validator) [[unlikely]] {
++            if constexpr (kThreadSafe) {
++                m_Mutex.unlock();
++            }
++            RUNIC_LOG_ERROR("RUNIC: rid: freeing an id that is no longer valid");
++            return;
++        }
++
++        m_Chunks[idxChunk][idxElement].data.~T();
++        m_Chunks[idxChunk][idxElement].validator = kInvalidValidator; // go invalid
++
++        m_AllocCount--;
++        m_FreeListChunks[m_AllocCount / m_ElementsInChunk][m_AllocCount % m_ElementsInChunk] = idx;
++
++        if constexpr (kThreadSafe) {
++            m_Mutex.unlock();
++        }
++    }
++
++    std::uint32_t GetRidCount() const { return m_AllocCount; }
++    std::vector<Rid> GetOwnedList() const {
++        std::vector<Rid> owned;
++        if constexpr (kThreadSafe) {
++            m_Mutex.lock();
++        }
++        for (std::size_t i = 0; i < m_MaxAlloc; i++) {
++            const std::uint64_t validator = m_Chunks[i / m_ElementsInChunk][i % m_ElementsInChunk].validator;
++            if (validator != kInvalidValidator) {
++                owned.push_back(MakeFromId((validator << kRidValidatorShift) | i));
++            }
++        }
++        if constexpr (kThreadSafe) {
++            m_Mutex.unlock();
++        }
++        return owned;
++    }
++
++    // used for fast iteration in the elements or RIDs
++    void FillOwnedBuffer(Rid *ridBuffer) const {
++        if constexpr (kThreadSafe) {
++            m_Mutex.lock();
++        }
++        std::uint32_t idx = 0;
++        for (std::size_t i = 0; i < m_MaxAlloc; i++) {
++            const std::uint64_t validator = m_Chunks[i / m_ElementsInChunk][i % m_ElementsInChunk].validator;
++            if (validator != kInvalidValidator) {
++                ridBuffer[idx] = MakeFromId((validator << kRidValidatorShift) | i);
++                idx++;
++            }
++        }
++
++        if constexpr (kThreadSafe) {
++            m_Mutex.unlock();
++        }
++    }
++
++    void SetDescription(const char *description) { m_Description = description; }
++
++    explicit RidAlloc(std::uint32_t targetChunkByteSize = kRidDefaultChunkByteSize,
++                      std::uint32_t maximumNumberOfElements = kRidDefaultMaximumElements) {
++        m_ElementsInChunk = sizeof(T) > targetChunkByteSize ? 1 : (targetChunkByteSize / sizeof(T));
++        if constexpr (kThreadSafe) {
++            m_ChunkLimit = (maximumNumberOfElements / m_ElementsInChunk) + 1;
++            m_Chunks = static_cast<Chunk **>(std::malloc(sizeof(Chunk *) * m_ChunkLimit));
++            m_FreeListChunks = static_cast<std::uint32_t **>(std::malloc(sizeof(std::uint32_t *) * m_ChunkLimit));
++            RUNIC_RID_SYNC_RELEASE;
++        }
++    }
++
++    RidAlloc(const RidAlloc &) = delete;
++    RidAlloc &operator=(const RidAlloc &) = delete;
++
++    ~RidAlloc() override {
++        if constexpr (kThreadSafe) {
++            RUNIC_RID_SYNC_ACQUIRE;
++        }
++
++        if (m_AllocCount) {
++            RUNIC_LOG_ERROR("RUNIC: rid: ERROR: {} RID allocations of type '{}' were leaked at exit.", m_AllocCount,
++                            m_Description ? m_Description : typeid(T).name());
++
++            for (std::size_t i = 0; i < m_MaxAlloc; i++) {
++                const std::uint32_t validator = m_Chunks[i / m_ElementsInChunk][i % m_ElementsInChunk].validator;
++                if (validator & kUninitializedBit) {
++                    continue; // uninitialized
++                }
++                if (validator != kInvalidValidator) {
++                    m_Chunks[i / m_ElementsInChunk][i % m_ElementsInChunk].data.~T();
++                }
++            }
++        }
++
++        const std::uint32_t chunkCount = m_MaxAlloc / m_ElementsInChunk;
++        for (std::uint32_t i = 0; i < chunkCount; i++) {
++            std::free(m_Chunks[i]);
++            std::free(m_FreeListChunks[i]);
++        }
++
++        if (m_Chunks) {
++            std::free(m_Chunks);
++            std::free(m_FreeListChunks);
++        }
++    }
++};
++
++template <typename T, bool kThreadSafe = false> class RidPtrOwner {
++    RidAlloc<T *, kThreadSafe> m_Alloc;
++
++  public:
++    Rid MakeRid(T *ptr) { return m_Alloc.MakeRid(ptr); }
++
++    Rid AllocateRid() { return m_Alloc.AllocateRid(); }
++
++    void InitializeRid(Rid rid, T *ptr) { m_Alloc.InitializeRid(rid, ptr); }
++
++    T *GetOrNull(const Rid &rid) {
++        T **ptr = m_Alloc.GetOrNull(rid);
++        if (!ptr) [[unlikely]] {
++            return nullptr;
++        }
++        return *ptr;
++    }
++
++    void Replace(const Rid &rid, T *newPtr) {
++        T **ptr = m_Alloc.GetOrNull(rid);
++        if (ptr == nullptr) {
++            RUNIC_LOG_ERROR("RUNIC: rid: replacing the pointer of an id this pool does not hold");
++            return;
++        }
++        *ptr = newPtr;
++    }
++
++    bool Owns(const Rid &rid) const { return m_Alloc.Owns(rid); }
++
++    void Free(const Rid &rid) { m_Alloc.Free(rid); }
++
++    std::uint32_t GetRidCount() const { return m_Alloc.GetRidCount(); }
++
++    std::vector<Rid> GetOwnedList() const { return m_Alloc.GetOwnedList(); }
++
++    void FillOwnedBuffer(Rid *ridBuffer) const { m_Alloc.FillOwnedBuffer(ridBuffer); }
++
++    void SetDescription(const char *description) { m_Alloc.SetDescription(description); }
++
++    explicit RidPtrOwner(std::uint32_t targetChunkByteSize = kRidDefaultChunkByteSize,
++                         std::uint32_t maximumNumberOfElements = kRidDefaultMaximumElements)
++        : m_Alloc(targetChunkByteSize, maximumNumberOfElements) {}
++};
++
++template <typename T, bool kThreadSafe = false> class RidOwner {
++    RidAlloc<T, kThreadSafe> m_Alloc;
++
++  public:
++    Rid MakeRid() { return m_Alloc.MakeRid(); }
++    Rid MakeRid(const T &value) { return m_Alloc.MakeRid(value); }
++
++    Rid AllocateRid() { return m_Alloc.AllocateRid(); }
++
++    void InitializeRid(Rid rid) { m_Alloc.InitializeRid(rid); }
++
++    void InitializeRid(Rid rid, const T &value) { m_Alloc.InitializeRid(rid, value); }
++
++    T *GetOrNull(const Rid &rid) { return m_Alloc.GetOrNull(rid); }
++
++    bool Owns(const Rid &rid) const { return m_Alloc.Owns(rid); }
++
++    void Free(const Rid &rid) { m_Alloc.Free(rid); }
++
++    std::uint32_t GetRidCount() const { return m_Alloc.GetRidCount(); }
++
++    std::vector<Rid> GetOwnedList() const { return m_Alloc.GetOwnedList(); }
++    void FillOwnedBuffer(Rid *ridBuffer) const { m_Alloc.FillOwnedBuffer(ridBuffer); }
++
++    void SetDescription(const char *description) { m_Alloc.SetDescription(description); }
++    explicit RidOwner(std::uint32_t targetChunkByteSize = kRidDefaultChunkByteSize,
++                      std::uint32_t maximumNumberOfElements = kRidDefaultMaximumElements)
++        : m_Alloc(targetChunkByteSize, maximumNumberOfElements) {}
++};
++
++} // namespace Runic::Core
+diff --git a/Engine/Foundation/Core/Public/SpinLock.hpp b/Engine/Foundation/Core/Public/SpinLock.hpp
+new file mode 100644
+index 0000000..373403b
+--- /dev/null
++++ b/Engine/Foundation/Core/Public/SpinLock.hpp
+@@ -0,0 +1,117 @@
++#pragma once
++
++
++/*  spin_lock.h                                                          */
++/*  rid_owner.h                                                           */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/os/spin_lock.h; rewritten in Runic types.
++
++// Godot's SpinLock: a lock for very short critical sections, which waits by spinning (with the CPU's pause hint) instead
++// of sleeping. It fills a cache line, so locks side by side in an array do not share one. Apple platforms use the
++// system's unfair lock, as Godot does.
++
++#include "CacheLine.hpp"
++
++#if defined(__APPLE__)
++#include <os/lock.h>
++#else
++#include <atomic>
++#endif
++
++#if defined(_MSC_VER)
++#include <intrin.h>
++#endif
++
++namespace Runic::Core {
++
++#if defined(__APPLE__)
++
++class SpinLock {
++    union {
++        mutable os_unfair_lock m_Lock = OS_UNFAIR_LOCK_INIT;
++        char m_Aligner[kCacheLineBytes];
++    };
++
++  public:
++    void Lock() const { os_unfair_lock_lock(&m_Lock); }
++    void Unlock() const { os_unfair_lock_unlock(&m_Lock); }
++};
++
++#else // __APPLE__
++
++// Godot's _cpu_pause: tells the CPU the thread is spinning.
++inline void CpuPause() {
++#if defined(_MSC_VER)
++    // ----- MSVC.
++#if defined(_M_ARM) || defined(_M_ARM64) // ARM.
++    __yield();
++#elif defined(_M_IX86) || defined(_M_X64) // x86.
++    _mm_pause();
++#endif
++#elif defined(__GNUC__) || defined(__clang__)
++    // ----- GCC/Clang.
++#if defined(__i386__) || defined(__x86_64__) // x86.
++    __builtin_ia32_pause();
++#elif defined(__arm__) || defined(__aarch64__) // ARM.
++    asm volatile("yield");
++#elif defined(__powerpc__) // PowerPC.
++    asm volatile("or 27,27,27");
++#elif defined(__riscv) // RISC-V.
++    asm volatile(".insn i 0x0F, 0, x0, x0, 0x010");
++#endif
++#endif
++}
++
++static_assert(std::atomic_bool::is_always_lock_free);
++
++class SpinLock {
++    union {
++        mutable std::atomic<bool> m_Locked = false;
++        char m_Aligner[kCacheLineBytes];
++    };
++
++  public:
++    void Lock() const {
++        while (true) {
++            bool expected = false;
++            if (m_Locked.compare_exchange_weak(expected, true, std::memory_order_acquire, std::memory_order_relaxed)) {
++                break;
++            }
++            do {
++                CpuPause();
++            } while (m_Locked.load(std::memory_order_relaxed));
++        }
++    }
++
++    void Unlock() const { m_Locked.store(false, std::memory_order_release); }
++};
++
++#endif // __APPLE__
++
++} // namespace Runic::Core
+diff --git a/Engine/Foundation/Core/Tests/PagedAllocatorTests.cpp b/Engine/Foundation/Core/Tests/PagedAllocatorTests.cpp
+new file mode 100644
+index 0000000..f1ae049
+--- /dev/null
++++ b/Engine/Foundation/Core/Tests/PagedAllocatorTests.cpp
+@@ -0,0 +1,157 @@
++// Acceptance tests for Godot's PagedAllocator, SpinLock and MurmurHash3 helpers in Core (REN-6, Phase B). Godot has no
++// tests of its own for them; the hash values are the ones Godot's hashfuncs.h gives for the same input.
++
++#include "CacheLine.hpp"
++#include "HashFunctions.hpp"
++#include "PagedAllocator.hpp"
++#include "SpinLock.hpp"
++
++#include <gtest/gtest.h>
++
++#include <cstdint>
++#include <set>
++#include <string>
++#include <thread>
++#include <utility>
++#include <vector>
++
++namespace {
++
++using Runic::Core::PagedAllocator;
++using Runic::Core::SpinLock;
++
++struct Counted {
++    static inline int s_Alive = 0;
++
++    std::string name;
++    int value = 0;
++
++    Counted(std::string n, int v) : name(std::move(n)), value(v) { s_Alive++; }
++    ~Counted() { s_Alive--; }
++};
++
++TEST(HashFunctions, GiveGodotsValues) {
++    EXPECT_EQ(Runic::Core::HashMurmur3One32(1), 1446504008u);
++    EXPECT_EQ(Runic::Core::HashFmix32(Runic::Core::HashMurmur3One64(0x123456789abcULL)), 1718714880u);
++    // The 64-bit hash is the low half, then the high half.
++    EXPECT_EQ(Runic::Core::HashMurmur3One64(0x0000000500000007ULL),
++              Runic::Core::HashMurmur3One32(5, Runic::Core::HashMurmur3One32(7)));
++    static_assert(Runic::Core::HashMurmur3One32(0) != Runic::Core::kHashMurmur3Seed);
++}
++
++TEST(PagedAllocator, ConstructsDestroysAndReusesSlots) {
++    {
++        PagedAllocator<Counted> allocator;
++        Counted *a = allocator.Allocate("engine:test_a", 1);
++        Counted *b = allocator.Allocate("engine:test_b", 2);
++        EXPECT_NE(a, b);
++        EXPECT_EQ(Counted::s_Alive, 2);
++        EXPECT_EQ(a->name, "engine:test_a");
++        EXPECT_EQ(b->value, 2);
++
++        allocator.Free(b);
++        EXPECT_EQ(Counted::s_Alive, 1);
++        // The slot freed last is the one given next.
++        Counted *c = allocator.Allocate("engine:test_c", 3);
++        EXPECT_EQ(c, b);
++        EXPECT_EQ(c->value, 3);
++
++        allocator.Free(a);
++        allocator.Free(c);
++        EXPECT_EQ(Counted::s_Alive, 0);
++        EXPECT_TRUE(allocator.IsConfigured());
++    }
++    EXPECT_EQ(Counted::s_Alive, 0);
++}
++
++TEST(PagedAllocator, RoundsThePageToAPowerOfTwoAndAddsPages) {
++    // A page of 3 becomes a page of 4: the first four elements share one page, side by side.
++    PagedAllocator<std::uint64_t> allocator(3);
++    std::vector<std::uint64_t *> elements;
++    for (std::uint64_t i = 0; i < 4; i++) {
++        elements.push_back(allocator.Allocate(i));
++    }
++    std::set<std::uint64_t *> sorted(elements.begin(), elements.end());
++    EXPECT_EQ(sorted.size(), 4u);
++    EXPECT_EQ(*sorted.rbegin() - *sorted.begin(), 3);
++
++    // The fifth needs a new page; everything stays where it is.
++    elements.push_back(allocator.Allocate(std::uint64_t{4}));
++    for (std::uint64_t i = 0; i < elements.size(); i++) {
++        EXPECT_EQ(*elements[i], i);
++    }
++
++    for (std::uint64_t *element : elements) {
++        allocator.Free(element);
++    }
++    allocator.Reset();
++    // After a reset, the allocator gives elements again.
++    std::uint64_t *again = allocator.Allocate(std::uint64_t{9});
++    EXPECT_EQ(*again, 9u);
++    allocator.Free(again);
++}
++
++TEST(PagedAllocator, ThreadSafeAllocatorServesManyThreads) {
++    constexpr int kThreads = 8;
++    constexpr int kPerThread = 2000;
++    PagedAllocator<Counted, true, 64> allocator;
++    std::vector<std::thread> threads;
++    std::vector<std::vector<Counted *>> results(kThreads);
++    for (int t = 0; t < kThreads; t++) {
++        threads.emplace_back([&allocator, &results, t] {
++            for (int i = 0; i < kPerThread; i++) {
++                results[t].push_back(allocator.Allocate("engine:test_item", t * kPerThread + i));
++                if (i % 3 == 0) {
++                    allocator.Free(results[t].back());
++                    results[t].pop_back();
++                }
++            }
++        });
++    }
++    for (std::thread &thread : threads) {
++        thread.join();
++    }
++
++    std::set<Counted *> unique;
++    std::size_t total = 0;
++    for (const std::vector<Counted *> &list : results) {
++        for (Counted *element : list) {
++            unique.insert(element);
++            total++;
++        }
++    }
++    EXPECT_EQ(unique.size(), total);
++    EXPECT_EQ(Counted::s_Alive, static_cast<int>(total));
++    for (std::vector<Counted *> &list : results) {
++        for (Counted *element : list) {
++            allocator.Free(element);
++        }
++    }
++    EXPECT_EQ(Counted::s_Alive, 0);
++}
++
++TEST(SpinLock, GuardsACounterAndFillsACacheLine) {
++#if !defined(__APPLE__)
++    static_assert(sizeof(SpinLock) == Runic::Core::kCacheLineBytes);
++#endif
++    constexpr int kThreads = 8;
++    constexpr int kIncrements = 20000;
++    SpinLock lock;
++    int counter = 0;
++    std::vector<std::thread> threads;
++    for (int t = 0; t < kThreads; t++) {
++        threads.emplace_back([&lock, &counter] {
++            for (int i = 0; i < kIncrements; i++) {
++                lock.Lock();
++                counter++;
++                lock.Unlock();
++            }
++        });
++    }
++    for (std::thread &thread : threads) {
++        thread.join();
++    }
++    EXPECT_EQ(counter, kThreads * kIncrements);
++}
++
++} // namespace
+diff --git a/Engine/Foundation/Core/Tests/RidTests.cpp b/Engine/Foundation/Core/Tests/RidTests.cpp
+new file mode 100644
+index 0000000..5d31aec
+--- /dev/null
++++ b/Engine/Foundation/Core/Tests/RidTests.cpp
+@@ -0,0 +1,390 @@
++/**************************************************************************/
++/*  test_rid.cpp                                                          */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++// Runic: derived from Godot Engine 4.8-stable (6b1d992), tests/core/templates/test_rid.cpp; rewritten in Runic types.
++
++#include "CacheLine.hpp"
++#include "Rid.hpp"
++#include "RidOwner.hpp"
++
++#include <gtest/gtest.h>
++
++#include <atomic>
++#include <cstdint>
++#include <cstring>
++#include <thread>
++#include <type_traits>
++#include <unordered_set>
++#include <vector>
++
++#if defined(__SANITIZE_THREAD__)
++#define RUNIC_RID_TEST_TSAN 1
++#elif defined(__has_feature)
++#if __has_feature(thread_sanitizer)
++#define RUNIC_RID_TEST_TSAN 1
++#endif
++#endif
++#ifdef RUNIC_RID_TEST_TSAN
++#include <sanitizer/tsan_interface.h>
++#endif
++
++using namespace Runic::Core;
++
++TEST(Rid, DefaultConstructor) {
++    Rid rid;
++
++    EXPECT_EQ(rid.GetId(), 0u);
++}
++
++TEST(Rid, FactoryMethod) {
++    Rid rid = Rid::FromUint64(1);
++
++    EXPECT_EQ(rid.GetId(), 1u);
++}
++
++TEST(Rid, Operators) {
++    Rid rid = Rid::FromUint64(1);
++
++    Rid ridZero = Rid::FromUint64(0);
++    Rid ridOne = Rid::FromUint64(1);
++    Rid ridTwo = Rid::FromUint64(2);
++
++    EXPECT_FALSE(rid == ridZero);
++    EXPECT_TRUE(rid == ridOne);
++    EXPECT_FALSE(rid == ridTwo);
++
++    EXPECT_FALSE(rid < ridZero);
++    EXPECT_FALSE(rid < ridOne);
++    EXPECT_TRUE(rid < ridTwo);
++
++    EXPECT_FALSE(rid <= ridZero);
++    EXPECT_TRUE(rid <= ridOne);
++    EXPECT_TRUE(rid <= ridTwo);
++
++    EXPECT_TRUE(rid > ridZero);
++    EXPECT_FALSE(rid > ridOne);
++    EXPECT_FALSE(rid > ridTwo);
++
++    EXPECT_TRUE(rid >= ridZero);
++    EXPECT_TRUE(rid >= ridOne);
++    EXPECT_FALSE(rid >= ridTwo);
++
++    EXPECT_TRUE(rid != ridZero);
++    EXPECT_FALSE(rid != ridOne);
++    EXPECT_TRUE(rid != ridTwo);
++}
++
++TEST(Rid, IsValidAndIsNull) {
++    Rid ridZero = Rid::FromUint64(0);
++    Rid ridOne = Rid::FromUint64(1);
++
++    EXPECT_FALSE(ridZero.IsValid());
++    EXPECT_TRUE(ridZero.IsNull());
++
++    EXPECT_TRUE(ridOne.IsValid());
++    EXPECT_FALSE(ridOne.IsNull());
++}
++
++TEST(Rid, GetLocalIndex) {
++    EXPECT_EQ(Rid::FromUint64(1).GetLocalIndex(), 1u);
++    EXPECT_EQ(Rid::FromUint64(4'294'967'295).GetLocalIndex(), 4'294'967'295u);
++    EXPECT_EQ(Rid::FromUint64(4'294'967'297).GetLocalIndex(), 1u);
++}
++
++// RunicDocs' typed handles: a kind never converts into another implicitly; every kind is a Rid where Godot takes any id.
++namespace {
++using FirstKindId = TypedRid<struct FirstKindTag>;
++using SecondKindId = TypedRid<struct SecondKindTag>;
++} // namespace
++static_assert(!std::is_convertible_v<FirstKindId, SecondKindId>);
++static_assert(!std::is_convertible_v<Rid, FirstKindId>);
++static_assert(std::is_constructible_v<FirstKindId, Rid>);
++static_assert(std::is_convertible_v<FirstKindId, Rid>);
++static_assert(sizeof(FirstKindId) == sizeof(Rid));
++
++TEST(TypedRid, WrapsARid) {
++    RidOwner<int> owner;
++    const FirstKindId id(owner.MakeRid(5));
++    EXPECT_TRUE(id.IsValid());
++    EXPECT_TRUE(static_cast<bool>(id));
++    EXPECT_FALSE(FirstKindId().IsValid());
++    EXPECT_EQ(*owner.GetOrNull(id), 5);
++    EXPECT_EQ(id.Hash(), id.GetRid().Hash());
++    std::unordered_set<FirstKindId> set{id};
++    EXPECT_EQ(set.count(id), 1u);
++    owner.Free(id);
++    EXPECT_EQ(owner.GetOrNull(id), nullptr);
++}
++
++// Runic's own cases: what the device relies on (ids differ across pools, a freed id stops resolving, elements never
++// move, counts and owned lists, leaked values are destroyed with the pool).
++namespace {
++
++struct Counted {
++    static inline int s_Alive = 0;
++    int value = 0;
++    Counted() { s_Alive++; }
++    explicit Counted(int v) : value(v) { s_Alive++; }
++    Counted(const Counted &other) : value(other.value) { s_Alive++; }
++    ~Counted() { s_Alive--; }
++};
++
++} // namespace
++
++TEST(RidOwner, MakeGetFreeAndValidators) {
++    RidOwner<int> owner;
++    RidOwner<int> other;
++    const Rid a = owner.MakeRid(10);
++    const Rid b = owner.MakeRid(20);
++    const Rid c = other.MakeRid(30);
++    ASSERT_TRUE(a.IsValid() && b.IsValid() && c.IsValid());
++    EXPECT_NE(a, b);
++    EXPECT_NE(a, c);
++    EXPECT_EQ(*owner.GetOrNull(a), 10);
++    EXPECT_EQ(*owner.GetOrNull(b), 20);
++    EXPECT_TRUE(owner.Owns(a));
++    EXPECT_FALSE(owner.Owns(c)); // same index, another pool's validator
++    EXPECT_EQ(owner.GetOrNull(c), nullptr);
++    EXPECT_EQ(owner.GetOrNull(Rid()), nullptr);
++    EXPECT_EQ(owner.GetRidCount(), 2u);
++
++    owner.Free(a);
++    EXPECT_EQ(owner.GetOrNull(a), nullptr);
++    EXPECT_FALSE(owner.Owns(a));
++    EXPECT_EQ(owner.GetRidCount(), 1u);
++
++    // The freed index comes back with a new validator: the old id does not resolve to the new value.
++    const Rid d = owner.MakeRid(40);
++    EXPECT_EQ(d.GetLocalIndex(), a.GetLocalIndex());
++    EXPECT_NE(d, a);
++    EXPECT_EQ(owner.GetOrNull(a), nullptr);
++    EXPECT_EQ(*owner.GetOrNull(d), 40);
++
++    const std::vector<Rid> owned = owner.GetOwnedList();
++    EXPECT_EQ(owned.size(), 2u);
++    std::vector<Rid> buffer(owner.GetRidCount());
++    owner.FillOwnedBuffer(buffer.data());
++    EXPECT_EQ(buffer, owned);
++
++    owner.Free(b);
++    owner.Free(d);
++    other.Free(c);
++}
++
++TEST(RidOwner, AllocateThenInitialize) {
++    RidOwner<int> owner;
++    const Rid rid = owner.AllocateRid();
++    // An allocated id resolves only once initialized.
++    EXPECT_EQ(owner.GetOrNull(rid), nullptr);
++    owner.InitializeRid(rid, 7);
++    ASSERT_NE(owner.GetOrNull(rid), nullptr);
++    EXPECT_EQ(*owner.GetOrNull(rid), 7);
++    owner.Free(rid);
++}
++
++TEST(RidOwner, ElementsNeverMoveAcrossChunks) {
++    // One element per chunk: every allocation grows the chunk table, and earlier pointers stay valid.
++    RidOwner<std::uint64_t> owner(sizeof(std::uint64_t));
++    std::vector<Rid> rids;
++    std::vector<std::uint64_t *> pointers;
++    for (std::uint64_t i = 0; i < 100; i++) {
++        rids.push_back(owner.MakeRid(i));
++        pointers.push_back(owner.GetOrNull(rids.back()));
++    }
++    for (std::uint64_t i = 0; i < 100; i++) {
++        EXPECT_EQ(owner.GetOrNull(rids[i]), pointers[i]);
++        EXPECT_EQ(*pointers[i], i);
++    }
++    for (const Rid &rid : rids) {
++        owner.Free(rid);
++    }
++    EXPECT_EQ(owner.GetRidCount(), 0u);
++}
++
++TEST(RidOwner, DestructorDestroysLeakedValues) {
++    Counted::s_Alive = 0;
++    {
++        RidOwner<Counted> owner;
++        owner.SetDescription("engine:test_counted");
++        (void)owner.MakeRid(Counted(1));
++        (void)owner.MakeRid();
++        (void)owner.AllocateRid(); // allocated, never initialized: not destroyed
++        EXPECT_EQ(Counted::s_Alive, 2);
++    }
++    EXPECT_EQ(Counted::s_Alive, 0);
++}
++
++TEST(RidPtrOwner, HoldsAndReplacesPointers) {
++    int first = 1;
++    int second = 2;
++    RidPtrOwner<int> owner;
++    const Rid rid = owner.MakeRid(&first);
++    EXPECT_EQ(owner.GetOrNull(rid), &first);
++    owner.Replace(rid, &second);
++    EXPECT_EQ(owner.GetOrNull(rid), &second);
++    EXPECT_TRUE(owner.Owns(rid));
++    owner.Free(rid);
++    EXPECT_EQ(owner.GetOrNull(rid), nullptr);
++}
++
++// This case would let sanitizers realize data races.
++// Additionally, on purely weakly ordered architectures, it would detect synchronization issues
++// if RidAlloc failed to impose proper memory ordering and the test's threads are distributed
++// among multiple L1 caches.
++namespace {
++
++struct DataHolder {
++    char data[kCacheLineBytes];
++};
++
++struct RidOwnerTester {
++    std::uint32_t threadCount = 0;
++    RidOwner<DataHolder, true> ridOwner;
++    std::vector<std::thread> threads;
++    std::atomic<std::uint32_t> nextThreadIdx{0};
++    std::vector<std::atomic<std::uint64_t>> rids;
++    std::atomic<std::uint32_t> sync[2] = {};
++    std::atomic<std::uint32_t> correct{0};
++
++    // A barrier that doesn't introduce memory ordering constraints, only compiler ones.
++    // The idea is not to cause any sync traffic that would make the code we want to test
++    // seem correct as a side effect.
++    void Lockstep(std::uint32_t step) {
++        const std::uint32_t bufIdx = step % 2;
++        const std::uint32_t target = (step / 2 + 1) * threadCount;
++        sync[bufIdx].fetch_add(1, std::memory_order_relaxed);
++        do {
++            std::this_thread::yield();
++        } while (sync[bufIdx].load(std::memory_order_relaxed) != target);
++    }
++
++    static std::uint32_t ProcessorCount() {
++        const unsigned count = std::thread::hardware_concurrency();
++        return count == 0 ? 1 : count;
++    }
++
++    explicit RidOwnerTester(bool chunkForAll, bool chunksPreallocated)
++        : threadCount(ProcessorCount()),
++          ridOwner(sizeof(DataHolder) * (chunkForAll ? ProcessorCount() : 1)), rids(ProcessorCount()) {
++        if (chunksPreallocated) {
++            std::vector<Rid> preallocRids;
++            for (std::uint32_t i = 0; i < (chunkForAll ? 1 : threadCount); i++) {
++                preallocRids.push_back(ridOwner.MakeRid());
++            }
++            for (const Rid &rid : preallocRids) {
++                ridOwner.Free(rid);
++            }
++        }
++    }
++
++    ~RidOwnerTester() {
++        for (std::uint32_t i = 0; i < threadCount; i++) {
++            ridOwner.Free(Rid::FromUint64(rids[i].load(std::memory_order_relaxed)));
++        }
++    }
++
++    static char ComputeThreadUniqueByte(std::uint32_t idx) {
++        return static_cast<char>((idx & 0xff) ^ (0b11111110 << (idx % 8)));
++    }
++
++    void Test() {
++        for (std::uint32_t i = 0; i < threadCount; i++) {
++            threads.emplace_back([this] {
++                // 1. Each thread gets a zero-based index.
++                const std::uint32_t selfThIdx = nextThreadIdx.fetch_add(1, std::memory_order_acq_rel);
++
++                Lockstep(0);
++
++                // 2. Each thread makes a RID holding unique data.
++                DataHolder initialData;
++                std::memset(&initialData, ComputeThreadUniqueByte(selfThIdx), kCacheLineBytes);
++                const Rid myRid = ridOwner.MakeRid(initialData);
++                rids[selfThIdx].store(myRid.GetId(), std::memory_order_relaxed);
++
++                Lockstep(1);
++
++                // 3. Each thread verifies all the others.
++                std::uint32_t localCorrect = 0;
++                for (std::uint32_t thIdx = 0; thIdx < threadCount; thIdx++) {
++                    if (thIdx == selfThIdx) {
++                        continue;
++                    }
++                    const char expectedUniqueByte = ComputeThreadUniqueByte(thIdx);
++                    const Rid rid = Rid::FromUint64(rids[thIdx].load(std::memory_order_relaxed));
++                    DataHolder *data = ridOwner.GetOrNull(rid);
++#ifdef RUNIC_RID_TEST_TSAN
++                    __tsan_acquire(data); // We know not a race in practice.
++#endif
++                    bool ok = true;
++                    for (std::uint32_t j = 0; j < kCacheLineBytes; j++) {
++                        if (data->data[j] != expectedUniqueByte) {
++                            ok = false;
++                            break;
++                        }
++                    }
++                    if (ok) {
++                        localCorrect++;
++                    }
++#ifdef RUNIC_RID_TEST_TSAN
++                    __tsan_release(data);
++#endif
++                }
++
++                Lockstep(2);
++
++                correct.fetch_add(localCorrect, std::memory_order_acq_rel);
++            });
++        }
++
++        for (std::thread &thread : threads) {
++            thread.join();
++        }
++
++        EXPECT_EQ(correct.load(), threadCount * (threadCount - 1));
++    }
++};
++
++} // namespace
++
++TEST(RidOwner, ThreadSafetyAllItemsInOneChunkPreallocated) {
++    RidOwnerTester tester(true, true);
++    tester.Test();
++}
++TEST(RidOwner, ThreadSafetyAllItemsInOneChunkNotPreallocated) {
++    RidOwnerTester tester(true, false);
++    tester.Test();
++}
++TEST(RidOwner, ThreadSafetyOneItemPerChunkPreallocated) {
++    RidOwnerTester tester(false, true);
++    tester.Test();
++}
++TEST(RidOwner, ThreadSafetyOneItemPerChunkNotPreallocated) {
++    RidOwnerTester tester(false, false);
++    tester.Test();
++}
+diff --git a/Engine/Foundation/Math/Public/Rect2i.hpp b/Engine/Foundation/Math/Public/Rect2i.hpp
+new file mode 100644
+index 0000000..4eb33b1
+--- /dev/null
++++ b/Engine/Foundation/Math/Public/Rect2i.hpp
+@@ -0,0 +1,246 @@
++#pragma once
++
++/**************************************************************************/
++/*  rect2i.h                                                              */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/rect2i.h, core/math/rect2i.cpp; rewritten in Runic types.
++
++#include "Math.hpp"
++#include "Rect.hpp"
++
++#include <algorithm>
++#include <cstdint>
++#include <cstdlib>
++
++namespace Runic::Math {
++
++// The sides of a rectangle (Godot's Side, core/math/math_defs.h, in its order).
++enum class Side : std::uint8_t { Left, Top, Right, Bottom };
++
++// An axis-aligned rectangle of integers (pixels, texels, cells): Godot's Rect2i, a corner and a size. Its methods are
++// Godot's, with its edge rules: the min edges are in, the max edges out.
++struct Rect2i {
++    IVec2 position{0};
++    IVec2 size{0};
++
++    const IVec2 &GetPosition() const { return position; }
++    void SetPosition(const IVec2 &newPosition) { position = newPosition; }
++    const IVec2 &GetSize() const { return size; }
++    void SetSize(const IVec2 &newSize) { size = newSize; }
++
++    int GetArea() const { return size.x * size.y; }
++
++    IVec2 GetCenter() const { return position + (size / 2); }
++
++    bool Intersects(const Rect2i &rect) const {
++        if (position.x >= (rect.position.x + rect.size.x)) {
++            return false;
++        }
++        if ((position.x + size.x) <= rect.position.x) {
++            return false;
++        }
++        if (position.y >= (rect.position.y + rect.size.y)) {
++            return false;
++        }
++        if ((position.y + size.y) <= rect.position.y) {
++            return false;
++        }
++        return true;
++    }
++
++    bool Encloses(const Rect2i &rect) const {
++        return (rect.position.x >= position.x) && (rect.position.y >= position.y) &&
++               ((rect.position.x + rect.size.x) <= (position.x + size.x)) &&
++               ((rect.position.y + rect.size.y) <= (position.y + size.y));
++    }
++
++    bool HasArea() const { return size.x > 0 && size.y > 0; }
++
++    // Returns the intersection between two Rect2is or an empty Rect2i if there is no intersection.
++    Rect2i Intersection(const Rect2i &rect) const {
++        Rect2i newRect = rect;
++
++        if (!Intersects(newRect)) {
++            return Rect2i();
++        }
++
++        newRect.position = glm::max(rect.position, position);
++
++        const IVec2 rectEnd = rect.position + rect.size;
++        const IVec2 end = position + size;
++
++        newRect.size = glm::min(rectEnd, end) - newRect.position;
++
++        return newRect;
++    }
++
++    // Returns a merged rect.
++    Rect2i Merge(const Rect2i &rect) const {
++        Rect2i newRect;
++
++        newRect.position = glm::min(rect.position, position);
++
++        newRect.size = glm::max(rect.position + rect.size, position + size);
++
++        newRect.size = newRect.size - newRect.position; // Make relative again.
++
++        return newRect;
++    }
++
++    bool HasPoint(const IVec2 &point) const {
++        if (point.x < position.x) {
++            return false;
++        }
++        if (point.y < position.y) {
++            return false;
++        }
++
++        if (point.x >= (position.x + size.x)) {
++            return false;
++        }
++        if (point.y >= (position.y + size.y)) {
++            return false;
++        }
++
++        return true;
++    }
++
++    friend constexpr bool operator==(const Rect2i &, const Rect2i &) = default;
++
++    Rect2i Grow(int amount) const {
++        Rect2i g = *this;
++        g.position.x -= amount;
++        g.position.y -= amount;
++        g.size.x += amount * 2;
++        g.size.y += amount * 2;
++        return g;
++    }
++
++    Rect2i GrowSide(Side side, int amount) const {
++        constexpr int kUnchanged = 0;
++        Rect2i g = *this;
++        g = g.GrowIndividual((Side::Left == side) ? amount : kUnchanged, (Side::Top == side) ? amount : kUnchanged,
++                             (Side::Right == side) ? amount : kUnchanged, (Side::Bottom == side) ? amount : kUnchanged);
++        return g;
++    }
++
++    Rect2i GrowIndividual(int left, int top, int right, int bottom) const {
++        Rect2i g = *this;
++        g.position.x -= left;
++        g.position.y -= top;
++        g.size.x += left + right;
++        g.size.y += top + bottom;
++
++        return g;
++    }
++
++    Rect2i Expand(const IVec2 &vector) const {
++        Rect2i r = *this;
++        r.ExpandTo(vector);
++        return r;
++    }
++
++    void ExpandTo(const IVec2 &vector) {
++        IVec2 begin = position;
++        IVec2 end = position + size;
++
++        if (vector.x < begin.x) {
++            begin.x = vector.x;
++        }
++        if (vector.y < begin.y) {
++            begin.y = vector.y;
++        }
++
++        if (vector.x > end.x) {
++            end.x = vector.x;
++        }
++        if (vector.y > end.y) {
++            end.y = vector.y;
++        }
++
++        position = begin;
++        size = end - begin;
++    }
++
++    Rect2i Abs() const {
++        constexpr int kNoGrowth = 0;
++        return Rect2i(position + glm::min(size, IVec2(kNoGrowth)), glm::abs(size));
++    }
++
++    void SetEnd(const IVec2 &end) { size = end - position; }
++
++    IVec2 GetEnd() const { return position + size; }
++
++    // Godot's operator Rect2.
++    Rect ToRect() const { return Rect{Vec2(position), Vec2(size)}; }
++
++    // Godot's hash(): murmur3 over the four values, then its finalizer (core/templates/hashfuncs.h).
++    std::uint32_t Hash() const {
++        std::uint32_t h = HashMurmur3One32(static_cast<std::uint32_t>(position.x));
++        h = HashMurmur3One32(static_cast<std::uint32_t>(position.y), h);
++        h = HashMurmur3One32(static_cast<std::uint32_t>(size.x), h);
++        h = HashMurmur3One32(static_cast<std::uint32_t>(size.y), h);
++        return HashFmix32(h);
++    }
++
++    Rect2i() = default;
++    constexpr Rect2i(int x, int y, int width, int height) : position(x, y), size(width, height) {}
++    constexpr Rect2i(const IVec2 &newPosition, const IVec2 &newSize) : position(newPosition), size(newSize) {}
++
++  private:
++    // Godot's hash_murmur3_one_32 and hash_fmix32 (core/templates/hashfuncs.h), with its seed and constants.
++    static constexpr std::uint32_t kHashMurmur3Seed = 0x7F07C65;
++    static std::uint32_t HashMurmur3One32(std::uint32_t in, std::uint32_t seed = kHashMurmur3Seed) {
++        in *= 0xcc9e2d51;
++        in = (in << 15) | (in >> 17);
++        in *= 0x1b873593;
++
++        seed ^= in;
++        seed = (seed << 13) | (seed >> 19);
++        seed = seed * 5 + 0xe6546b64;
++
++        return seed;
++    }
++    static std::uint32_t HashFmix32(std::uint32_t h) {
++        h ^= h >> 16;
++        h *= 0x85ebca6b;
++        h ^= h >> 13;
++        h *= 0xc2b2ae35;
++        h ^= h >> 16;
++
++        return h;
++    }
++};
++
++// Godot's HashMap<Rect2i, ...> hashes with Rect2i::hash.
++struct Rect2iHash {
++    std::size_t operator()(const Rect2i &rect) const { return rect.Hash(); }
++};
++
++} // namespace Runic::Math
