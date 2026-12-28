@@ -102,14 +102,14 @@ class RecordingDriver final : public DeviceDriver {
         calls.push_back({"copy-texture", src.id});
     }
     void CommandBeginRenderPass(DriverCommandBufferId, DriverRenderPassId, DriverFramebufferId fb, CommandBufferType,
-                                const PixelRect &, std::span<const RenderPassClearValue>) override {
+                                const Math::Rect2i &, std::span<const RenderPassClearValue>) override {
         calls.push_back({"begin-pass", fb.id});
     }
     void CommandEndRenderPass(DriverCommandBufferId) override { calls.push_back({"end-pass"}); }
-    void CommandRenderSetViewport(DriverCommandBufferId, std::span<const PixelRect>) override {
+    void CommandRenderSetViewport(DriverCommandBufferId, std::span<const Math::Rect2i>) override {
         calls.push_back({"viewport"});
     }
-    void CommandRenderSetScissor(DriverCommandBufferId, std::span<const PixelRect>) override {
+    void CommandRenderSetScissor(DriverCommandBufferId, std::span<const Math::Rect2i>) override {
         calls.push_back({"scissor"});
     }
     void CommandBindRenderPipeline(DriverCommandBufferId, DriverPipelineId p) override {
@@ -187,10 +187,10 @@ class RecordingDriver final : public DeviceDriver {
     std::vector<std::uint8_t> TextureGetData(DriverTextureId, std::uint32_t) override { return {}; }
     TextureUsage TextureGetUsagesSupportedByFormat(DataFormat, bool) override { return TextureUsage::None; }
     bool TextureCanMakeSharedWithFormat(DriverTextureId, DataFormat, bool &) override { return false; }
-    DriverSamplerId SamplerCreate(const SamplerSpec &) override { return {++m_Next}; }
+    DriverSamplerId SamplerCreate(const SamplerState &) override { return {++m_Next}; }
     void SamplerFree(DriverSamplerId) override {}
     bool SamplerIsFormatSupportedForFilter(DataFormat, SamplerFilter) override { return false; }
-    DriverVertexFormatId VertexFormatCreate(std::span<const DriverVertexAttribute>,
+    DriverVertexFormatId VertexFormatCreate(std::span<const VertexAttribute>,
                                             const VertexAttributeBindingsMap &) override {
         return {++m_Next};
     }
@@ -272,7 +272,7 @@ class RecordingDriver final : public DeviceDriver {
     void RenderPassFree(DriverRenderPassId) override {}
     void CommandNextRenderSubpass(DriverCommandBufferId, CommandBufferType) override {}
     void CommandRenderClearAttachments(DriverCommandBufferId, std::span<const AttachmentClear>,
-                                       std::span<const PixelRect>) override {}
+                                       std::span<const Math::Rect2i>) override {}
     void CommandRenderDrawIndexedIndirect(DriverCommandBufferId, DriverBufferId, std::uint64_t, std::uint32_t,
                                           std::uint32_t) override {}
     void CommandRenderDrawIndexedIndirectCount(DriverCommandBufferId, DriverBufferId, std::uint64_t, DriverBufferId,

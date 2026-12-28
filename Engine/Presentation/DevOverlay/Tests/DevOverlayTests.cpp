@@ -302,7 +302,7 @@ class DevOverlayOnScreen : public ::testing::Test {
   protected:
     std::unique_ptr<Window::Window> window;
     std::unique_ptr<Renderer::RenderDevice> device;
-    Renderer::ScreenId screen;
+    Renderer::WindowId screen = Renderer::kInvalidWindowId;
     std::string skipReason;
 
     void SetUp() override {
@@ -329,20 +329,11 @@ class DevOverlayOnScreen : public ::testing::Test {
             return;
         }
         device = std::move(made).Value();
-        auto madeScreen = device->CreateScreen(*window);
-        if (!madeScreen) {
-            skipReason = madeScreen.GetError().message;
-            device.reset();
-            return;
-        }
-        screen = madeScreen.Value();
+        screen = Renderer::kMainWindowId; // Create made the window's screen
     }
 
     void TearDown() override {
-        if (device) {
-            device->FreeScreen(screen);
-        }
-        device.reset();
+        device.reset(); // frees the screen and the surface before the window goes
         window.reset();
     }
 
@@ -378,13 +369,13 @@ TEST_F(DevOverlayOnScreen, DrawsItsPageWithTheValidationLayerSilent) {
         ListContext context;
         ASSERT_TRUE(overlay.OnAttach(context));
         for (int frame = 0; frame < 3; frame++) {
-            ASSERT_TRUE(device->PrepareScreen(screen));
+            ASSERT_TRUE(device->ScreenPrepareForDrawing(screen));
             overlay.OnUpdate(FrameTime{});
             const Renderer::DrawListId list = device->DrawListBeginForScreen(screen, {0.1f, 0.1f, 0.1f, 1.0f});
             ASSERT_TRUE(list);
             overlay.Record(list);
             device->DrawListEnd();
-            device->SwapBuffers();
+            device->SwapBuffers(Renderer::kPresentScreens);
         }
         EXPECT_GT(overlay.LastFrame().drawCommands, 0u);
         EXPECT_GT(overlay.LastFrame().vertices, 0u);
@@ -401,15 +392,21 @@ TEST_F(DevOverlayOnScreen, ItsPageCoversTheTopLeftOfATexture) {
     }
     constexpr Renderer::Extent kSize{640, 400};
     constexpr std::size_t kRgba = 4;
-    const Renderer::TextureId color = device->CreateTexture(
-        {Renderer::DataFormat::R8G8B8A8Unorm, kSize,
-         Renderer::TextureUsage::ColorAttachment | Renderer::TextureUsage::CanCopyFrom, "engine:test_overlay"});
-    const Renderer::FramebufferId framebuffer = device->CreateFramebuffer({{color}, "engine:test_overlay_fb"});
+    Renderer::TextureFormat format;
+    format.format = Renderer::DataFormat::R8G8B8A8Unorm;
+    format.width = kSize.width;
+    format.height = kSize.height;
+    format.usageBits =
+        Renderer::TextureUsageBits(Renderer::TextureUsage::ColorAttachment | Renderer::TextureUsage::CanCopyFrom);
+    const Renderer::TextureId color = device->TextureCreate(format, Renderer::TextureView());
+    ASSERT_TRUE(color);
+    device->SetResourceName(color, "engine:test_overlay");
+    const Renderer::FramebufferId framebuffer = device->FramebufferCreate({color});
     ASSERT_TRUE(framebuffer);
     DevOverlaySpec spec;
     spec.device = device.get();
     spec.size = kSize;
-    std::vector<std::byte> pixels;
+    std::vector<std::uint8_t> pixels;
     {
         DevOverlayLayer overlay(spec);
         ListContext context;
@@ -418,20 +415,18 @@ TEST_F(DevOverlayOnScreen, ItsPageCoversTheTopLeftOfATexture) {
         overlay.OnUpdate(FrameTime{});
         const Renderer::ClearColor black{0.0f, 0.0f, 0.0f, 1.0f};
         const Renderer::DrawListId list =
-            device->DrawListBegin(framebuffer, Renderer::AttachmentLoad::Clear, {&black, 1});
+            device->DrawListBegin(framebuffer, Renderer::DrawFlags::ClearColorAll, Renderer::SpanOfOne(black));
         ASSERT_TRUE(list);
-        overlay.Record(list, device->GetFramebufferFormat(framebuffer));
+        overlay.Record(list, device->FramebufferGetFormat(framebuffer));
         device->DrawListEnd();
-        device->Flush();
-        pixels = device->GetTextureData(color);
+        pixels = device->TextureGetData(color, 0); // flushes and waits for the GPU
         EXPECT_GT(overlay.LastFrame().drawCommands, 0u);
         overlay.OnDetach();
     }
     ASSERT_EQ(pixels.size(), std::size_t(kSize.width) * kSize.height * kRgba);
     const auto lit = [&](std::uint32_t x, std::uint32_t y) {
         const std::size_t i = (std::size_t(y) * kSize.width + x) * kRgba;
-        return std::to_integer<int>(pixels[i]) + std::to_integer<int>(pixels[i + 1]) +
-               std::to_integer<int>(pixels[i + 2]);
+        return int(pixels[i]) + int(pixels[i + 1]) + int(pixels[i + 2]);
     };
     // The page fits its content from x 10 and y 10 (wider than 200 pixels with its key line); its first line of
     // text is near y 44.
@@ -442,8 +437,8 @@ TEST_F(DevOverlayOnScreen, ItsPageCoversTheTopLeftOfATexture) {
         brightest = std::max(brightest, lit(x, 44));
     }
     EXPECT_GT(brightest, lit(600, 44) + 200) << "the font draws";
-    device->Free(framebuffer);
-    device->Free(color);
+    device->FreeRid(framebuffer); // before its texture
+    device->FreeRid(color);
     ExpectValidationClean();
 }
 

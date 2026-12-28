@@ -36,44 +36,56 @@ drawn over the scene, in the transparent pass), the layer toggles, Godot's basic
 
 ## Public API
 
-`RenderDevice.hpp`, `RenderDeviceTypes.hpp`, namespace `Runic::Renderer`:
+`RenderDevice.hpp`, `RenderDeviceTypes.hpp`, namespace `Runic::Renderer`. Since REN-6 checkpoint 1 (step 3) the device
+is Godot 4.8's `RenderingDevice`, its public API one to one (PascalCase names, Godot's order and arguments; Godot's
+default arguments are named constants such as `kBufferStart`, `kToBufferEnd`, `kSingleInstance`); each function
+forwards to Godot's whole class, `Detail::RenderingDevice` (`Source/Device/RenderingDevice.*`, private):
 
-- `RenderDevice::Create(RenderDeviceSpec)` opens Vulkan through the loader found at run time (volk), picks a GPU
-  (discrete first, `RUNIC_GPU=<index>` to choose), turns on the validation layer (`Validation`: off, if available —
-  the default in debug builds —, required) with synchronization validation, and VK_EXT_debug_utils for object names
-  and command labels when the loader offers it. With `spec.window` the device presents to that window.
-- Resources: `CreateBuffer`, `UpdateBuffer`, `GetBufferData`, `CreateTexture`, `GetTextureData`, `CreateShader` (SPIR-V
-  stages; the layout, `ShaderLayout`, is reflected from them and `GetShaderLayout` returns it), `CreateUniformSet`,
-  `CreateRenderPipeline`, `CreateComputePipeline`, `CreateFramebuffer`, `Free`. Handles are typed (`BufferId`,
-  `TextureId`…) and carry a generation: a freed handle names nothing. Every description has a `name` that reaches
-  tools such as RenderDoc.
-- Screens: `CreateScreen(Window&)` (one swapchain per window), `PrepareScreen` (acquire; rebuild after a resize),
-  `GetScreenInfo`, `FreeScreen`.
-- Lists: one draw list (`DrawListBeginForScreen`, `DrawListBegin`, bind pipeline, uniform set, vertex buffer, push
-  constant, draw) or one compute list (bind, push constant, dispatch) open at a time; `BeginLabel`/`EndLabel`.
-- Frames: `SwapBuffers` (end, submit, present, start the next frame) and `Flush` (submit and wait for the GPU).
-- `Info()` (GPU name, API version, kind, validation and labels on, pipeline cache bytes loaded) and
-  `ValidationMessages()` (errors and warnings the layer reported; each is also logged).
-- The pipeline cache (REN-2): `RenderDeviceSpec::pipelineCachePath` names the file; `Create` loads it when its header
-  (Godot's: size, hash, vendor, device, driver version, the pipeline cache UUID) matches this GPU and driver and ignores
-  it otherwise; `SavePipelineCache()` writes it, and so does the destructor.
+- `RenderDevice::Create(RenderDeviceSpec)` does what Godot's DisplayServer does: it opens Vulkan through the loader
+  found at run time (volk), makes the context, picks a GPU as Godot's `initialize` does (`RUNIC_GPU=<index>` as
+  `--gpu-index`), turns on the validation layer (`Validation`: off, if available — the default in debug builds —,
+  required) with synchronization validation, and VK_EXT_debug_utils for names and labels. With `spec.window` it first
+  makes the window's surface and screen (`kMainWindowId`): that device is Godot's main instance, which presents
+  (`SwapBuffers(kPresentScreens)`) and keeps the pipeline cache. A device without a window is one of Godot's local
+  devices: it renders offscreen and `Submit` and `Sync` run its frames (`CreateLocalDevice` makes one on the same GPU).
+  `WindowCreate` and `WindowDestroy` give further windows their surface and screen (Godot's `create_sub_window`).
+- Resources, Godot's: buffers (`StorageBufferCreate`, `UniformBufferCreate`, `VertexBufferCreate`,
+  `IndexBufferCreate`, `TextureBufferCreate`, `BufferUpdate`, `BufferCopy`, `BufferClear`, `BufferGetData`), textures
+  (`TextureCreate`, `TextureCreateShared`, `TextureCreateSharedFromSlice`, `TextureUpdate`, `TextureGetData`,
+  `TextureGetFormat`, copies, clears and resolves), samplers, vertex formats and arrays, index arrays, shaders
+  (`ShaderCompileBinaryFromSpirv`, `ShaderCreateFromBytecode`, `ShaderCreateFromSpirv`; the layout is the shader
+  container's reflection), uniform sets, render, compute and ray tracing pipelines, framebuffers and their formats,
+  acceleration structures; `FreeRid` (which also frees what depends on the resource, as Godot's does) and
+  `SetResourceName`. Handles are typed RIDs (`BufferId`, `TextureId`…, Core's `TypedRid`): a freed one names nothing.
+- Screens: `ScreenPrepareForDrawing` (acquire; the window's size is read first and the swap chain made again when it
+  changed), `ScreenGetWidth`, `ScreenGetHeight`, `ScreenGetFramebufferFormat`, `DrawListBeginForScreen`.
+- Lists: draw lists (`DrawListBegin` with Godot's draw flags, clear values and region; bind pipeline, uniform set,
+  vertex array or buffers, index array, push constant; draws and indirect draws; scissor), compute lists and ray
+  tracing lists; `DrawCommandBeginLabel` and `DrawCommandEndLabel`.
+- Frames: `SwapBuffers` (end, submit, present, begin the next frame), `Submit` and `Sync` (local devices),
+  `GetFramesDrawn` (Godot's count: it starts at the frames in flight and counts every frame begun, the frame a swap
+  chain's creation or resize flushes included), timestamps (`CaptureTimestamp`), and the device's queries
+  (`GetDeviceName`, `GetDeviceApiVersion`, `GetDeviceType`, `LimitGet`, `HasFeature`, `GetMemoryUsage`…).
+- Runic's additions: `ValidationMessages()` (whether the layer is on, and the errors and warnings it reported; each is
+  also logged), `FreeRidIfValid` (frees a held RID the device still has, then clears it), `SpanOfOne` (Godot's
+  `VectorView` of one value), `BytesOf` and `BytesOfValue`, `TextureUsageBits`.
+- The pipeline cache is Godot's: only the main instance keeps one, in the folder `RenderDeviceSpec::pipelineCachePath`
+  names (Godot's `user://vulkan/`; empty: none), in `pipelines.<method>.<device>[.editor].cache`; it is loaded when
+  the driver accepts it, ignored otherwise, and saved when it has grown (in chunks while running, and at the end).
 - `BakedShader.hpp` (REN-2): `BakedShader`, `BakedVariant`, `BakedStage`, what a header written by
-  `runic_renderer_bake_shader` defines: SPIR-V per variant, `Find(defines)` and `Spec(defines)` for `CreateShader`.
+  `runic_renderer_bake_shader` defines: SPIR-V per variant, `Find(defines)`, and `Source(defines)`, the stages and the
+  name `ShaderCreateFromSpirv` takes.
 
 The build-time half is CMake: `runic_renderer_bake_shader(<target> NAME SOURCE HEADER NAMESPACE [VARIANTS]
 [INCLUDE_DIRS])` (the module's `CMakeLists.txt`) runs the bake tool, `runic-shader-bake` (`Bake/`), on a GLSL file in
 Godot's format when the target builds and writes a header of SPIR-V; a GLSL error fails the build with its file and
 line. The module bakes its built-in shaders (`Source/Shaders/BuiltIn/`) for itself; programs bake theirs.
 
-REN-4 adds a pipeline's `wireframe` state and a draw list's scissor (`DrawListEnableScissor`,
-`DrawListDisableScissor`; Godot's `draw_list_enable_scissor`) for the view modes and an overlay's clipped widgets.
-
-REN-3 adds to the device what the scene renderer needs, Godot's RenderingDevice features: texture types (2D, 2D
-array, 3D, cube), layers, mipmaps and views (`CreateTextureView`, an sRGB view of RGBA8 memory or a slice),
-`UpdateTexture`, `GetTextureSpec`, samplers (`CreateSampler`, comparison included), uniforms of samplers, textures and
-arrays of them, index buffers and `DrawListDrawIndexed`, several vertex buffers (`DrawListBindVertexBuffers`, vertex
-attributes with their binding, stride and frequency), depth attachments with their own load and clear value, a draw
-region, pipeline states (front face, depth compare, depth clamp and bias, color blending) and specialization constants.
+REN-3 and REN-4 needed texture types, views and slices, samplers, index buffers, several vertex buffers, depth
+attachments, pipeline states, specialization constants, the wireframe state and the scissor. Phase A added them to its
+own device; since step 3 they are Godot's own calls (`TextureCreateShared`, `TextureCreateSharedFromSlice`,
+`SamplerCreate`, `IndexArrayCreate`, `VertexFormatCreate`, `PipelineRasterizationState::wireframe`,
+`DrawListEnableScissor`…).
 
 `SceneRenderer.hpp`, `SceneTypes.hpp` (REN-3): one `SceneRenderer` on a device holds what Godot reaches through the
 RenderingServer and its RSG globals (the renderer context):
@@ -125,12 +137,13 @@ user and brings the real templates and identifier actions. A material that does 
   caller gives), the parser with its built-ins per shader mode (`ShaderTypes`, built once and never changed) and
   warnings, the GLSL compiler of Godot's shading language, GLSL templates in Godot's `.glsl` format, glslang (GLSL to
   SPIR-V, Vulkan 1.1 and SPIR-V 1.3, no optimizer; initialized once per process) and SPIRV-Reflect (layouts).
-- The pipeline cache: one `VkPipelineCache` per device, every pipeline created through it.
-- Frames in flight (`framesInFlight`, 2 by default): a command pool, command buffer and fence per frame; the
-  frame's staging buffers (one per upload in Stage A) are freed only after its fence.
-- The render passes, one per framebuffer format and load action, kept for the device's life (every pass carries the
-  same external dependency, so a pipeline made for a format draws into a screen of that format too).
-- Swapchains: one per screen, rebuilt when the window's drawable size changes or Vulkan reports it out of date.
+- Godot's device state (REN-6): the RID owners and the dependencies between resources, the staging buffers for
+  uploads and downloads, the transfer workers, the linear uniform set pools, the framebuffer and vertex formats, the
+  frames in flight (Godot's frame queue size, 2 by default: command buffers, fences, semaphores and the resources each
+  frame frees once its fence has signaled), the shader cache, and the pipeline cache (one per main instance).
+- The render passes and framebuffers Godot's framebuffer cache makes per framebuffer and its draw flags.
+- Swap chains: one per screen (window), made on its first `ScreenPrepareForDrawing` and again when the window's size
+  changes or Vulkan reports it out of date (each time after flushing every frame, as Godot does).
 - The storage (REN-3, `Source/Storage/`): Godot's default textures and samplers, textures, materials (their uniform
   buffers and texture sets, compiled through the scene shader's template), meshes (vertex and index buffers in Godot's
   packed format, bounds), render targets.
@@ -172,8 +185,11 @@ module but Core and Math: `_runic_check_boundary_includes` fails configure other
 
 One thread owns a device and calls every function: the main thread in Stage A (the threading page's P2), REN-5's
 presenter included (`PresentShapes` runs on that thread, between frames). The
-device never reads the wall clock. `GetBufferData`, `GetTextureData`, `Flush`, `FreeScreen`, a swapchain rebuild and the
-wait at the start of a frame (for the frame `framesInFlight` frames back) are the only waits for the GPU.
+device never reads the wall clock. `BufferGetData` and `TextureGetData` (which flush and wait, as Godot's do), `Sync`,
+a swap chain's creation or resize, the device's destruction and the wait at the start of a frame (for the frame the
+frame queue reuses) are the only waits for the GPU. With `RenderDeviceSpec::workerPool` (Core's `WorkerPool`, Godot's
+WorkerThreadPool) the graph records its secondary command buffers and the pipeline cache is saved on the pool's
+workers; without one, on the calling thread.
 The shader code holds no shared mutable state: a preprocessor, parser or compiler object belongs to one thread, and
 several threads may each compile their own (the built-in tables are built once, thread-safely; glslang is initialized
 once per process). Compiling never touches the device. A `SceneRenderer` belongs to its device's thread: every call,
@@ -182,9 +198,10 @@ once per process). Compiling never touches the device. A `SceneRenderer` belongs
 ## Data ownership
 
 Descriptions are copied at creation (SPIR-V included). A baked shader's SPIR-V is the program's read-only data; a
-material's compile result owns its SPIR-V until `CreateShader` copies it. Readbacks return new byte vectors. `initialData` and
-`UpdateBuffer` data are copied into staging memory at once; the copy into the buffer runs before the frame's later
-commands that use it, ordered by the graph. The scene renderer copies what it is given (mesh arrays into GPU buffers,
+material's compile result owns its SPIR-V until `ShaderCreateFromSpirv` compiles it into the shader container's bytes.
+Readbacks return new byte vectors. A resource's initial data and `BufferUpdate` and `TextureUpdate` data are copied into
+staging memory at once (or, for a buffer the CPU can map, written directly, as Godot does); the copy into the resource
+runs before the frame's later commands that use it, ordered by the graph. The scene renderer copies what it is given (mesh arrays into GPU buffers,
 images into textures, parameters into the material), and a material keeps its shader alive while it uses it.
 
 ## Integration points
@@ -208,15 +225,19 @@ images into textures, parameters into the material), and a material keeps its sh
 
 | Kept from Godot | Left for later rungs (Stage A) |
 | --- | --- |
-| The graph's algorithm: usages, trackers, adjacency, levels, the priority order inside a level, grouped barriers, labels per level with the kind of work | Texture slices and partial coverage, discardable attachments, secondary command buffers and the split swapchain command buffer, ray tracing and acceleration structures, timestamps, driver callbacks, workarounds |
-| The device: handle owners, deferred frees per frame, staging buffers for uploads and downloads, draw and compute lists, `screen_prepare_for_drawing`, `swap_buffers`, frames in flight | Transfer workers, linear uniform set pools, vertex formats as objects, multiview, VRS, breadcrumbs |
+| The graph, whole (REN-6 checkpoint 1, step 3): usages, trackers, adjacency, levels, the priority order inside a level, grouped barriers, labels per level with the kind of work, texture slices and partial coverage, discardable attachments, secondary command buffers and the split swap chain command buffer, ray tracing and acceleration structures, timestamps, driver callbacks, workarounds | Nothing |
+| The device, whole (step 3): RID owners and dependencies, deferred frees per frame, staging buffers, transfer workers, linear uniform set pools, vertex formats and index arrays as objects, draw, compute and ray tracing lists, screens, `swap_buffers`, local devices, frames in flight, multiview, VRS, breadcrumbs, the shader and pipeline caches; the uniform set cache, `MultiUmaBuffer`, the shader library interface and the shader include database | Godot's script bindings (`_bind_methods` and the `RD*` resource wrappers): Runic has no scripting of the device |
 | The driver interface and the Vulkan driver, whole (REN-6 checkpoint 1, step 2): the context, the device and its extensions, VMA, buffers (dynamic and persistent ones too), textures and their shared slices, samplers, vertex formats, barriers, fences and semaphores, queues and pools, swap chains, shaders from Godot's container with re-spirv, uniform sets and their linear pools, transfers, render passes and subpasses, pipelines and their cache, compute, ray tracing, timestamps, labels, breadcrumbs and the device fault report | Android's Swappy and pre-rotation (Godot compiles them only on Android); the device's use of the rest (step 3) |
 | The storage and the scene renderer (REN-3): Godot's default textures and samplers, texture and render target storage, material storage with the scene shader's ShaderData and MaterialData, mesh storage with Godot's vertex packing, the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the scene shader unchanged, the DFG integration, the tonemapper | RendererSceneCull's BVH (a frustum test per instance stands for it), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), the ubershader and background pipeline compiles, MSAA, decals, GI, sky, fog, particles, multimesh, skeletons and blend shapes, LODs, occlusion culling, the material's next pass, the alpha-scissor path (transparent materials draw from REN-4) |
 | The debug drawing (REN-4): the editor gizmos' material settings (unshaded, vertex color as albedo in sRGB, transparency, `no_depth_test` for the overlay), the alpha pass for transparent elements sorted back to front, Godot's overdraw material and its black clear, the unshaded mode (no lights, an ambient light of 1), the wireframe raster state, the render info counted per render list, the blit to a screen | Godot's other 25 view modes (lighting, normal buffer, GI and the cluster views), its MSDF text for labels (the Text module's; a bitmap font stands for it), gizmo handles and picking (the editor's), thick lines as quads |
 | The shading language (REN-2): the preprocessor, the parser with its constant folding, built-ins and warnings, the GLSL compiler, ShaderRD's templates and variants, glslang's settings, the reflection of uniform sets and push constants, the pipeline cache's header | The editor's code completion, global shader uniforms, ShaderRD's shader cache on disk and its groups, the SPIR-V container formats of other drivers, the shader include resource (a loader the caller gives stands for it) |
 
-One change from Godot's algorithm: a buffer's first use in a frame graph that knows no earlier use (usage none) adds
-no barrier, since there is nothing to wait for (textures still get their layout transition).
+One change from Godot's algorithm (EDT-1, kept in the 4.8 port): every reader of a write in the frame carries the
+write's memory dependency itself. Godot's graph gives it to the first reader only, and a later reader that depends on
+less sorts into an earlier level, ahead of that barrier (Phase A found it in the editor's two screens, which read one
+uploaded index buffer; `RenderGraphTest.EveryReaderOfAWriteWaitsForItEvenWhenReorderedFirst`). Phase A also left out
+the barrier before a resource's first use (from no access); the 4.8 port keeps Godot's
+(`RenderGraphTest.AResourcesFirstUseStartsItsLevelWithABarrierFromNoAccess`).
 
 Changes in the shader code (REN-2), each a bug or a dependency Godot has and Runic does not:
 
@@ -353,13 +374,62 @@ container needs, ahead of step 3), and `drivers/vulkan`: `rendering_context_driv
   structure barriers), and its trackers carry Godot's subresource range.
 - **Removed:** `DrawListSetDepthBias` and `RenderPipelineSpec::depthBias`, Phase A's dynamic depth bias: Godot has
   none (a pipeline's rasterization state holds its bias), and nothing called it.
-- **Left for step 3:** the device still keeps Phase A's shader layout from `Shaders/ShaderReflection.cpp` (the part of
-  `rendering_shader_container` that slice 2 ported) for its uniform sets and pipelines, next to the container's own
-  reflection. Step 3's `rendering_device` takes the container's reflection, as Godot's `shader_create_from_bytecode`
-  does, and that file goes; the device's other Phase A shapes (`RenderPipelineSpec`, the screens' image count, which
-  Godot's driver does not report, so the device records the count it asked for) go with it.
+- **Done in step 3:** the device takes the container's reflection, as Godot's `shader_create_from_bytecode` does, and
+  Phase A's `Shaders/ShaderReflection.cpp` is gone with the device's other Phase A shapes (`RenderPipelineSpec`, the
+  screens' image count).
 - **Check:** the step adds no test of its own; the device, graph and scene tests run on Godot's driver, with the GPU
   and the validation layer required. `Tests/RecordingDriver.hpp` implements the whole interface.
+
+## The device and the graph whole (REN-6 checkpoint 1, step 3)
+
+Godot's `rendering_device.h` and `.cpp` are ported whole into `Source/Device/RenderingDevice` (every function in
+Godot's order, with its checks and messages), `rendering_device_graph` whole into `RenderGraph`, with
+`uniform_set_cache_rd` (`Source/Storage/UniformSetCacheRd`), `multi_uma_buffer.h` (`MultiUmaBuffer.hpp`),
+`rendering_shader_library.h` (`RenderingShaderLibrary.hpp`) and `shader_include_db` (`Source/Shaders/ShaderIncludeDb`).
+`Public/RenderDevice.hpp` is Godot's public API, one to one, forwarding to it (decision D55); Phase A's device
+(`DeviceResources.hpp`, the device's handle pool, `RenderPipelineSpec`, `ShaderLayout` and `Shaders/ShaderReflection`,
+`Flush`, `CreateScreen`, `Info()`) is gone.
+
+- **Runic's differences, each for a reason:** errors are `Core::Result` or an empty RID with Godot's message logged
+  (`ErrorChecks.hpp`, D56); profiling zones are `ProfileZones.hpp` (D60); Godot's WorkerThreadPool is Core's
+  `WorkerPool`, given in the spec (none: on the calling thread); the include database is one registry per process
+  (D57); there is no singleton, so the device made for a window is the main instance (D64); the device's creation and
+  its windows are Godot's DisplayServer part (`Create`, `WindowCreate`, `WindowDestroy`), and a screen reads its
+  window's size before it prepares (Godot's DisplayServer tells the context of a resize); the graph keeps Runic's EDT-1
+  fix (above). Godot's settings the device reads (project settings, the command line, OS and Engine queries) are
+  `RenderDeviceSpec` fields with Godot's defaults (D58; `GODOT_RG_*` are `RUNIC_RG_REORDER` and
+  `RUNIC_RG_FULL_BARRIERS`), and the frame number Godot reads from its Engine singleton is given by the caller
+  (`SetEngineFramesDrawn`, D61). Godot's `HashSet` iterates in insertion order and `std::unordered_set` does not: only
+  the order in which dependents are freed differs.
+- **Godot's bugs stay** (RunicDocs › Godot parity table): `VertexDescriptionKey` ignores a binding's index (in `==` and
+  the hash); `FramebufferFormatKey::operator<` ignores the depth resolve attachment; `_render_pass_create` sets a
+  resolve attachment's load operation by its unremapped index before the unused check (an unused one stops the
+  program, as Godot's `LocalVector` does) and pushes the preserve attachments and the fragment density map reference
+  unremapped; `framebuffer_format_create_empty` returns 0, not `INVALID_ID`, when its render pass fails, and so does
+  `draw_list_begin_for_screen` without a surface; `hit_sbt_range_alloc` returns `ERR_UNAVAILABLE` as a range;
+  `screen_get_pre_rotation_degrees` returns `ERR_CANT_CREATE` as degrees without a swap chain; trace rays and compute
+  dispatches read the bound uniform set without a null check.
+- **Godot's behavior the tests now show:** a resource's first use starts its level with a barrier from no access;
+  `GetFramesDrawn` counts the frames a swap chain's creation or resize flushes; a depth attachment takes no initial
+  data (the default depth texture is made empty and then updated with Godot's `make_half_float(1.0f)`, as Godot does);
+  specialization constants are checked against the shader's types (`sc_emulate_point_size` is a bool); a draw whose
+  vertex count does not fit the pipeline's primitive is refused — which found a Phase A bug: the debug layer's streams
+  drew their lines as triangles on a stream's first frame (the upload made the surface again after its primitive was
+  set).
+- **The callers moved to Godot's calls in the same step** (decision D65, a change outside the module's package scope
+  recorded as such): the storage, the scene shader and Forward+ passes (Godot 4.8's draw flags per pass, the tonemap
+  pipeline made per framebuffer format, as Godot's `PipelineCacheRD`), the debug layer and the blit; DevOverlay's and
+  EditorUI's ImGui renderers (a vertex format of ImGui's vertex, an index array per command freed at the next upload,
+  a pipeline per framebuffer format); RunicClient and the RunicEditor.
+- **Tests rewritten on Godot's API:** `RenderDevice.*`, `DeviceResources.*`, `OffscreenScreen.*`,
+  `PipelineCache.*` (on an offscreen window: only a window's device keeps a cache, checked through its file),
+  `MaterialShader.DrawsWithItsUniforms`, `BakedShader.*` and `ShaderReflection.*` (through the shader container), and
+  `RenderGraphTest.*` (Godot's graph reports no statistics: the levels are read from the labels Godot gives each
+  level). The other tests read back with `TextureGetData` and `BufferGetData`, and a windowless device runs its frames
+  with `Submit` and `Sync`.
+- **Check:** `RunicRendererTests` (110 tests), `RunicDevOverlayTests` (10) and `RunicEditorUITests` (17) pass with the
+  GPU and the validation layer (synchronization validation included) required on Intel (Mesa); the first lit scene
+  still matches Godot 4.8's image on 99.997% of the pixels.
 
 ## The 4.7.2 to 4.8 changes (REN-14)
 
@@ -400,7 +470,7 @@ The reference image was rendered again by the official Godot 4.8 binary.
 | REN-4 | Debug drawing on the Runic renderer: Core's DebugGeometry (CORE-3) drawn batched with depth-tested and overlay materials; toggled layers; the basic view modes (wireframe, overdraw, unshaded) and the draw counters | Every debug shape and text draws batched in one frame; layers and view modes toggle; the counters show objects, primitives and draw calls | **Implemented** (Phase A, slice 5): `DebugLayerTest.*` (11 tests since slice 11) (shapes and text batched, depth and overlay, opacity, text, cached meshes, a hidden layer, the physics geometry as its own layer (slice 11, for EDT-3), the three view modes, the render info), the render info of the first lit scene in `SceneRenderer.*`, `DeviceResources.DrawsOnlyInsideTheScissor` and `AWireframePipelineDrawsEdges`, `OffscreenScreen.ShowsASceneRendererTarget`; 81 tests in `RunicRendererTests` pass with validation (synchronization included) clean on Intel (Mesa), NVIDIA and lavapipe |
 | REN-5 | Presenter into the renderer: the presenter's change lists go straight into storage by RenderInstanceId; instances keep 64-bit positions per cell, with one camera-relative offset per visible cell each frame; no rebase | 50,000 static instances cost nothing per frame unless they change; a 20 km walk shows no jitter and no hitch; the cost per changed instance is measured and recorded | **Implemented** (Phase A, slice 8): `CellOffsets.*` (3) and `Presenter.*` (10) in `Tests/PresenterTests.cpp` pass with validation clean (slice 12 added a mesh instance in its cell 8,600 km out and mirrored, drawing as at the origin); RunicClient's `programs.runic_client_moving` draws the moving entities 20 km out from the RenderFrame alone, and `programs.runic_client_cooked` draws cooked meshes in their cells. Measurements below |
 | REN-14 | Godot 4.8: the 4.7.2 to 4.8 changes of every file the Renderer derives from | Each change in the code Runic took is ported or named with its slice; the first lit scene matches Godot 4.8's image within the tolerance | **Implemented** (Phase B, slice 14a): the table above; 7 new tests; the first lit scene against Godot 4.8's image: 100% of the pixels within 8/255 on lavapipe (largest difference 1/255), 99.997% on NVIDIA |
-| REN-6 | Godot 4.8's rendering whole, in seven checkpoints (RunicDocs › Godot port map › REN-6) | Each checkpoint's Godot files are ported whole and its reference scenes match Godot 4.8 within the tolerance | **In progress** (Phase B, slice 14b): checkpoint 1, step 1 (the device's common types) done; the steps are in RunicEngine's `phase-b/README.md` |
+| REN-6 | Godot 4.8's rendering whole, in seven checkpoints (RunicDocs › Godot port map › REN-6) | Each checkpoint's Godot files are ported whole and its reference scenes match Godot 4.8 within the tolerance | **In progress** (Phase B, slice 14b): checkpoint 1, steps 1 to 3 (the device's common types, the driver interface and the Vulkan driver, the device and the graph whole) done; the steps are in RunicEngine's `phase-b/README.md` |
 
 ## Measurements (REN-5)
 

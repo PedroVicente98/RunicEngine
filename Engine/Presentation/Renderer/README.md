@@ -56,9 +56,17 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | --- | --- |
 | `Public/RenderDeviceTypes.hpp`, `Source/Device/DeviceCommons.cpp` | `servers/rendering/rendering_device_commons.h`, `.cpp` |
 | `Public/RenderDevice.hpp` | `servers/rendering/rendering_device.h`, `rendering_device_enums.h` (DeviceKind) |
-| `Source/Device/DeviceDriver.hpp` | `servers/rendering/rendering_device_driver.h` |
+| `Source/Device/DeviceDriver.hpp`, `.cpp` | `servers/rendering/rendering_device_driver.h`, `.cpp` |
 | `Source/Device/RenderGraph.hpp`, `RenderGraph.cpp` | `servers/rendering/rendering_device_graph.h`, `.cpp` |
-| `Source/Device/RenderDevice.cpp`, `DeviceResources.hpp` | `servers/rendering/rendering_device.h`, `.cpp` |
+| `Source/Device/RenderingDevice.hpp`, `.cpp`, `Source/Device/RenderDevice.cpp` | `servers/rendering/rendering_device.h`, `.cpp` (`RenderDevice.cpp` also `platform/linuxbsd/x11/display_server_x11.cpp`'s device creation) |
+| `Source/Device/MultiUmaBuffer.hpp` | `servers/rendering/multi_uma_buffer.h` |
+| `Source/Device/RenderingShaderLibrary.hpp` | `servers/rendering/rendering_shader_library.h` |
+| `Source/Device/ErrorChecks.hpp` | `core/error/error_macros.h`, `core/error/error_list.cpp` (Godot's checks and error texts, D56) |
+| `Source/Device/ProfileZones.hpp` | `core/profiling/profiling.h` (Godot's grouped zones, D60) |
+| `Source/Device/ContextDriver.hpp`, `.cpp` | `servers/rendering/rendering_context_driver.h`, `.cpp` |
+| `Source/Device/ShaderContainer.hpp`, `.cpp` | `servers/rendering/rendering_shader_container.h`, `.cpp` |
+| `Source/Shaders/ShaderIncludeDb.hpp`, `.cpp` | `servers/rendering/shader_include_db.h`, `.cpp` |
+| `Source/Storage/UniformSetCacheRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/uniform_set_cache_rd.h`, `.cpp` |
 | `Source/Drivers/Vulkan/VulkanContext.hpp`, `.cpp` | `drivers/vulkan/rendering_context_driver_vulkan.h`, `.cpp` |
 | `Source/Drivers/Vulkan/VulkanDriver.hpp`, `.cpp` | `drivers/vulkan/rendering_device_driver_vulkan.h`, `.cpp` |
 | `Source/Shaders/ShaderLanguage.hpp`, `.cpp` | `servers/rendering/shader_language.h`, `.cpp` |
@@ -70,7 +78,6 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Shaders/ShaderStrings.hpp`, `.cpp` | `core/string/ustring.h`, `.cpp` (the helpers the shader code calls) |
 | `Source/Shaders/ShaderTemplate.hpp`, `.cpp` | `servers/rendering/renderer_rd/shader_rd.h`, `.cpp` and `glsl_builders.py` |
 | `Source/Shaders/GlslCompiler.hpp`, `.cpp` | `modules/glslang/register_types.cpp` |
-| `Source/Shaders/ShaderReflection.hpp`, `.cpp` | `servers/rendering/rendering_shader_container.cpp` (`reflect_spirv`) |
 | `Source/Shaders/MaterialShader.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/material_storage.cpp` (`ShaderData::set_code`) |
 | `Source/Shaders/BuiltIn/blit.glsl` | `servers/rendering/renderer_rd/shaders/blit.glsl` (unchanged) |
 | `Source/Shaders/BuiltIn/tonemap.glsl` | `servers/rendering/renderer_rd/shaders/effects/tonemap.glsl` (unchanged) |

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "RenderDevice.hpp"
+#include "Window.hpp"
 
 #include <gtest/gtest.h>
 
@@ -15,6 +16,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace Runic::Renderer::Testing {
 
@@ -38,6 +40,19 @@ struct TestDevice {
     std::unique_ptr<RenderDevice> device;
     std::string error;
 };
+
+// A window on SDL's offscreen driver, whose Vulkan surface is VK_EXT_headless_surface. A device made for a window is
+// Godot's main instance (D64): it presents, keeps the pipeline cache, and may not Submit or Sync.
+inline Core::Result<std::unique_ptr<Window::Window>> MakeOffscreenWindow(const char *title, std::uint32_t width,
+                                                                         std::uint32_t height) {
+    setenv("SDL_VIDEO_DRIVER", "offscreen", 1);
+    Window::WindowSpec spec;
+    spec.title = title;
+    spec.width = width;
+    spec.height = height;
+    spec.vulkan = true;
+    return Window::Window::Create(spec);
+}
 
 inline TestDevice MakeTestDevice(Window::Window *window = nullptr) {
     auto created = RenderDevice::Create(TestDeviceSpec(window));
@@ -64,8 +79,30 @@ inline void ExpectValidationClean(const RenderDevice &device) {
     EXPECT_EQ(report.warnings, 0u) << report.firstMessage;
 }
 
-template <class T> std::span<const std::byte> Bytes(const T &value) {
-    return std::as_bytes(std::span<const T>(&value, 1));
+template <class T> std::span<const std::uint8_t> Bytes(const T &value) { return BytesOfValue(value); }
+
+// What Phase A's Flush did on a device without a window: Godot's devices without a main window (its local devices)
+// submit their frame and wait for it.
+inline void SubmitAndSync(RenderDevice &device) {
+    device.Submit();
+    device.Sync();
+}
+
+// texture_get_data (which flushes and waits for the GPU itself) as bytes.
+inline std::vector<std::byte> TextureBytes(RenderDevice &device, TextureId texture, std::uint32_t layer = 0) {
+    const std::vector<std::uint8_t> data = device.TextureGetData(texture, layer);
+    std::vector<std::byte> bytes(data.size());
+    std::memcpy(bytes.data(), data.data(), data.size());
+    return bytes;
+}
+
+// buffer_get_data (which flushes and waits for the GPU itself) as bytes.
+inline std::vector<std::byte> BufferBytes(RenderDevice &device, BufferId buffer, std::uint32_t offset = 0,
+                                          std::uint32_t size = 0) {
+    const std::vector<std::uint8_t> data = device.BufferGetData(buffer, offset, size);
+    std::vector<std::byte> bytes(data.size());
+    std::memcpy(bytes.data(), data.data(), data.size());
+    return bytes;
 }
 
 } // namespace Runic::Renderer::Testing

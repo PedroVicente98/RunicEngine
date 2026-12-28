@@ -307,11 +307,10 @@ AboutPanel::AboutPanel(EditorUI::EditorUILayer &shell) : m_Shell(shell) {
 void AboutPanel::Draw() {
     ImGui::TextUnformatted("RunicEditor (Phase A)");
     ImGui::Separator();
-    if (const Renderer::RenderDevice *device = m_Shell.Device()) {
-        const Renderer::DeviceInfo &info = device->Info();
-        EditorUI::SelectableValue("GPU", info.name);
-        EditorUI::SelectableValue("Vulkan", info.apiVersion);
-        EditorUI::SelectableValue("Validation", info.validation ? "on" : "off");
+    if (Renderer::RenderDevice *device = m_Shell.Device()) {
+        EditorUI::SelectableValue("GPU", device->GetDeviceName());
+        EditorUI::SelectableValue("Vulkan", device->GetDeviceApiVersion());
+        EditorUI::SelectableValue("Validation", device->ValidationMessages().enabled ? "on" : "off");
     } else {
         ImGui::TextDisabled("No GPU");
     }

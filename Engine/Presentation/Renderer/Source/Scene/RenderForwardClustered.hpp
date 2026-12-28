@@ -28,12 +28,11 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992),
-// servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp; rewritten in Runic types. Godot's
-// RenderForwardClustered for the passes Stage A draws (REN-3): the directional shadows into their atlas, the depth
-// prepass, the opaque pass, the alpha pass sorted back to front (REN-4) and the tonemapper into the render target, with
-// the view modes Stage A has (unshaded, wireframe, overdraw; REN-4) and Godot's render info, with the scene shader's
-// uniform sets (the base set, one render pass set per pass), the scene data uniform buffers
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp; rewritten in Runic types.
+// Godot's RenderForwardClustered for the passes Stage A draws (REN-3): the directional shadows into their atlas, the
+// depth prepass, the opaque pass, the alpha pass sorted back to front (REN-4) and the tonemapper into the render
+// target, with the view modes Stage A has (unshaded, wireframe, overdraw; REN-4) and Godot's render info, with the
+// scene shader's uniform sets (the base set, one render pass set per pass), the scene data uniform buffers
 // (RenderSceneDataRD::update_ubo), the instance buffers, the directional lights' buffer
 // (LightStorage::update_light_buffers) and the DFG lookup texture. The culling and the shadow cameras come from
 // SceneCull (RendererSceneCull's part).
@@ -77,8 +76,10 @@ class RenderForwardClustered {
     RenderBuffers *BuffersFor(const TextureStorage::RenderTarget &target);
     bool UpdateLights(const RenderData &data);
     void DrawList(const Pass &pass, const std::vector<RenderSurface> &surfaces, std::size_t first, std::size_t count,
-                  SceneShaderForwardClustered::PipelineVersion version, bool reverseCull,
-                  const FramebufferFormat &format, bool transparent);
+                  SceneShaderForwardClustered::PipelineVersion version, bool reverseCull, FramebufferFormatId format,
+                  bool transparent);
+    // tonemap.pipelines[mode].get_render_pipeline: the tonemapper's pipeline for the target's framebuffer format.
+    RenderPipelineId TonemapPipeline(FramebufferFormatId format);
     bool PreparePass(Pass &pass, const std::vector<RenderSurface> &surfaces, const SceneDataInput &scene,
                      Extent screenSize, std::uint32_t clusterSize, std::uint32_t clusterMaxElements,
                      bool useDirectionalShadowAtlas, const RenderBuffers *buffers);

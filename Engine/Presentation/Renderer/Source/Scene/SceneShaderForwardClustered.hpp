@@ -87,7 +87,8 @@ class SceneShaderForwardClustered {
         PipelineVersion version = PIPELINE_VERSION_COLOR_PASS;
         CullMode cull = CullMode::None;
         PrimitiveTopology primitive = PrimitiveTopology::Triangles;
-        FramebufferFormat framebufferFormat;
+        FramebufferFormatId framebufferFormat = kInvalidFormatId;
+        std::uint32_t colorAttachmentCount = 0; // the framebuffer format's color attachments
         bool constantNormal = false; // the surface's normal stream has stride 0
         bool constantUv = false;
         bool constantColor = true;
@@ -96,7 +97,7 @@ class SceneShaderForwardClustered {
         std::uint32_t packed0 = 0; // the specialization constants
         std::uint32_t packed1 = 0;
         auto Tie() const {
-            return std::tie(version, cull, primitive, framebufferFormat.colors, framebufferFormat.depth, constantNormal,
+            return std::tie(version, cull, primitive, framebufferFormat, colorAttachmentCount, constantNormal,
                             constantUv, constantColor, transparent, wireframe, packed0, packed1);
         }
         bool operator<(const PipelineKey &other) const { return Tie() < other.Tie(); }
@@ -110,7 +111,6 @@ class SceneShaderForwardClustered {
 
         RenderDevice &device;
         std::array<ShaderId, PIPELINE_VERSION_MAX> shaders{};
-        ShaderLayout colorLayout; // the color variant's layout (what the scene's sets are made for)
         MaterialStorage::Uniforms uniforms;
         std::vector<ShaderCompiler::GeneratedCode::Texture> textureUniforms;
         std::vector<std::uint32_t> uboOffsets;
@@ -141,6 +141,9 @@ class SceneShaderForwardClustered {
         // The surface's vertex buffers this variant reads, in the order its pipelines bind them
         // (mesh_surface_get_vertex_arrays_and_format with the variant's input mask).
         std::vector<BufferId> VertexStreams(PipelineVersion version, const MeshStorage::Surface &surface) const;
+        // The vertex format of those streams (mesh_surface_get_vertex_format: the device keeps one per description).
+        VertexFormatId VertexFormat(PipelineVersion version, bool constantNormal, bool constantUv,
+                                    bool constantColor) const;
         // The pipeline for key, made the first time (none when the device refuses it).
         RenderPipelineId Pipeline(const PipelineKey &key);
 

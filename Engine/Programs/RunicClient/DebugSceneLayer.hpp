@@ -67,9 +67,10 @@ class DebugSceneLayer final : public Runic::Application::Layer {
     Runic::Window::WindowLayer &m_Window;
     std::unique_ptr<Runic::Renderer::RenderDevice> m_Device;
     std::unique_ptr<Runic::Renderer::SceneRenderer> m_Scene;
-    Runic::Renderer::ScreenId m_Screen;
+    Runic::Renderer::WindowId m_Screen = Runic::Renderer::kInvalidWindowId; // the window's, made by Create
     Runic::Renderer::RenderTargetId m_Target;
     Runic::Renderer::Extent m_TargetSize;
+    std::uint64_t m_TargetResizes = 0; // render targets made again for a new window size
     Runic::RenderData::DebugGeometry m_Debug;
     Runic::RenderData::RenderFrameExchange *m_Frames = nullptr; // slice 8: the frames drawn instead of the scene
     Runic::Renderer::CameraSpec m_FrameCamera;                  // the newest frame's
@@ -77,6 +78,9 @@ class DebugSceneLayer final : public Runic::Application::Layer {
     std::uint64_t m_ShapesCreated = 0;
     std::uint64_t m_ShapesUpdated = 0;
     std::uint64_t m_FramesPresented = 0;
+    // The frames this layer drew and swapped (the device's GetFramesDrawn is Godot's count, which also counts the
+    // frames a swap chain's creation or resize flushes).
+    std::uint64_t m_FramesDrawn = 0;
     Runic::DevOverlay::DevOverlayLayer *m_Overlay = nullptr; // owned by the stack; development builds only
     Runic::Core::CpuTimeline m_Timeline;                     // the trace window's zones (DEV-4)
     std::optional<Runic::Core::CpuTimeline::ThreadScope> m_MainThread;

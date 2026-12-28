@@ -302,9 +302,8 @@ TEST(Presenter, AShapeTwentyKilometresOutDrawsAsItDoesAtTheOrigin) {
                {2, {origin.x + 1.5, origin.y + 0.5, origin.z - 1.0}, RenderData::kDebugQuery, ShapeKind::Sphere}});
         renderer.Value()->PresentShapes(list);
         renderer.Value()->Render(target, CameraAt(origin));
-        test.device->Flush();
         EXPECT_EQ(renderer.Value()->LastRenderStats().visibleInstances, 2u);
-        images.push_back(test.device->GetTextureData(renderer.Value()->GetRenderTargetTexture(target)));
+        images.push_back(TextureBytes(*test.device, renderer.Value()->GetRenderTargetTexture(target)));
     }
     ASSERT_EQ(images[0].size(), images[1].size());
     EXPECT_TRUE(images[0] == images[1]) << "the scene 20 km out does not draw as it does at the origin";
@@ -341,7 +340,7 @@ TEST(Presenter, AWalkOfTwentyKilometresPresentsNothingAndRebasesNothing) {
         touched += stats.created + stats.updated + stats.freed;
         const auto start = std::chrono::steady_clock::now();
         renderer.Value()->Render(target, CameraAt({walked, 0.0, 0.0}));
-        test.device->Flush();
+        SubmitAndSync(*test.device);
         const double us = Microseconds(std::chrono::steady_clock::now() - start);
         if (frames > 0) { // the first frame compiles the pipelines
             slowestUs = std::max(slowestUs, us);
@@ -393,9 +392,8 @@ TEST(Presenter, AMeshInstanceInItsCellFarOutAndMirroredDrawsAsItDoesAtTheOrigin)
             ASSERT_TRUE(renderer.Value()->CreateInstance(mesh, cell, transform));
         }
         renderer.Value()->Render(target, CameraAt(c.at));
-        test.device->Flush();
         EXPECT_EQ(renderer.Value()->LastRenderStats().visibleInstances, c.scale != Math::Vec3(0) ? 1u : 0u);
-        images.push_back(test.device->GetTextureData(renderer.Value()->GetRenderTargetTexture(target)));
+        images.push_back(TextureBytes(*test.device, renderer.Value()->GetRenderTargetTexture(target)));
     }
     EXPECT_TRUE(images[0] != images[3]) << "the quad draws nothing";
     EXPECT_TRUE(images[0] == images[1]) << "the quad 8,600 km out does not draw as it does at the origin";

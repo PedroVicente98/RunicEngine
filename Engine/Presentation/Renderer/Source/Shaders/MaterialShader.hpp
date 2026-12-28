@@ -27,8 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992),
-// servers/rendering/renderer_rd/storage_rd/material_storage.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/storage_rd/material_storage.cpp; rewritten in Runic types.
 #pragma once
 
 // A material shader compiled at run time (REN-2): code in Godot's shading language ("shader_type
@@ -69,8 +68,8 @@ struct MaterialShaderResult {
     std::list<ShaderWarning> warnings;             // the parser's warnings
     std::vector<std::string> textureUniforms; // the material's texture uniforms, in binding order
     std::uint32_t uniformTotalSize = 0;       // bytes of its material uniform buffer
-    // A ShaderSpec over this result's SPIR-V (valid while the result lives).
-    ShaderSpec Spec(std::string name) const;
+    // The stages as Godot's shader_create_from_spirv takes them (Godot's ShaderStageSPIRVData).
+    std::vector<ShaderStageSpirvData> SpirvStages() const;
 };
 
 // A material's code translated, before any template: the GLSL pieces, its uniforms by name, the

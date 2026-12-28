@@ -4,6 +4,7 @@
 #include "Plane.hpp"
 #include "Ray.hpp"
 #include "Rect.hpp"
+#include "Rect2i.hpp"
 
 #include <gtest/gtest.h>
 
@@ -116,6 +117,32 @@ TEST(Rect, GodotsEdgeRulesAndSetOperations) {
     EXPECT_TRUE(r.Encloses(Rect::FromMinMax({1, 1}, {2, 2})));
     EXPECT_EQ(r.Grown(1), Rect::FromMinMax({-1, -1}, {11, 6}));
     EXPECT_FLOAT_EQ(r.Area(), 50.0f);
+}
+
+// REN-6: Godot 4.8's Rect2i (core/math/rect2i.h), which the render device and its graph use for regions and slices.
+// The values follow Godot's code; its own test_rect2i.h checks the same rules.
+TEST(Rect2i, GodotsEdgeRulesAndSetOperations) {
+    const Rect2i r(0, 0, 10, 5);
+    EXPECT_TRUE(r.HasPoint({0, 0}));
+    EXPECT_FALSE(r.HasPoint({10, 5})); // the max edges are out
+    EXPECT_FALSE(r.Intersects(Rect2i(10, 0, 10, 5)));
+    EXPECT_TRUE(r.Intersects(Rect2i(9, 4, 10, 5)));
+    EXPECT_EQ(r.Merge(Rect2i(10, 0, 10, 5)), Rect2i(0, 0, 20, 5));
+    EXPECT_EQ(r.Intersection(Rect2i(5, 2, 10, 7)), Rect2i(5, 2, 5, 3));
+    EXPECT_EQ(r.Intersection(Rect2i(50, 50, 10, 10)), Rect2i());
+    EXPECT_TRUE(r.Encloses(Rect2i(1, 1, 1, 1)));
+    EXPECT_FALSE(r.Encloses(Rect2i(9, 4, 2, 2)));
+    EXPECT_EQ(r.Grow(1), Rect2i(-1, -1, 12, 7));
+    EXPECT_EQ(r.GrowSide(Side::Right, 2), Rect2i(0, 0, 12, 5));
+    EXPECT_EQ(r.Expand({-2, 8}), Rect2i(-2, 0, 12, 8));
+    EXPECT_EQ(Rect2i(5, 5, -2, -3).Abs(), Rect2i(3, 2, 2, 3));
+    EXPECT_EQ(r.GetArea(), 50);
+    EXPECT_TRUE(r.HasArea());
+    EXPECT_FALSE(Rect2i(0, 0, 0, 5).HasArea());
+    EXPECT_EQ(r.GetEnd(), IVec2(10, 5));
+    EXPECT_EQ(r.GetCenter(), IVec2(5, 2));
+    EXPECT_EQ(r.Hash(), Rect2i(0, 0, 10, 5).Hash());
+    EXPECT_NE(r.Hash(), Rect2i(0, 0, 5, 10).Hash());
 }
 
 namespace {

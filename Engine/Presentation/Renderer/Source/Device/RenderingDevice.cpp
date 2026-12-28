@@ -37,8 +37,8 @@
 
 #include "Assert.hpp"
 #include "Device/ErrorChecks.hpp"
-#include "Device/ShaderContainer.hpp"
 #include "Device/ProfileZones.hpp"
+#include "Device/ShaderContainer.hpp"
 #include "FixedVector.hpp"
 #include "HashFunctions.hpp"
 #include "Log.hpp"
@@ -77,7 +77,9 @@ constexpr std::uint64_t kGodotErrUnavailableCode = 2;
 // Godot's BitField has_flag and is_empty, on the Runic flag enums.
 template <class E> constexpr bool IsEmpty(E bits) { return bits == E{}; }
 template <class E> constexpr bool HasFlag(E bits, E flag) { return (bits & flag) != E{}; }
-template <class E> constexpr std::underlying_type_t<E> Raw(E bits) { return static_cast<std::underlying_type_t<E>>(bits); }
+template <class E> constexpr std::underlying_type_t<E> Raw(E bits) {
+    return static_cast<std::underlying_type_t<E>>(bits);
+}
 template <class E> constexpr E ClearFlag(E bits, E flag) { return static_cast<E>(Raw(bits) & ~Raw(flag)); }
 // The depth of a copy region in a 2D slice: one texel.
 constexpr int kFlatRegionDepth = 1;
@@ -111,10 +113,11 @@ constexpr std::uint8_t kClearStencil = 0;
 
 } // namespace
 
-#define RUNIC_ERR_RENDER_THREAD_MSG std::format("This function ({}) can only be called from the render thread. ", __func__)
-#define RUNIC_ERR_RENDER_THREAD_GUARD()                                                                               \
+#define RUNIC_ERR_RENDER_THREAD_MSG                                                                                    \
+    std::format("This function ({}) can only be called from the render thread. ", __func__)
+#define RUNIC_ERR_RENDER_THREAD_GUARD()                                                                                \
     RUNIC_ERR_FAIL_COND_MSG(m_RenderThreadId != std::this_thread::get_id(), RUNIC_ERR_RENDER_THREAD_MSG)
-#define RUNIC_ERR_RENDER_THREAD_GUARD_V(ret)                                                                          \
+#define RUNIC_ERR_RENDER_THREAD_GUARD_V(ret)                                                                           \
     RUNIC_ERR_FAIL_COND_V_MSG(m_RenderThreadId != std::this_thread::get_id(), (ret), RUNIC_ERR_RENDER_THREAD_MSG)
 
 /**************************/
@@ -210,24 +213,26 @@ HitShaderBindingTableRange EncodeHitSbtRange(std::uint32_t offset, std::uint32_t
 
 namespace {
 
-// When true, the command graph will attempt to reorder the rendering commands submitted by the user based on the dependencies detected from
-// the commands automatically. This should improve rendering performance in most scenarios at the cost of some extra CPU overhead.
+// When true, the command graph will attempt to reorder the rendering commands submitted by the user based on the
+// dependencies detected from the commands automatically. This should improve rendering performance in most scenarios at
+// the cost of some extra CPU overhead.
 //
-// This behavior can be disabled if it's suspected that the graph is not detecting dependencies correctly and more control over the order of
-// the commands is desired (e.g. debugging).
+// This behavior can be disabled if it's suspected that the graph is not detecting dependencies correctly and more
+// control over the order of the commands is desired (e.g. debugging).
 
 constexpr bool kRenderGraphReorder = true;
 
-// Synchronization barriers are issued between the graph's levels only with the necessary amount of detail to achieve the correct result. If
-// it's suspected that the graph is not doing this correctly, full barriers can be issued instead that will block all types of operations
-// between the synchronization levels. This setting will have a very negative impact on performance when enabled, so it's only intended for
-// debugging purposes.
+// Synchronization barriers are issued between the graph's levels only with the necessary amount of detail to achieve
+// the correct result. If it's suspected that the graph is not doing this correctly, full barriers can be issued instead
+// that will block all types of operations between the synchronization levels. This setting will have a very negative
+// impact on performance when enabled, so it's only intended for debugging purposes.
 
 constexpr bool kRenderGraphFullBarriers = false;
 
-// The command graph can automatically issue secondary command buffers and record them on background threads when they reach an arbitrary
-// size threshold. This can be very beneficial towards reducing the time the main thread takes to record all the rendering commands. However,
-// this setting is not enabled by default as it's been shown to cause some strange issues with certain IHVs that have yet to be understood.
+// The command graph can automatically issue secondary command buffers and record them on background threads when they
+// reach an arbitrary size threshold. This can be very beneficial towards reducing the time the main thread takes to
+// record all the rendering commands. However, this setting is not enabled by default as it's been shown to cause some
+// strange issues with certain IHVs that have yet to be understood.
 
 constexpr std::uint32_t kSecondaryCommandBuffersPerFrame = 0;
 
@@ -350,7 +355,8 @@ void RenderingDevice::ReplaceDependency(Core::Rid dependent, Core::Rid oldDepend
 /**** SHADER INFRASTRUCTURE ****/
 /*******************************/
 
-std::vector<std::uint8_t> RenderingDevice::ShaderCompileSpirvFromSource(ShaderStage stage, const std::string &sourceCode,
+std::vector<std::uint8_t> RenderingDevice::ShaderCompileSpirvFromSource(ShaderStage stage,
+                                                                        const std::string &sourceCode,
                                                                         ShaderLanguage language, std::string *error,
                                                                         bool allowCache) {
     (void)allowCache; // Godot takes it and does not read it.
@@ -377,8 +383,10 @@ ShaderId RenderingDevice::ShaderCreateFromSpirv(const std::vector<ShaderStageSpi
 /**** ACCELERATION STRUCTURE ****/
 /********************************/
 
-Core::Result<void> RenderingDevice::AccelerationStructureScratchBufferCreate(AccelerationStructure *accelerationStructure) {
-    const std::uint64_t scratchSize = m_Driver->AccelerationStructureGetScratchSizeBytes(accelerationStructure->driverId);
+Core::Result<void>
+RenderingDevice::AccelerationStructureScratchBufferCreate(AccelerationStructure *accelerationStructure) {
+    const std::uint64_t scratchSize =
+        m_Driver->AccelerationStructureGetScratchSizeBytes(accelerationStructure->driverId);
 
     if (accelerationStructure->scratchBuffer) {
         const std::uint64_t scratchBufferSize = m_Driver->BufferGetAllocationSize(accelerationStructure->scratchBuffer);
@@ -489,7 +497,7 @@ AccelerationStructureId RenderingDevice::BlasCreate(std::span<const Renderer::Ac
                 (rdGeometry.indexOffset + rdGeometry.indexCount * indexStride) > indexBuffer->size,
                 AccelerationStructureId(),
                 "The specified index offset and count are outside the range of the index buffer.");
-            RUNIC_ERR_FAIL_COND_V_MSG(indexBuffer->maxIndex != 0xFFFFFFFF &&
+            RUNIC_ERR_FAIL_COND_V_MSG(indexBuffer->maxIndex != kUnvalidatedMaxIndex &&
                                           indexBuffer->maxIndex >= rdGeometry.vertexCount,
                                       AccelerationStructureId(),
                                       "The index buffer contains an index that is outside the specified vertex range.");
@@ -631,7 +639,8 @@ Core::Result<void> RenderingDevice::TlasBuild(AccelerationStructureId tlasId,
     std::uint32_t instanceBufferOffset = 0;
     const std::uint32_t instanceBufferUsedSize = instanceSize * static_cast<std::uint32_t>(instances.size());
 
-    std::uint32_t instanceBufferIndex = UINT32_MAX;
+    constexpr std::uint32_t kNoInstanceBuffer = std::numeric_limits<std::uint32_t>::max();
+    std::uint32_t instanceBufferIndex = kNoInstanceBuffer;
     for (std::uint32_t i = 0; i < tlas->instanceBuffers.size(); i++) {
         AccelerationStructure::InstanceBuffer &instanceBuffer = tlas->instanceBuffers[i];
 
@@ -649,12 +658,12 @@ Core::Result<void> RenderingDevice::TlasBuild(AccelerationStructureId tlasId,
         }
     }
 
-    if (instanceBufferIndex == UINT32_MAX) {
-        const DriverBufferId instanceBufferDriverId = m_Driver->BufferCreate(
-            instanceBufferSize,
-            DriverBufferUsage::TransferFrom | DriverBufferUsage::DeviceAddress |
-                DriverBufferUsage::AccelerationStructureBuildInputReadOnly,
-            MemoryAllocationType::Cpu, m_FramesDrawn);
+    if (instanceBufferIndex == kNoInstanceBuffer) {
+        const DriverBufferId instanceBufferDriverId =
+            m_Driver->BufferCreate(instanceBufferSize,
+                                   DriverBufferUsage::TransferFrom | DriverBufferUsage::DeviceAddress |
+                                       DriverBufferUsage::AccelerationStructureBuildInputReadOnly,
+                                   MemoryAllocationType::Cpu, m_FramesDrawn);
         RUNIC_ERR_FAIL_COND_V(!instanceBufferDriverId, ErrCantCreate());
 
         std::uint8_t *dataPtr = m_Driver->BufferMap(instanceBufferDriverId);
@@ -769,7 +778,7 @@ Core::Result<void> RenderingDevice::HitSbtBufferUpdate(HitShaderBindingTable *hi
         HitSbtAddDirtyRange(hitSbt, 0, hitSbt->usedHitGroupCount);
     }
 
-    if (hitSbt->firstDirtyIndex != UINT32_MAX) {
+    if (hitSbt->firstDirtyIndex != kNoDirtyIndex) {
         const std::uint32_t count = hitSbt->lastDirtyIndex - hitSbt->firstDirtyIndex;
         const std::uint32_t offset = shaderGroupStride * hitSbt->firstDirtyIndex;
         const std::uint32_t size = shaderGroupStride * count;
@@ -786,7 +795,7 @@ Core::Result<void> RenderingDevice::HitSbtBufferUpdate(HitShaderBindingTable *hi
         Core::Result<void> err = BufferUpdateInternal(hitSbt, hitSbtId, offset, size, data.data());
         RUNIC_ERR_FAIL_COND_V(!err, err);
 
-        hitSbt->firstDirtyIndex = UINT32_MAX;
+        hitSbt->firstDirtyIndex = kNoDirtyIndex;
         hitSbt->lastDirtyIndex = 0;
     }
 
@@ -805,8 +814,7 @@ void RenderingDevice::HitSbtAddDirtyRange(HitShaderBindingTable *hitSbt, std::ui
 
 HitSbtId RenderingDevice::HitSbtCreate(RaytracingPipelineId raytracingPipelineId,
                                        std::uint32_t initialHitGroupCapacity) {
-    RUNIC_ERR_FAIL_COND_V_MSG(!HasFeature(Feature::RaytracingPipeline) && !HasFeature(Feature::RayQuery),
-                              HitSbtId(),
+    RUNIC_ERR_FAIL_COND_V_MSG(!HasFeature(Feature::RaytracingPipeline) && !HasFeature(Feature::RayQuery), HitSbtId(),
                               "The current rendering device has neither raytracing pipeline nor ray query support.");
 
     RaytracingPipeline *raytracingPipeline = m_RaytracingPipelineOwner.GetOrNull(raytracingPipelineId);
@@ -847,7 +855,8 @@ Core::Result<void> RenderingDevice::HitSbtSetPipeline(HitSbtId hitSbtId, Raytrac
         RaytracingPipeline *raytracingPipeline = m_RaytracingPipelineOwner.GetOrNull(raytracingPipelineId);
         RUNIC_ERR_FAIL_NULL_V(raytracingPipeline, ErrInvalidParameter());
         RUNIC_ERR_FAIL_COND_V_MSG(raytracingPipeline->hitGroupCount < hitSbt->raytracingPipelineHitGroupCount,
-                                  ErrInvalidParameter(), "The new pipeline must be a superset of the existing pipeline.");
+                                  ErrInvalidParameter(),
+                                  "The new pipeline must be a superset of the existing pipeline.");
 
         RemoveDependency(hitSbtId, hitSbt->raytracingPipelineId);
 
@@ -1012,7 +1021,8 @@ MemoryAllocationType RenderingDevice::GetBufferAllocType(bool hasInitialData, st
         if (m_Device.type == DeviceKind::Integrated) {
             gpuMappable = true;
         } else {
-            // Discrete GPUs can have extra cost when copying to GPU mappable buffers. Avoid that work on the render thread.
+            // Discrete GPUs can have extra cost when copying to GPU mappable buffers. Avoid that work on the render
+            // thread.
             if (threadId != m_RenderThreadId) {
                 gpuMappable = true;
             }
@@ -1149,7 +1159,8 @@ Core::Result<void> RenderingDevice::StagingBufferAllocate(StagingBuffers &stagin
                 // Possible in a single frame.
                 if (stagingBuffers.blocks[stagingBuffers.current].frameUsed == m_FramesDrawn) {
                     // Guess we did.. ok, let's see if we can insert a new block.
-                    if ((std::uint64_t)stagingBuffers.blocks.size() * stagingBuffers.blockSize < stagingBuffers.maxSize) {
+                    if ((std::uint64_t)stagingBuffers.blocks.size() * stagingBuffers.blockSize <
+                        stagingBuffers.maxSize) {
                         // We can, so we are safe.
                         RUNIC_RETURN_IF_ERROR(InsertStagingBlock(stagingBuffers));
                         // Claim for this frame.
@@ -1182,8 +1193,9 @@ Core::Result<void> RenderingDevice::StagingBufferAllocate(StagingBuffers &stagin
             } else {
                 // Oops, we are out of room and we can't create more.
                 // Let's flush older frames.
-                // The logic here is that if a game is loading a lot of data from the main thread, it will need to be stalled anyway.
-                // If loading from a separate thread, we can block that thread until next frame when more room is made (not currently implemented, though).
+                // The logic here is that if a game is loading a lot of data from the main thread, it will need to be
+                // stalled anyway. If loading from a separate thread, we can block that thread until next frame when
+                // more room is made (not currently implemented, though).
                 requiredAction = StagingRequiredAction::StallPrevious;
             }
         }
@@ -1549,7 +1561,8 @@ Core::Result<void> RenderingDevice::BufferGetDataAsync(Core::Rid bufferId, const
 
     Buffer *buffer = GetBufferFromOwner(bufferId);
     if (buffer == nullptr) {
-        RUNIC_ERR_FAIL_V_MSG(ErrInvalidParameter(), "Buffer is either invalid or this type of buffer can't be retrieved.");
+        RUNIC_ERR_FAIL_V_MSG(ErrInvalidParameter(),
+                             "Buffer is either invalid or this type of buffer can't be retrieved.");
     }
 
     if (size == 0) {
@@ -1597,7 +1610,8 @@ Core::Result<void> RenderingDevice::BufferGetDataAsync(Core::Rid bufferId, const
 
         if (flushFrames) {
             getDataRequest.frameLocalCount = 0;
-            getDataRequest.frameLocalIndex = static_cast<std::uint32_t>(m_Frames[m_Frame].downloadBufferCopyRegions.size());
+            getDataRequest.frameLocalIndex =
+                static_cast<std::uint32_t>(m_Frames[m_Frame].downloadBufferCopyRegions.size());
         }
 
         BufferCopyRegion region;
@@ -1610,7 +1624,8 @@ Core::Result<void> RenderingDevice::BufferGetDataAsync(Core::Rid bufferId, const
         m_Frames[m_Frame].downloadBufferCopyRegions.push_back(region);
         getDataRequest.frameLocalCount++;
 
-        m_DownloadStagingBuffers.blocks[m_DownloadStagingBuffers.current].fillAmount = blockWriteOffset + blockWriteAmount;
+        m_DownloadStagingBuffers.blocks[m_DownloadStagingBuffers.current].fillAmount =
+            blockWriteOffset + blockWriteAmount;
 
         toSubmit -= blockWriteAmount;
         submitFrom += blockWriteAmount;
@@ -1689,8 +1704,8 @@ BufferId RenderingDevice::StorageBufferCreate(std::uint32_t sizeBytes, std::span
         buffer.usage = buffer.usage | DriverBufferUsage::DeviceAddress;
     }
     if (HasFlag(creationBits, BufferCreationBits::AccelerationStructureBuildInputReadOnly)) {
-        RUNIC_ERR_FAIL_COND_V_MSG(!HasFeature(Feature::RaytracingPipeline) && !HasFeature(Feature::RayQuery), BufferId(),
-                                  "The GPU doesn't support acceleration structure build input flag.");
+        RUNIC_ERR_FAIL_COND_V_MSG(!HasFeature(Feature::RaytracingPipeline) && !HasFeature(Feature::RayQuery),
+                                  BufferId(), "The GPU doesn't support acceleration structure build input flag.");
         buffer.usage = buffer.usage | DriverBufferUsage::AccelerationStructureBuildInputReadOnly;
     }
 
@@ -1724,7 +1739,8 @@ BufferId RenderingDevice::TextureBufferCreate(std::uint32_t sizeElements, DataFo
 
     Buffer textureBuffer;
     textureBuffer.size = static_cast<std::uint32_t>(sizeBytes);
-    const DriverBufferUsage usage = (DriverBufferUsage::TransferFrom | DriverBufferUsage::TransferTo | DriverBufferUsage::Texel);
+    const DriverBufferUsage usage =
+        (DriverBufferUsage::TransferFrom | DriverBufferUsage::TransferTo | DriverBufferUsage::Texel);
     textureBuffer.driverId = m_Driver->BufferCreate(sizeBytes, usage, MemoryAllocationType::Gpu, m_FramesDrawn);
     RUNIC_ERR_FAIL_COND_V(!textureBuffer.driverId, BufferId());
 
@@ -1761,11 +1777,12 @@ TextureId RenderingDevice::TextureCreate(const TextureFormat &textureFormat, con
     TextureFormat format = textureFormat;
 
     if (format.shareableFormats.size()) {
-        RUNIC_ERR_FAIL_COND_V_MSG(!Contains(format.shareableFormats, format.format), TextureId(),
-                                  "If supplied a list of shareable formats, the current format must be present in the list");
-        RUNIC_ERR_FAIL_COND_V_MSG(view.format != DataFormat::Undefined && !Contains(format.shareableFormats, view.format),
-                                  TextureId(),
-                                  "If supplied a list of shareable formats, the current view format override must be present in the list");
+        RUNIC_ERR_FAIL_COND_V_MSG(
+            !Contains(format.shareableFormats, format.format), TextureId(),
+            "If supplied a list of shareable formats, the current format must be present in the list");
+        RUNIC_ERR_FAIL_COND_V_MSG(
+            view.format != DataFormat::Undefined && !Contains(format.shareableFormats, view.format), TextureId(),
+            "If supplied a list of shareable formats, the current view format override must be present in the list");
     }
 
     RUNIC_ERR_FAIL_INDEX_V(static_cast<std::size_t>(format.textureType), kTextureTypeCount, TextureId());
@@ -1778,7 +1795,8 @@ TextureId RenderingDevice::TextureCreate(const TextureFormat &textureFormat, con
     }
 
     if (format.textureType == TextureType::Texture3D) {
-        RUNIC_ERR_FAIL_COND_V_MSG(format.depth < 1, TextureId(), "Depth must be equal or greater than 1 for 3D textures");
+        RUNIC_ERR_FAIL_COND_V_MSG(format.depth < 1, TextureId(),
+                                  "Depth must be equal or greater than 1 for 3D textures");
     }
 
     RUNIC_ERR_FAIL_COND_V(format.mipmaps < 1, TextureId());
@@ -1787,10 +1805,10 @@ TextureId RenderingDevice::TextureCreate(const TextureFormat &textureFormat, con
         format.textureType == TextureType::TextureCubeArray || format.textureType == TextureType::TextureCube) {
         RUNIC_ERR_FAIL_COND_V_MSG(format.arrayLayers < 1, TextureId(),
                                   "Number of layers must be equal or greater than 1 for arrays and cubemaps.");
-        RUNIC_ERR_FAIL_COND_V_MSG((format.textureType == TextureType::TextureCubeArray || format.textureType == TextureType::TextureCube) &&
-                                      (format.arrayLayers % kCubeFaces) != 0,
-                                  TextureId(),
-                                  "Cubemap and cubemap array textures must provide a layer number that is multiple of 6");
+        RUNIC_ERR_FAIL_COND_V_MSG(
+            (format.textureType == TextureType::TextureCubeArray || format.textureType == TextureType::TextureCube) &&
+                (format.arrayLayers % kCubeFaces) != 0,
+            TextureId(), "Cubemap and cubemap array textures must provide a layer number that is multiple of 6");
         RUNIC_ERR_FAIL_COND_V_MSG(
             ((format.textureType == TextureType::TextureCubeArray || format.textureType == TextureType::TextureCube)) &&
                 (format.width != format.height),
@@ -1802,14 +1820,16 @@ TextureId RenderingDevice::TextureCreate(const TextureFormat &textureFormat, con
     }
 
     RUNIC_ERR_FAIL_INDEX_V(static_cast<std::size_t>(format.samples), kTextureSamplesCount, TextureId());
-    RUNIC_ERR_FAIL_COND_V_MSG(format.samples > TextureSamples::Samples1 && format.textureType != TextureType::Texture2D &&
+    RUNIC_ERR_FAIL_COND_V_MSG(format.samples > TextureSamples::Samples1 &&
+                                  format.textureType != TextureType::Texture2D &&
                                   format.textureType != TextureType::Texture2DArray,
                               TextureId(), "Multisample textures must be 2D or 2D array.");
 
     RUNIC_ERR_FAIL_COND_V_MSG(format.usageBits == 0, TextureId(), "No usage bits specified (at least one is needed)");
 
-    format.height =
-        format.textureType != TextureType::Texture1D && format.textureType != TextureType::Texture1DArray ? format.height : 1;
+    format.height = format.textureType != TextureType::Texture1D && format.textureType != TextureType::Texture1DArray
+                        ? format.height
+                        : 1;
     format.depth = format.textureType == TextureType::Texture3D ? format.depth : 1;
 
     std::uint64_t sizeMax = 0;
@@ -1843,8 +1863,9 @@ TextureId RenderingDevice::TextureCreate(const TextureFormat &textureFormat, con
     std::vector<std::vector<std::uint8_t>> data = initialData;
     bool immediateFlush = false;
 
-    // If this is a VRS texture, we make sure that it is created with valid initial data. This prevents a crash on Qualcomm Snapdragon XR2 Gen 1
-    // (used in Quest 2, Quest Pro, Pico 4, HTC Vive XR Elite and others) where the driver will read the texture before we've had time to finish updating it.
+    // If this is a VRS texture, we make sure that it is created with valid initial data. This prevents a crash on
+    // Qualcomm Snapdragon XR2 Gen 1 (used in Quest 2, Quest Pro, Pico 4, HTC Vive XR Elite and others) where the driver
+    // will read the texture before we've had time to finish updating it.
     if (data.empty() && (textureFormat.usageBits & Usage(TextureUsage::VrsAttachment))) {
         immediateFlush = true;
         for (std::uint32_t i = 0; i < format.arrayLayers; i++) {
@@ -1867,11 +1888,11 @@ TextureId RenderingDevice::TextureCreate(const TextureFormat &textureFormat, con
         for (std::uint32_t i = 0; i < format.arrayLayers; i++) {
             const std::uint32_t requiredSize =
                 ImageFormatRequiredSize(format.format, format.width, format.height, format.depth, format.mipmaps);
-            RUNIC_ERR_FAIL_COND_V_MSG((std::uint32_t)data[i].size() != requiredSize, TextureId(),
-                                      "Data for slice index " + std::to_string(i) + " (mapped to layer " +
-                                          std::to_string(i) + ") differs in size (supplied: " +
-                                          std::to_string(data[i].size()) + ") than what is required by the format (" +
-                                          std::to_string(requiredSize) + ").");
+            RUNIC_ERR_FAIL_COND_V_MSG(
+                (std::uint32_t)data[i].size() != requiredSize, TextureId(),
+                "Data for slice index " + std::to_string(i) + " (mapped to layer " + std::to_string(i) +
+                    ") differs in size (supplied: " + std::to_string(data[i].size()) +
+                    ") than what is required by the format (" + std::to_string(requiredSize) + ").");
         }
 
         RUNIC_ERR_FAIL_COND_V_MSG(format.usageBits & Usage(TextureUsage::DepthStencilAttachment), TextureId(),
@@ -1907,7 +1928,8 @@ TextureId RenderingDevice::TextureCreate(const TextureFormat &textureFormat, con
         }
         if ((format.usageBits & Usage(TextureUsage::StorageAtomic)) &&
             !HasFlag(supportedUsage, TextureUsage::StorageAtomic)) {
-            RUNIC_ERR_FAIL_V_MSG(TextureId(), "Format " + formatText + " does not support usage as atomic storage image.");
+            RUNIC_ERR_FAIL_V_MSG(TextureId(),
+                                 "Format " + formatText + " does not support usage as atomic storage image.");
         }
         if ((format.usageBits & Usage(TextureUsage::VrsAttachment)) &&
             !HasFlag(supportedUsage, TextureUsage::VrsAttachment)) {
@@ -1959,10 +1981,12 @@ TextureId RenderingDevice::TextureCreate(const TextureFormat &textureFormat, con
     texture.hasInitialData = !data.empty();
 
     if (m_Driver->ApiTraitGet(ApiTrait::TextureOutputsRequireClears)) {
-        // Check if a clear for this texture must be performed the first time it's used if the driver requires explicit clears after initialization.
-        texture.pendingClear = !texture.hasInitialData &&
-                               (format.usageBits & (Usage(TextureUsage::Storage) | Usage(TextureUsage::ColorAttachment) |
-                                                    Usage(TextureUsage::DepthStencilAttachment)));
+        // Check if a clear for this texture must be performed the first time it's used if the driver requires explicit
+        // clears after initialization.
+        texture.pendingClear =
+            !texture.hasInitialData &&
+            (format.usageBits & (Usage(TextureUsage::Storage) | Usage(TextureUsage::ColorAttachment) |
+                                 Usage(TextureUsage::DepthStencilAttachment)));
     }
 
     if ((format.usageBits &
@@ -1979,7 +2003,8 @@ TextureId RenderingDevice::TextureCreate(const TextureFormat &textureFormat, con
 
     texture.bound = false;
 
-    // Textures are only assumed to be immutable if they have initial data and none of the other bits that indicate write usage are enabled.
+    // Textures are only assumed to be immutable if they have initial data and none of the other bits that indicate
+    // write usage are enabled.
     const bool textureMutableByDefault =
         texture.usageFlags & (Usage(TextureUsage::ColorAttachment) | Usage(TextureUsage::DepthStencilAttachment) |
                               Usage(TextureUsage::DepthResolveAttachment) | Usage(TextureUsage::Storage) |
@@ -2033,8 +2058,9 @@ TextureId RenderingDevice::TextureCreateShared(const TextureView &view, TextureI
     } else {
         RUNIC_ERR_FAIL_INDEX_V(static_cast<std::size_t>(view.format), kDataFormatCount, TextureId());
 
-        RUNIC_ERR_FAIL_COND_V_MSG(!Contains(texture.allowedSharedFormats, view.format), TextureId(),
-                                  "Format override is not in the list of allowed shareable formats for original texture.");
+        RUNIC_ERR_FAIL_COND_V_MSG(
+            !Contains(texture.allowedSharedFormats, view.format), TextureId(),
+            "Format override is not in the list of allowed shareable formats for original texture.");
         tv.format = view.format;
         createShared = m_Driver->TextureCanMakeSharedWithFormat(texture.driverId, view.format, rawReintepretation);
     }
@@ -2074,7 +2100,8 @@ TextureId RenderingDevice::TextureCreateShared(const TextureView &view, TextureI
         texture.sharedFallback->revision = 0;
 
         if (rawReintepretation && srcTexture->sharedFallback->buffer.id == 0) {
-            // For shared textures of the same size, we create the buffer on the main texture if it doesn't have it already.
+            // For shared textures of the same size, we create the buffer on the main texture if it doesn't have it
+            // already.
             TextureCreateReinterpretBuffer(srcTexture);
         }
     }
@@ -2097,7 +2124,8 @@ TextureId RenderingDevice::TextureCreateFromExtension(TextureType type, DataForm
                                                       TextureUsage usage, std::uint64_t image, std::uint64_t width,
                                                       std::uint64_t height, std::uint64_t depth, std::uint64_t layers,
                                                       std::uint64_t mipmaps) {
-    // This method creates a texture object using a VkImage created by an extension, module or other external source (OpenXR uses this).
+    // This method creates a texture object using a VkImage created by an extension, module or other external source
+    // (OpenXR uses this).
 
     Texture texture;
     texture.type = type;
@@ -2125,11 +2153,11 @@ TextureId RenderingDevice::TextureCreateFromExtension(TextureType type, DataForm
         texture.barrierAspectFlags = texture.barrierAspectFlags | TextureAspectBits::Color;
     }
 
-    texture.driverId = m_Driver->TextureCreateFromExtension(
-        image, type, format, static_cast<std::uint32_t>(layers),
-        (texture.usageFlags &
-         (Usage(TextureUsage::DepthStencilAttachment) | Usage(TextureUsage::DepthResolveAttachment))),
-        static_cast<std::uint32_t>(mipmaps));
+    texture.driverId =
+        m_Driver->TextureCreateFromExtension(image, type, format, static_cast<std::uint32_t>(layers),
+                                             (texture.usageFlags & (Usage(TextureUsage::DepthStencilAttachment) |
+                                                                    Usage(TextureUsage::DepthResolveAttachment))),
+                                             static_cast<std::uint32_t>(mipmaps));
     RUNIC_ERR_FAIL_COND_V(!texture.driverId, TextureId());
 
     TextureMakeMutable(&texture, Core::Rid());
@@ -2141,8 +2169,9 @@ TextureId RenderingDevice::TextureCreateFromExtension(TextureType type, DataForm
 }
 
 TextureId RenderingDevice::TextureCreateSharedFromSlice(const TextureView &view, TextureId withTexture,
-                                                        std::uint32_t layer, std::uint32_t mipmap, std::uint32_t mipmaps,
-                                                        TextureSliceType sliceType, std::uint32_t layers) {
+                                                        std::uint32_t layer, std::uint32_t mipmap,
+                                                        std::uint32_t mipmaps, TextureSliceType sliceType,
+                                                        std::uint32_t layers) {
     Texture *srcTexture = m_TextureOwner.GetOrNull(withTexture);
     RUNIC_ERR_FAIL_NULL_V(srcTexture, TextureId());
 
@@ -2152,9 +2181,10 @@ TextureId RenderingDevice::TextureCreateSharedFromSlice(const TextureView &view,
         RUNIC_ERR_FAIL_NULL_V(srcTexture, TextureId()); // This is a bug.
     }
 
-    RUNIC_ERR_FAIL_COND_V_MSG(sliceType == TextureSliceType::SliceCubemap &&
-                                  (srcTexture->type != TextureType::TextureCube && srcTexture->type != TextureType::TextureCubeArray),
-                              TextureId(), "Can only create a cubemap slice from a cubemap or cubemap array mipmap");
+    RUNIC_ERR_FAIL_COND_V_MSG(
+        sliceType == TextureSliceType::SliceCubemap &&
+            (srcTexture->type != TextureType::TextureCube && srcTexture->type != TextureType::TextureCubeArray),
+        TextureId(), "Can only create a cubemap slice from a cubemap or cubemap array mipmap");
 
     RUNIC_ERR_FAIL_COND_V_MSG(sliceType == TextureSliceType::Slice3D && srcTexture->type != TextureType::Texture3D,
                               TextureId(), "Can only create a 3D slice from a 3D texture");
@@ -2207,8 +2237,9 @@ TextureId RenderingDevice::TextureCreateSharedFromSlice(const TextureView &view,
     } else {
         RUNIC_ERR_FAIL_INDEX_V(static_cast<std::size_t>(view.format), kDataFormatCount, TextureId());
 
-        RUNIC_ERR_FAIL_COND_V_MSG(!Contains(texture.allowedSharedFormats, view.format), TextureId(),
-                                  "Format override is not in the list of allowed shareable formats for original texture.");
+        RUNIC_ERR_FAIL_COND_V_MSG(
+            !Contains(texture.allowedSharedFormats, view.format), TextureId(),
+            "Format override is not in the list of allowed shareable formats for original texture.");
         tv.format = view.format;
         createShared = m_Driver->TextureCanMakeSharedWithFormat(texture.driverId, view.format, rawReintepretation);
     }
@@ -2224,8 +2255,8 @@ TextureId RenderingDevice::TextureCreateSharedFromSlice(const TextureView &view,
     }
 
     if (createShared) {
-        texture.driverId = m_Driver->TextureCreateSharedFromSlice(srcTexture->driverId, tv, sliceType, layer, sliceLayers,
-                                                                  mipmap, mipmaps);
+        texture.driverId = m_Driver->TextureCreateSharedFromSlice(srcTexture->driverId, tv, sliceType, layer,
+                                                                  sliceLayers, mipmap, mipmaps);
     } else {
         // The regular view will use the same format as the main texture.
         TextureView regularView = tv;
@@ -2263,7 +2294,8 @@ TextureId RenderingDevice::TextureCreateSharedFromSlice(const TextureView &view,
         texture.sharedFallback->revision = 0;
 
         if (rawReintepretation && srcTexture->sharedFallback->buffer.id == 0) {
-            // For shared texture slices, we create the buffer on the slice if the source texture has no reinterpretation buffer.
+            // For shared texture slices, we create the buffer on the slice if the source texture has no
+            // reinterpretation buffer.
             TextureCreateReinterpretBuffer(&texture);
         }
     }
@@ -2306,9 +2338,9 @@ inline void CopyRegion(const std::uint8_t *__restrict src, std::uint8_t *__restr
 }
 
 inline void CopyRegionBlockOrRegular(const std::uint8_t *readPtr, std::uint8_t *writePtr, std::uint32_t x,
-                                     std::uint32_t y, std::uint32_t width, std::uint32_t regionW,
-                                     std::uint32_t regionH, std::uint32_t blockW, std::uint32_t blockH,
-                                     std::uint32_t dstPitch, std::uint32_t pixelSize, std::uint32_t blockSize) {
+                                     std::uint32_t y, std::uint32_t width, std::uint32_t regionW, std::uint32_t regionH,
+                                     std::uint32_t blockW, std::uint32_t blockH, std::uint32_t dstPitch,
+                                     std::uint32_t pixelSize, std::uint32_t blockSize) {
     if (blockW != 1 || blockH != 1) {
         // Block format.
         const std::uint32_t xb = x / blockW;
@@ -2401,7 +2433,8 @@ Core::Result<void> RenderingDevice::TextureInitialize(Core::Rid textureId, std::
     const std::uint32_t pixelSize = FormatPixelSize(texture->format);
     const std::uint32_t blockSize = FormatBlockByteSize(texture->format);
 
-    // The algorithm operates on two passes, one to figure out the total size the staging buffer will require to allocate and another one where the copy is actually performed.
+    // The algorithm operates on two passes, one to figure out the total size the staging buffer will require to
+    // allocate and another one where the copy is actually performed.
     std::uint32_t stagingWorkerOffset = 0;
     std::uint32_t stagingLocalOffset = 0;
     TransferWorker *transferWorker = nullptr;
@@ -2436,8 +2469,7 @@ Core::Result<void> RenderingDevice::TextureInitialize(Core::Rid textureId, std::
                 tb.subresources.baseLayer = layer;
                 tb.subresources.layerCount = 1;
                 m_Driver->CommandPipelineBarrier(transferWorker->commandBuffer, PipelineStages::BottomOfPipe,
-                                                 PipelineStages::Copy, {}, {}, SpanOfOne(tb),
-                                                 {});
+                                                 PipelineStages::Copy, {}, {}, SpanOfOne(tb), {});
             }
         }
 
@@ -2470,8 +2502,8 @@ Core::Result<void> RenderingDevice::TextureInitialize(Core::Rid textureId, std::
                     const std::uint8_t *readPtrMipmapLayer = readPtrMipmap + (tightMipSize / depth) * z;
                     const std::uint64_t stagingBufferOffset = stagingWorkerOffset + stagingLocalOffset;
                     std::uint8_t *writePtrMipmapLayer = writePtr + stagingBufferOffset;
-                    CopyRegionBlockOrRegular(readPtrMipmapLayer, writePtrMipmapLayer, 0, 0, width, width, height, blockW,
-                                             blockH, pitch, pixelSize, blockSize);
+                    CopyRegionBlockOrRegular(readPtrMipmapLayer, writePtrMipmapLayer, 0, 0, width, width, height,
+                                             blockW, blockH, pitch, pixelSize, blockSize);
 
                     BufferTextureCopyRegion copyRegion;
                     copyRegion.bufferOffset = stagingBufferOffset;
@@ -2482,8 +2514,7 @@ Core::Result<void> RenderingDevice::TextureInitialize(Core::Rid textureId, std::
                     copyRegion.textureOffset = Math::IVec3(0, 0, z);
                     copyRegion.textureRegionSize = Math::IVec3(logicWidth, logicHeight, kFlatRegionDepth);
                     m_Driver->CommandCopyBufferToTexture(transferWorker->commandBuffer, transferWorker->stagingBuffer,
-                                                         texture->driverId, dstLayout,
-                                                         SpanOfOne(copyRegion));
+                                                         texture->driverId, dstLayout, SpanOfOne(copyRegion));
                 }
 
                 stagingLocalOffset += toAllocate;
@@ -2545,10 +2576,11 @@ Core::Result<void> RenderingDevice::TextureUpdate(TextureId textureId, std::uint
         RUNIC_ERR_FAIL_NULL_V(texture, ErrBug()); // This is a bug.
     }
 
-    RUNIC_ERR_FAIL_COND_V_MSG(texture->bound, ErrCantAcquireResource(),
-                              "Texture can't be updated while a draw list that uses it as part of a framebuffer is "
-                              "being created. Ensure the draw list is finalized (and that the color/depth texture using "
-                              "it is not set to `RenderingDevice.FINAL_ACTION_CONTINUE`) to update this texture.");
+    RUNIC_ERR_FAIL_COND_V_MSG(
+        texture->bound, ErrCantAcquireResource(),
+        "Texture can't be updated while a draw list that uses it as part of a framebuffer is "
+        "being created. Ensure the draw list is finalized (and that the color/depth texture using "
+        "it is not set to `RenderingDevice.FINAL_ACTION_CONTINUE`) to update this texture.");
 
     RUNIC_ERR_FAIL_COND_V_MSG(!(texture->usageFlags & Usage(TextureUsage::CanUpdate)), ErrInvalidParameter(),
                               "Texture requires the `RenderingDevice.TEXTURE_USAGE_CAN_UPDATE_BIT` to be set to be "
@@ -2630,7 +2662,8 @@ Core::Result<void> RenderingDevice::TextureUpdate(TextureId textureId, std::uint
                             m_DrawGraph.AddSynchronization();
                         }
 
-                        // If the staging buffer requires flushing everything, we submit the command early and clear the current vector.
+                        // If the staging buffer requires flushing everything, we submit the command early and clear the
+                        // current vector.
                         m_DrawGraph.AddTextureUpdate(texture->driverId, texture->drawTracker,
                                                      commandBufferToTextureCopiesVector);
                         commandBufferToTextureCopiesVector.clear();
@@ -2644,8 +2677,8 @@ Core::Result<void> RenderingDevice::TextureUpdate(TextureId textureId, std::uint
                     RUNIC_ERR_FAIL_COND_V(regionW % blockW, ErrBug());
                     RUNIC_ERR_FAIL_COND_V(regionH % blockH, ErrBug());
 
-                    CopyRegionBlockOrRegular(readPtrMipmapLayer, writePtr, x, y, width, regionW, regionH, blockW, blockH,
-                                             regionPitch, pixelSize, blockSize);
+                    CopyRegionBlockOrRegular(readPtrMipmapLayer, writePtr, x, y, width, regionW, regionH, blockW,
+                                             blockH, regionPitch, pixelSize, blockSize);
 
                     BufferTextureCopyRegion copyRegion;
                     copyRegion.bufferOffset = allocOffset;
@@ -2657,7 +2690,8 @@ Core::Result<void> RenderingDevice::TextureUpdate(TextureId textureId, std::uint
                     copyRegion.textureRegionSize = Math::IVec3(regionLogicW, regionLogicH, kFlatRegionDepth);
 
                     RenderGraph::RecordedBufferToTextureCopy bufferToTextureCopy;
-                    bufferToTextureCopy.fromBuffer = m_UploadStagingBuffers.blocks[m_UploadStagingBuffers.current].driverId;
+                    bufferToTextureCopy.fromBuffer =
+                        m_UploadStagingBuffers.blocks[m_UploadStagingBuffers.current].driverId;
                     bufferToTextureCopy.region = copyRegion;
                     commandBufferToTextureCopiesVector.push_back(bufferToTextureCopy);
 
@@ -2737,7 +2771,8 @@ void RenderingDevice::TextureFreeSharedFallback(Texture *texture) {
 
 void RenderingDevice::TextureCopyShared(Core::Rid srcTextureRid, Texture *srcTexture, Core::Rid dstTextureRid,
                                         Texture *dstTexture) {
-    // The only type of copying allowed is from the main texture to the slice texture, as slice textures are not allowed to be used for writing when using this fallback.
+    // The only type of copying allowed is from the main texture to the slice texture, as slice textures are not allowed
+    // to be used for writing when using this fallback.
     RUNIC_ASSERT(srcTexture != nullptr);
     RUNIC_ASSERT(dstTexture != nullptr);
     RUNIC_ASSERT(srcTexture->owner.IsNull());
@@ -2750,8 +2785,9 @@ void RenderingDevice::TextureCopyShared(Core::Rid srcTextureRid, Texture *srcTex
     }
 
     if (dstTexture->sharedFallback->rawReinterpretation) {
-        // If one of the textures is a main texture and they have a reinterpret buffer, we prefer using that as it's guaranteed to be big enough to hold
-        // anything and it's how the shared textures that don't use slices are created.
+        // If one of the textures is a main texture and they have a reinterpret buffer, we prefer using that as it's
+        // guaranteed to be big enough to hold anything and it's how the shared textures that don't use slices are
+        // created.
         const bool srcHasBuffer = srcTexture->sharedFallback->buffer.id != 0;
         const bool dstHasBuffer = dstTexture->sharedFallback->buffer.id != 0;
         bool fromSrc = srcTexture->owner.IsNull() && srcHasBuffer;
@@ -2787,7 +2823,8 @@ void RenderingDevice::TextureCopyShared(Core::Rid srcTextureRid, Texture *srcTex
 
         for (std::uint32_t i = 0; i < dstTexture->layers; i++) {
             for (std::uint32_t j = 0; j < dstTexture->mipmaps; j++) {
-                // FIXME: When using reinterpretation buffers, the only texture aspect supported is color. Depth or stencil contents won't get copied.
+                // FIXME: When using reinterpretation buffers, the only texture aspect supported is color. Depth or
+                // stencil contents won't get copied.
                 TextureSubresource textureSubresource;
                 textureSubresource.aspect = TextureAspect::Color;
                 textureSubresource.layer = i;
@@ -2831,8 +2868,7 @@ void RenderingDevice::TextureCopyShared(Core::Rid srcTextureRid, Texture *srcTex
         m_DrawGraph.AddTextureGetData(srcTexture->driverId, srcTexture->drawTracker, sharedBuffer, getDataVector,
                                       sharedBufferTracker);
         m_DrawGraph.AddTextureUpdate(dstTexture->sharedFallback->texture, dstTexture->sharedFallback->textureTracker,
-                                     updateVector,
-                                     SpanOfOne(sharedBufferTracker));
+                                     updateVector, SpanOfOne(sharedBufferTracker));
     } else {
         // Raw reinterpretation is not required. Use a regular texture copy.
         TextureCopyRegion copyRegion;
@@ -2987,10 +3023,11 @@ std::vector<std::uint8_t> RenderingDevice::TextureGetData(TextureId textureId, s
     Texture *tex = m_TextureOwner.GetOrNull(textureId);
     RUNIC_ERR_FAIL_NULL_V(tex, std::vector<std::uint8_t>());
 
-    RUNIC_ERR_FAIL_COND_V_MSG(tex->bound, std::vector<std::uint8_t>(),
-                              "Texture can't be retrieved while a draw list that uses it as part of a framebuffer is "
-                              "being created. Ensure the draw list is finalized (and that the color/depth texture using "
-                              "it is not set to `RenderingDevice.FINAL_ACTION_CONTINUE`) to retrieve this texture.");
+    RUNIC_ERR_FAIL_COND_V_MSG(
+        tex->bound, std::vector<std::uint8_t>(),
+        "Texture can't be retrieved while a draw list that uses it as part of a framebuffer is "
+        "being created. Ensure the draw list is finalized (and that the color/depth texture using "
+        "it is not set to `RenderingDevice.FINAL_ACTION_CONTINUE`) to retrieve this texture.");
     RUNIC_ERR_FAIL_COND_V_MSG(!(tex->usageFlags & Usage(TextureUsage::CanCopyFrom)), std::vector<std::uint8_t>(),
                               "Texture requires the `RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT` to be set to be "
                               "retrieved.");
@@ -3069,9 +3106,9 @@ std::vector<std::uint8_t> RenderingDevice::TextureGetData(TextureId textureId, s
         for (std::uint32_t i = 0; i < tex->mipmaps; i++) {
             std::uint32_t width = 0, height = 0, depth = 0;
 
-            const std::uint32_t tightMipSize = ImageFormatRequiredSize(
-                tex->format, std::max(1u, tex->width >> i), std::max(1u, tex->height >> i),
-                std::max(1u, tex->depth >> i), 1, &width, &height, &depth);
+            const std::uint32_t tightMipSize =
+                ImageFormatRequiredSize(tex->format, std::max(1u, tex->width >> i), std::max(1u, tex->height >> i),
+                                        std::max(1u, tex->depth >> i), 1, &width, &height, &depth);
 
             const std::uint32_t rowCount = (height / blockH) * depth;
             const std::uint32_t tightRowPitch = tightMipSize / rowCount;
@@ -3107,10 +3144,11 @@ Core::Result<void> RenderingDevice::TextureGetDataAsync(TextureId textureId, std
     Texture *tex = m_TextureOwner.GetOrNull(textureId);
     RUNIC_ERR_FAIL_NULL_V(tex, ErrInvalidParameter());
 
-    RUNIC_ERR_FAIL_COND_V_MSG(tex->bound, ErrInvalidParameter(),
-                              "Texture can't be retrieved while a draw list that uses it as part of a framebuffer is "
-                              "being created. Ensure the draw list is finalized (and that the color/depth texture using "
-                              "it is not set to `RenderingDevice.FINAL_ACTION_CONTINUE`) to retrieve this texture.");
+    RUNIC_ERR_FAIL_COND_V_MSG(
+        tex->bound, ErrInvalidParameter(),
+        "Texture can't be retrieved while a draw list that uses it as part of a framebuffer is "
+        "being created. Ensure the draw list is finalized (and that the color/depth texture using "
+        "it is not set to `RenderingDevice.FINAL_ACTION_CONTINUE`) to retrieve this texture.");
     RUNIC_ERR_FAIL_COND_V_MSG(!(tex->usageFlags & Usage(TextureUsage::CanCopyFrom)), ErrInvalidParameter(),
                               "Texture requires the `RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT` to be set to be "
                               "retrieved.");
@@ -3478,9 +3516,8 @@ bool RenderingDevice::TextureIsDiscardable(TextureId textureId) {
     return texture->isDiscardable;
 }
 
-Core::Result<void> RenderingDevice::TextureClear(TextureId textureId, const ClearColor &color,
-                                                 std::uint32_t baseMipmap, std::uint32_t mipmaps,
-                                                 std::uint32_t baseLayer, std::uint32_t layers) {
+Core::Result<void> RenderingDevice::TextureClear(TextureId textureId, const ClearColor &color, std::uint32_t baseMipmap,
+                                                 std::uint32_t mipmaps, std::uint32_t baseLayer, std::uint32_t layers) {
     RUNIC_ERR_RENDER_THREAD_GUARD_V(ErrUnavailable());
 
     Texture *srcTex = m_TextureOwner.GetOrNull(textureId);
@@ -3514,8 +3551,9 @@ bool RenderingDevice::TextureIsFormatSupportedForUsage(DataFormat format, Textur
 
     const bool cpuReadable = HasFlag(usage, TextureUsage::CpuRead);
     const TextureUsage supported = m_Driver->TextureGetUsagesSupportedByFormat(format, cpuReadable);
-    const bool anyUnsupported = ((static_cast<std::int64_t>(Raw(supported))) | (static_cast<std::int64_t>(Raw(usage)))) !=
-                                (static_cast<std::int64_t>(Raw(supported)));
+    const bool anyUnsupported =
+        ((static_cast<std::int64_t>(Raw(supported))) | (static_cast<std::int64_t>(Raw(usage)))) !=
+        (static_cast<std::int64_t>(Raw(supported)));
     return !anyUnsupported;
 }
 
@@ -3533,13 +3571,9 @@ constexpr int kFragmentDensityMapTexelSize = 32;
 constexpr int kRasterizationRateMapTexelSize = 16;
 // An empty framebuffer's render pass has one subpass and no attachments.
 constexpr std::size_t kEmptyFramebufferSubpasses = 1;
-// A vertex array allows as many instances as wanted until an instanced attribute limits it.
-constexpr std::uint32_t kUnlimitedInstances = 0xFFFFFFFF;
 // The index that restarts a strip, by index format.
 constexpr std::uint16_t kRestartIndex16 = 0xFFFF;
 constexpr std::uint32_t kRestartIndex32 = 0xFFFFFFFF;
-// The maximum index of an index buffer created without data: any index passes the validation.
-constexpr std::uint32_t kUnvalidatedMaxIndex = 0xFFFFFFFF;
 
 // Godot's Vector2i::clamp: CLAMP on each component (the lower bound wins when the bounds cross).
 Math::IVec2 ClampComponents(const Math::IVec2 &value, const Math::IVec2 &min, const Math::IVec2 &max) {
@@ -3548,9 +3582,7 @@ Math::IVec2 ClampComponents(const Math::IVec2 &value, const Math::IVec2 &min, co
 }
 
 // Godot's Vector2i::operator<.
-bool LessComponents(const Math::IVec2 &a, const Math::IVec2 &b) {
-    return (a.x == b.x) ? (a.y < b.y) : (a.x < b.x);
-}
+bool LessComponents(const Math::IVec2 &a, const Math::IVec2 &b) { return (a.x == b.x) ? (a.y < b.y) : (a.x < b.x); }
 
 // Godot's hash_murmur3_one_32 and hash_fmix32 (core/templates/hashfuncs.h), from Core.
 using Core::HashFmix32;
@@ -3616,8 +3648,7 @@ bool RenderingDevice::FramebufferFormatKey::operator<(const FramebufferFormatKey
         }
         { // Compare resolve attachments.
             const std::uint32_t attachmentSize = static_cast<std::uint32_t>(passPtr[i].resolveAttachments.size());
-            const std::uint32_t keyAttachmentSize =
-                static_cast<std::uint32_t>(keyPassPtr[i].resolveAttachments.size());
+            const std::uint32_t keyAttachmentSize = static_cast<std::uint32_t>(keyPassPtr[i].resolveAttachments.size());
             if (attachmentSize != keyAttachmentSize) {
                 return attachmentSize < keyAttachmentSize;
             }
@@ -3676,12 +3707,10 @@ bool RenderingDevice::FramebufferFormatKey::operator<(const FramebufferFormatKey
     return false; // Equal.
 }
 
-DriverRenderPassId RenderingDevice::RenderPassCreate(DeviceDriver *driver, const std::vector<AttachmentFormat> &attachments,
-                                                     const std::vector<FramebufferPass> &passes,
-                                                     std::span<const AttachmentLoadOp> loadOps,
-                                                     std::span<const AttachmentStoreOp> storeOps, std::uint32_t viewCount,
-                                                     VrsMethod vrsMethod, std::int32_t vrsAttachment,
-                                                     Math::IVec2 vrsTexelSize, std::vector<TextureSamples> *samples) {
+DriverRenderPassId RenderingDevice::RenderPassCreate(
+    DeviceDriver *driver, const std::vector<AttachmentFormat> &attachments, const std::vector<FramebufferPass> &passes,
+    std::span<const AttachmentLoadOp> loadOps, std::span<const AttachmentStoreOp> storeOps, std::uint32_t viewCount,
+    VrsMethod vrsMethod, std::int32_t vrsAttachment, Math::IVec2 vrsTexelSize, std::vector<TextureSamples> *samples) {
     // NOTE:
     // Before the refactor to RenderingDevice-RenderingDeviceDriver, there was commented out code to
     // specify dependencies to external subpasses. Since it had been unused for a long timel it wasn't ported
@@ -3710,8 +3739,7 @@ DriverRenderPassId RenderingDevice::RenderPassCreate(DeviceDriver *driver, const
             continue;
         }
 
-        RUNIC_ERR_FAIL_INDEX_V(static_cast<std::size_t>(attachments[i].format), kDataFormatCount,
-                               DriverRenderPassId());
+        RUNIC_ERR_FAIL_INDEX_V(static_cast<std::size_t>(attachments[i].format), kDataFormatCount, DriverRenderPassId());
         RUNIC_ERR_FAIL_INDEX_V(static_cast<std::size_t>(attachments[i].samples), kTextureSamplesCount,
                                DriverRenderPassId());
         RUNIC_ERR_FAIL_COND_V_MSG(
@@ -3855,12 +3883,11 @@ DriverRenderPassId RenderingDevice::RenderPassCreate(DeviceDriver *driver, const
         }
 
         if (pass->resolveAttachments.size() > 0) {
-            RUNIC_ERR_FAIL_COND_V_MSG(pass->resolveAttachments.size() != pass->colorAttachments.size(),
-                                      DriverRenderPassId(),
-                                      "The amount of resolve attachments (" +
-                                          std::to_string(pass->resolveAttachments.size()) +
-                                          ") must match the number of color attachments (" +
-                                          std::to_string(pass->colorAttachments.size()) + ").");
+            RUNIC_ERR_FAIL_COND_V_MSG(
+                pass->resolveAttachments.size() != pass->colorAttachments.size(), DriverRenderPassId(),
+                "The amount of resolve attachments (" + std::to_string(pass->resolveAttachments.size()) +
+                    ") must match the number of color attachments (" + std::to_string(pass->colorAttachments.size()) +
+                    ").");
             RUNIC_ERR_FAIL_COND_V_MSG(textureSamples == TextureSamples::Samples1, DriverRenderPassId(),
                                       "Resolve attachments specified, but color attachments are not multisample.");
         }
@@ -3943,7 +3970,8 @@ DriverRenderPassId RenderingDevice::RenderPassCreate(DeviceDriver *driver, const
             if (pass->depthResolveAttachment != kAttachmentUnused) {
                 attachment = pass->depthResolveAttachment;
 
-                // As our fallbacks are handled outside of our pass, we should never be setting up a render pass with a depth resolve attachment when not supported.
+                // As our fallbacks are handled outside of our pass, we should never be setting up a render pass with a
+                // depth resolve attachment when not supported.
                 RUNIC_ERR_FAIL_COND_V_MSG(!driver->HasFeature(Feature::FramebufferDepthResolve), DriverRenderPassId(),
                                           std::format("Invalid framebuffer depth format attachment({}), in pass ({}), "
                                                       "a depth resolve attachment was supplied when driver doesn't "
@@ -4060,8 +4088,9 @@ DriverRenderPassId RenderingDevice::RenderPassCreateFromGraph(DeviceDriver *driv
     RUNIC_ASSERT(driver != nullptr);
     RUNIC_ASSERT(userData != nullptr);
 
-    // The graph delegates the creation of the render pass to the user according to the load and store ops that were determined as necessary after
-    // resolving the dependencies between commands. This function creates a render pass for the framebuffer accordingly.
+    // The graph delegates the creation of the render pass to the user according to the load and store ops that were
+    // determined as necessary after resolving the dependencies between commands. This function creates a render pass
+    // for the framebuffer accordingly.
     const FramebufferFormatKey *key = static_cast<const FramebufferFormatKey *>(userData);
     return RenderPassCreate(driver, key->attachments, key->passes, loadOps, storeOps, key->viewCount, key->vrsMethod,
                             key->vrsAttachment, key->vrsTexelSize);
@@ -4133,8 +4162,8 @@ void RenderingDevice::VrsDetectMethod() {
                                          fdmCapabilities.maxTexelSize);
         break;
     case VrsMethod::RasterizationRateMap:
-        // Rasterization rate map is not a real texture. It's a opaque object that contains screen space distortion metadata.
-        // For the sake of consistency with other APIs, we wrap it as a texture.
+        // Rasterization rate map is not a real texture. It's a opaque object that contains screen space distortion
+        // metadata. For the sake of consistency with other APIs, we wrap it as a texture.
         m_VrsFormat = DataFormat::R8Uint;
         m_VrsTexelSize = Math::IVec2(kRasterizationRateMapTexelSize);
         break;
@@ -4143,17 +4172,11 @@ void RenderingDevice::VrsDetectMethod() {
     }
 }
 
-VrsMethod RenderingDevice::VrsGetMethod() const {
-    return m_VrsMethod;
-}
+VrsMethod RenderingDevice::VrsGetMethod() const { return m_VrsMethod; }
 
-DataFormat RenderingDevice::VrsGetFormat() const {
-    return m_VrsFormat;
-}
+DataFormat RenderingDevice::VrsGetFormat() const { return m_VrsFormat; }
 
-Math::IVec2 RenderingDevice::VrsGetTexelSize() const {
-    return m_VrsTexelSize;
-}
+Math::IVec2 RenderingDevice::VrsGetTexelSize() const { return m_VrsTexelSize; }
 
 FramebufferFormatId RenderingDevice::FramebufferFormatCreate(const std::vector<AttachmentFormat> &format,
                                                              std::uint32_t viewCount,
@@ -4249,7 +4272,8 @@ FramebufferFormatId RenderingDevice::FramebufferFormatCreateEmpty(TextureSamples
     std::vector<Subpass> subpass;
     subpass.resize(kEmptyFramebufferSubpasses);
 
-    const DriverRenderPassId renderPass = m_Driver->RenderPassCreate({}, subpass, {}, kSingleView, AttachmentReference());
+    const DriverRenderPassId renderPass =
+        m_Driver->RenderPassCreate({}, subpass, {}, kSingleView, AttachmentReference());
     RUNIC_ERR_FAIL_COND_V(!renderPass, FramebufferFormatId());
 
     const FramebufferFormatId id =
@@ -4299,7 +4323,8 @@ FramebufferId RenderingDevice::FramebufferCreateEmpty(const Math::IVec2 &size, T
     const FramebufferId id(m_FramebufferOwner.MakeRid(framebuffer));
     SetResourceName(id, "RID:" + std::to_string(id.GetId()));
 
-    // This relies on the fact that HashMap will not change the address of an object after it's been inserted into the container.
+    // This relies on the fact that HashMap will not change the address of an object after it's been inserted into the
+    // container.
     framebufferCache->renderPassCreationUserData =
         const_cast<FramebufferFormatKey *>(&m_FramebufferFormats[framebuffer.formatId].e->first);
 
@@ -4412,7 +4437,8 @@ FramebufferId RenderingDevice::FramebufferCreateMultipass(const std::vector<Text
         size = vrsOverriddenSize;
     }
 
-    const FramebufferFormatId formatId = FramebufferFormatCreateMultipass(attachments, passes, viewCount, vrsAttachment);
+    const FramebufferFormatId formatId =
+        FramebufferFormatCreateMultipass(attachments, passes, viewCount, vrsAttachment);
     if (formatId == kInvalidId) {
         return FramebufferId();
     }
@@ -4443,7 +4469,8 @@ FramebufferId RenderingDevice::FramebufferCreateMultipass(const std::vector<Text
         }
     }
 
-    // This relies on the fact that HashMap will not change the address of an object after it's been inserted into the container.
+    // This relies on the fact that HashMap will not change the address of an object after it's been inserted into the
+    // container.
     framebufferCache->renderPassCreationUserData =
         const_cast<FramebufferFormatKey *>(&m_FramebufferFormats[framebuffer.formatId].e->first);
 
@@ -4594,7 +4621,8 @@ BufferId RenderingDevice::VertexBufferCreate(std::uint32_t sizeBytes, std::span<
     buffer.driverId = m_Driver->BufferCreate(buffer.size, buffer.usage, buffer.allocType, m_FramesDrawn);
     RUNIC_ERR_FAIL_COND_V(!buffer.driverId, BufferId());
 
-    // Vertex buffers are assumed to be immutable unless they don't have initial data or they've been marked for storage explicitly.
+    // Vertex buffers are assumed to be immutable unless they don't have initial data or they've been marked for storage
+    // explicitly.
     if (data.empty() || HasFlag(creationBits, BufferCreationBits::AsStorage) ||
         HasFlag(creationBits, BufferCreationBits::DynamicPersistent)) {
         buffer.drawTracker = RenderGraph::ResourceTrackerCreate();
@@ -4612,7 +4640,8 @@ BufferId RenderingDevice::VertexBufferCreate(std::uint32_t sizeBytes, std::span<
     return id;
 }
 
-// Internally reference counted, this ID is warranted to be unique for the same description, but needs to be freed as many times as it was allocated.
+// Internally reference counted, this ID is warranted to be unique for the same description, but needs to be freed as
+// many times as it was allocated.
 VertexFormatId RenderingDevice::VertexFormatCreate(const std::vector<VertexAttribute> &vertexDescriptionsIn) {
     ThreadSafeLock threadSafeMethod(m_ThreadSafe);
 
@@ -4711,7 +4740,8 @@ VertexArrayId RenderingDevice::VertexArrayCreate(std::uint32_t vertexCount, Vert
         // Validate with buffer.
         {
             const std::uint32_t elementSize = FormatVertexSize(atf.format);
-            RUNIC_ERR_FAIL_COND_V(elementSize == 0, VertexArrayId()); // Should never happen since this was prevalidated.
+            RUNIC_ERR_FAIL_COND_V(elementSize == 0,
+                                  VertexArrayId()); // Should never happen since this was prevalidated.
 
             if (atf.frequency == VertexFrequency::Vertex) {
                 // Validate size for regular drawing.
@@ -4893,9 +4923,7 @@ constexpr const char *kShaderUniformNames[kUniformTypeCount] = {
     "AccelerationStructure",
 };
 
-const char *ShaderUniformName(UniformType type) {
-    return kShaderUniformNames[static_cast<std::size_t>(type)];
-}
+const char *ShaderUniformName(UniformType type) { return kShaderUniformNames[static_cast<std::size_t>(type)]; }
 
 // The format of a shader set without uniforms.
 constexpr std::uint32_t kNoUniformSetFormat = 0;
@@ -4959,12 +4987,14 @@ std::vector<std::uint8_t> RenderingDevice::ShaderCompileBinaryFromSpirv(const st
 
     // Compile shader binary from SPIR-V.
     const bool codeCompiled = shaderContainer->SetCodeFromSpirv(shaderName, spirv);
-    RUNIC_ERR_FAIL_COND_V_MSG(!codeCompiled, std::vector<std::uint8_t>(), "Failed to compile code to native for SPIR-V.");
+    RUNIC_ERR_FAIL_COND_V_MSG(!codeCompiled, std::vector<std::uint8_t>(),
+                              "Failed to compile code to native for SPIR-V.");
 
     return shaderContainer->ToBytes();
 }
 
-ShaderId RenderingDevice::ShaderCreateFromBytecode(const std::vector<std::uint8_t> &shaderBinary, ShaderId placeholder) {
+ShaderId RenderingDevice::ShaderCreateFromBytecode(const std::vector<std::uint8_t> &shaderBinary,
+                                                   ShaderId placeholder) {
     // Immutable samplers :
     // Expanding api when creating shader to allow passing optionally a set of immutable samplers
     // keeping existing api but extending it by sending an empty set.
@@ -4972,9 +5002,10 @@ ShaderId RenderingDevice::ShaderCreateFromBytecode(const std::vector<std::uint8_
     return ShaderCreateFromBytecodeWithSamplers(shaderBinary, placeholder, immutableSamplers);
 }
 
-ShaderId RenderingDevice::ShaderCreateFromBytecodeWithSamplers(
-    const std::vector<std::uint8_t> &shaderBinary, ShaderId placeholder,
-    const std::vector<PipelineImmutableSampler> &immutableSamplers) {
+ShaderId
+RenderingDevice::ShaderCreateFromBytecodeWithSamplers(const std::vector<std::uint8_t> &shaderBinary,
+                                                      ShaderId placeholder,
+                                                      const std::vector<PipelineImmutableSampler> &immutableSamplers) {
     std::unique_ptr<ShaderContainer> shaderContainer = m_Driver->GetShaderContainerFormat().CreateContainer();
     RUNIC_ERR_FAIL_COND_V(shaderContainer == nullptr, ShaderId());
 
@@ -4996,7 +5027,8 @@ ShaderId RenderingDevice::ShaderCreateFromBytecodeWithSamplers(
         driverImmutableSamplers.push_back(driverSampler);
     }
 
-    const DriverShaderId shaderDriverId = m_Driver->ShaderCreateFromContainer(*shaderContainer, driverImmutableSamplers);
+    const DriverShaderId shaderDriverId =
+        m_Driver->ShaderCreateFromContainer(*shaderContainer, driverImmutableSamplers);
     RUNIC_ERR_FAIL_COND_V(!shaderDriverId, ShaderId());
 
     ThreadSafeLock threadSafeMethod(m_ThreadSafe);
@@ -5437,10 +5469,10 @@ UniformSetId RenderingDevice::UniformSetCreate(std::span<const Uniform> uniforms
 
                 if (setUniform.textureFormat != DataFormat::Undefined && texture->format != setUniform.textureFormat)
                     [[unlikely]] {
-                    RUNIC_LOG_DEBUG("RUNIC: render device: Image (binding: {}, index {}) needs to have the same texture "
-                                    "format as the uniform (expected: {}, actual: {}).",
-                                    uniform.binding, j, FormatName(setUniform.textureFormat),
-                                    FormatName(texture->format));
+                    RUNIC_LOG_DEBUG(
+                        "RUNIC: render device: Image (binding: {}, index {}) needs to have the same texture "
+                        "format as the uniform (expected: {}, actual: {}).",
+                        uniform.binding, j, FormatName(setUniform.textureFormat), FormatName(texture->format));
                 }
 
                 RUNIC_ERR_FAIL_COND_V_MSG(!(texture->usageFlags & Usage(TextureUsage::Storage)), UniformSetId(),
@@ -5626,13 +5658,12 @@ UniformSetId RenderingDevice::UniformSetCreate(std::span<const Uniform> uniforms
                                           ") is invalid.");
 
             // If 0, then it's sized on link time.
-            RUNIC_ERR_FAIL_COND_V_MSG(setUniform.length > kSizedAtLinkTime &&
-                                          buffer->size != (std::uint32_t)setUniform.length,
-                                      UniformSetId(),
-                                      "Storage buffer supplied (binding: " + std::to_string(uniform.binding) +
-                                          ") size (" + std::to_string(buffer->size) +
-                                          ") does not match size of shader uniform: (" +
-                                          std::to_string(setUniform.length) + ").");
+            RUNIC_ERR_FAIL_COND_V_MSG(
+                setUniform.length > kSizedAtLinkTime && buffer->size != (std::uint32_t)setUniform.length,
+                UniformSetId(),
+                "Storage buffer supplied (binding: " + std::to_string(uniform.binding) + ") size (" +
+                    std::to_string(buffer->size) + ") does not match size of shader uniform: (" +
+                    std::to_string(setUniform.length) + ").");
 
             if (setUniform.writable && BufferMakeMutable(buffer, bufferId)) {
                 // The buffer must be mutable if it's used for writing.
@@ -5661,18 +5692,18 @@ UniformSetId RenderingDevice::UniformSetCreate(std::span<const Uniform> uniforms
 
             if (uniform.GetIdCount() != (std::uint32_t)setUniform.length) {
                 if (setUniform.length > kSingleUniformElement) {
-                    RUNIC_ERR_FAIL_V_MSG(UniformSetId(), "InputAttachment (binding: " +
-                                                             std::to_string(uniform.binding) + ") is an array of (" +
-                                                             std::to_string(setUniform.length) +
-                                                             ") textures, so it should be provided equal number of "
-                                                             "texture IDs to satisfy it (IDs provided: " +
-                                                             std::to_string(uniform.GetIdCount()) + ").");
+                    RUNIC_ERR_FAIL_V_MSG(UniformSetId(),
+                                         "InputAttachment (binding: " + std::to_string(uniform.binding) +
+                                             ") is an array of (" + std::to_string(setUniform.length) +
+                                             ") textures, so it should be provided equal number of "
+                                             "texture IDs to satisfy it (IDs provided: " +
+                                             std::to_string(uniform.GetIdCount()) + ").");
                 } else {
-                    RUNIC_ERR_FAIL_V_MSG(UniformSetId(), "InputAttachment (binding: " +
-                                                             std::to_string(uniform.binding) +
-                                                             ") should provide one ID referencing a texture (IDs "
-                                                             "provided: " +
-                                                             std::to_string(uniform.GetIdCount()) + ").");
+                    RUNIC_ERR_FAIL_V_MSG(UniformSetId(),
+                                         "InputAttachment (binding: " + std::to_string(uniform.binding) +
+                                             ") should provide one ID referencing a texture (IDs "
+                                             "provided: " +
+                                             std::to_string(uniform.GetIdCount()) + ").");
                 }
             }
 
@@ -5681,12 +5712,12 @@ UniformSetId RenderingDevice::UniformSetCreate(std::span<const Uniform> uniforms
                 Texture *texture = m_TextureOwner.GetOrNull(textureId);
 
                 RUNIC_ERR_FAIL_NULL_V_MSG(texture, UniformSetId(),
-                                          "InputAttachment (binding: " + std::to_string(uniform.binding) +
-                                              ", index " + std::to_string(j) + ") is not a valid texture.");
+                                          "InputAttachment (binding: " + std::to_string(uniform.binding) + ", index " +
+                                              std::to_string(j) + ") is not a valid texture.");
 
                 RUNIC_ERR_FAIL_COND_V_MSG(!(texture->usageFlags & Usage(TextureUsage::Sampling)), UniformSetId(),
-                                          "InputAttachment (binding: " + std::to_string(uniform.binding) +
-                                              ", index " + std::to_string(j) +
+                                          "InputAttachment (binding: " + std::to_string(uniform.binding) + ", index " +
+                                              std::to_string(j) +
                                               ") needs the TEXTURE_USAGE_SAMPLING_BIT usage flag set in order to be "
                                               "used as uniform.");
 
@@ -5722,8 +5753,8 @@ UniformSetId RenderingDevice::UniformSetCreate(std::span<const Uniform> uniforms
         }
     }
 
-    const DriverUniformSetId driverUniformSet = m_Driver->UniformSetCreate(driverUniforms, shader->driverId, shaderSet,
-                                                                           linearPool ? m_Frame : kNoLinearPool);
+    const DriverUniformSetId driverUniformSet =
+        m_Driver->UniformSetCreate(driverUniforms, shader->driverId, shaderSet, linearPool ? m_Frame : kNoLinearPool);
     RUNIC_ERR_FAIL_COND_V(!driverUniformSet, UniformSetId());
 
     UniformSet uniformSet;
@@ -5777,9 +5808,7 @@ void RenderingDevice::UniformSetSetInvalidationCallback(UniformSetId uniformSet,
     us->invalidatedCallbackUserdata = userdata;
 }
 
-bool RenderingDevice::UniformSetsHaveLinearPools() const {
-    return m_Driver->UniformSetsHaveLinearPools();
-}
+bool RenderingDevice::UniformSetsHaveLinearPools() const { return m_Driver->UniformSetsHaveLinearPools(); }
 
 /*******************/
 /**** PIPELINES ****/
@@ -5793,17 +5822,7 @@ constexpr std::uint32_t kVertexInputMaskBits = std::numeric_limits<std::uint64_t
 // fewest a draw needs.
 constexpr std::uint32_t kPrimitiveDivisor[kPrimitiveTopologyCount] = {1, 2, 1, 1, 1, 3, 1, 1, 1, 1, 1};
 constexpr std::uint32_t kPrimitiveMinimum[kPrimitiveTopologyCount] = {
-    1,
-    2,
-    2,
-    2,
-    2,
-    3,
-    3,
-    3,
-    3,
-    3,
-    1,
+    1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 1,
 };
 // The pipeline's shader groups start with the ray generation ones.
 constexpr std::uint32_t kRaygenGroupOffset = 0;
@@ -5965,14 +5984,13 @@ RenderPipelineId RenderingDevice::RenderPipelineCreate(
     }
 
     RenderPipeline pipeline;
-    pipeline.driverId = m_Driver->RenderPipelineCreate(
-        shader->driverId, driverVertexFormat, renderPrimitive, rasterizationState, multisampleState, depthStencilState,
-        blendState, pass.colorAttachments, dynamicStateFlags, fbFormat.renderPass, forRenderPass,
-        specializationConstants);
+    pipeline.driverId =
+        m_Driver->RenderPipelineCreate(shader->driverId, driverVertexFormat, renderPrimitive, rasterizationState,
+                                       multisampleState, depthStencilState, blendState, pass.colorAttachments,
+                                       dynamicStateFlags, fbFormat.renderPass, forRenderPass, specializationConstants);
 
     // Don't print error when it's expected.
-    if (!pipeline.driverId && m_Driver->GetDriverWorkarounds().dontPrintOnRenderPipelineCreationFailure)
-        [[unlikely]] {
+    if (!pipeline.driverId && m_Driver->GetDriverWorkarounds().dontPrintOnRenderPipelineCreationFailure) [[unlikely]] {
         return RenderPipelineId();
     }
 
@@ -6017,8 +6035,9 @@ bool RenderingDevice::RenderPipelineIsValid(RenderPipelineId pipeline) {
     return m_RenderPipelineOwner.Owns(pipeline);
 }
 
-ComputePipelineId RenderingDevice::ComputePipelineCreate(
-    ShaderId shaderId, const std::vector<PipelineSpecializationConstant> &specializationConstants) {
+ComputePipelineId
+RenderingDevice::ComputePipelineCreate(ShaderId shaderId,
+                                       const std::vector<PipelineSpecializationConstant> &specializationConstants) {
     Shader *shader;
 
     {
@@ -6104,10 +6123,10 @@ Core::Result<void> RenderingDevice::RaytracingPipelineCreateSbtBuffer(DriverRayt
     const std::uint32_t missSbtSize = missShaderCount * shaderGroupStride;
 
     sbtBuffer.size = missSbtOffset + missSbtSize;
-    sbtBuffer.driverId = m_Driver->BufferCreate(
-        sbtBuffer.size,
-        DriverBufferUsage::TransferTo | DriverBufferUsage::ShaderBindingTable | DriverBufferUsage::DeviceAddress,
-        MemoryAllocationType::Gpu, m_FramesDrawn);
+    sbtBuffer.driverId = m_Driver->BufferCreate(sbtBuffer.size,
+                                                DriverBufferUsage::TransferTo | DriverBufferUsage::ShaderBindingTable |
+                                                    DriverBufferUsage::DeviceAddress,
+                                                MemoryAllocationType::Gpu, m_FramesDrawn);
     RUNIC_ERR_FAIL_COND_V(!sbtBuffer.driverId, ErrCantCreate());
 
     thread_local std::vector<std::uint8_t> sbtData;
@@ -6130,9 +6149,9 @@ Core::Result<void> RenderingDevice::RaytracingPipelineCreateSbtBuffer(DriverRayt
     for (std::uint32_t i = 0; i < missShaderCount; i++) {
         missShaderGroupIndices[i] = i;
     }
-    success = m_Driver->RaytracingPipelineGetShaderGroupHandles(raytracingPipeline, raygenShaderCount,
-                                                                missShaderGroupIndices, sbtData.data() + missSbtOffset,
-                                                                shaderGroupStride);
+    success =
+        m_Driver->RaytracingPipelineGetShaderGroupHandles(raytracingPipeline, raygenShaderCount, missShaderGroupIndices,
+                                                          sbtData.data() + missSbtOffset, shaderGroupStride);
     if (!success) [[unlikely]] {
         m_Driver->BufferFree(sbtBuffer.driverId);
         RUNIC_ERR_FAIL_V(ErrCantCreate());
@@ -6235,8 +6254,8 @@ RaytracingPipelineId RenderingDevice::RaytracingPipelineCreate(std::span<const R
             if (layoutDefiningShader) {
                 bool compatibleLayout = true;
 
-                for (std::size_t i = 0; i < std::min(layoutDefiningShader->setFormats.size(), shader->setFormats.size());
-                     i++) {
+                for (std::size_t i = 0;
+                     i < std::min(layoutDefiningShader->setFormats.size(), shader->setFormats.size()); i++) {
                     if (layoutDefiningShader->setFormats[i] != shader->setFormats[i]) {
                         compatibleLayout = false;
                         break;
@@ -6248,7 +6267,8 @@ RaytracingPipelineId RenderingDevice::RaytracingPipelineCreate(std::span<const R
                     compatibleLayout = false;
                 }
 
-                RUNIC_ERR_FAIL_COND_V_MSG(!compatibleLayout, kNoShaderIndex, "All shaders must have compatible layouts.");
+                RUNIC_ERR_FAIL_COND_V_MSG(!compatibleLayout, kNoShaderIndex,
+                                          "All shaders must have compatible layouts.");
             }
 
             if (!layoutDefiningShader || layoutDefiningShader->setFormats.size() < shader->setFormats.size()) {
@@ -6326,9 +6346,9 @@ RaytracingPipelineId RenderingDevice::RaytracingPipelineCreate(std::span<const R
     pipeline.setFormats = layoutDefiningShader->setFormats;
     pipeline.pushConstantSize = layoutDefiningShader->pushConstantSize;
 
-    const Core::Result<void> err = RaytracingPipelineCreateSbtBuffer(
-        pipeline.driverId, static_cast<std::uint32_t>(raygenShaders.size()),
-        static_cast<std::uint32_t>(missShaders.size()), pipeline.sbtBuffer);
+    const Core::Result<void> err =
+        RaytracingPipelineCreateSbtBuffer(pipeline.driverId, static_cast<std::uint32_t>(raygenShaders.size()),
+                                          static_cast<std::uint32_t>(missShaders.size()), pipeline.sbtBuffer);
     if (!err) [[unlikely]] {
         m_Driver->RaytracingPipelineFree(pipeline.driverId);
         RUNIC_ERR_FAIL_V(RaytracingPipelineId());
@@ -6467,8 +6487,7 @@ Core::Result<void> RenderingDevice::ScreenPrepareForDrawing(WindowId screen) {
         if (m_Frames[m_Frame].swapChainsToPresent[toPresentIndex] == it->second) {
             const DriverSwapChainId swapChains[] = {it->second};
             (void)m_Driver->CommandQueueExecuteAndPresent(m_PresentQueue, {}, {}, {}, {}, swapChains);
-            m_Frames[m_Frame].swapChainsToPresent.erase(m_Frames[m_Frame].swapChainsToPresent.begin() +
-                                                        toPresentIndex);
+            m_Frames[m_Frame].swapChainsToPresent.erase(m_Frames[m_Frame].swapChainsToPresent.begin() + toPresentIndex);
         } else {
             toPresentIndex++;
         }
@@ -6605,8 +6624,8 @@ DrawListId RenderingDevice::DrawListBeginForScreen(WindowId screen, const ClearC
     RUNIC_ERR_FAIL_COND_V_MSG(scIt == m_ScreenSwapChains.end(), kInvalidId, "Screen was never prepared.");
     RUNIC_ERR_FAIL_COND_V_MSG(fbIt == m_ScreenFramebuffers.end(), kInvalidId, "Framebuffer was never prepared.");
 
-    const Math::Rect2i viewport = Math::Rect2i(Math::IVec2(0), Math::IVec2(m_Context->SurfaceGetWidth(surface),
-                                                                           m_Context->SurfaceGetHeight(surface)));
+    const Math::Rect2i viewport = Math::Rect2i(
+        Math::IVec2(0), Math::IVec2(m_Context->SurfaceGetWidth(surface), m_Context->SurfaceGetHeight(surface)));
 
     DrawListStart(viewport);
     // Godot keeps this in its debug builds only (DEBUG_ENABLED); this port always does (D27).
@@ -6655,8 +6674,8 @@ DrawListId RenderingDevice::DrawListBegin(FramebufferId framebufferId, DrawFlags
         if (!((regioni.position.x >= viewport.position.x) && (regioni.position.y >= viewport.position.y) &&
               ((regioni.position.x + regioni.size.x) <= (viewport.position.x + viewport.size.x)) &&
               ((regioni.position.y + regioni.size.y) <= (viewport.position.y + viewport.size.y)))) {
-            RUNIC_ERR_FAIL_V_MSG(kInvalidId,
-                                 "When supplying a custom region, it must be contained within the framebuffer rectangle");
+            RUNIC_ERR_FAIL_V_MSG(
+                kInvalidId, "When supplying a custom region, it must be contained within the framebuffer rectangle");
         }
 
         viewportOffset = regioni.position;
@@ -6793,7 +6812,8 @@ void RenderingDevice::DrawListBindRenderPipeline(DrawListId, RenderPipelineId re
     if (m_DrawList.state.pipelineShader != pipeline->shader) {
         // Shader changed, so descriptor sets may become incompatible.
 
-        const std::uint32_t pcount = static_cast<std::uint32_t>(pipeline->setFormats.size()); // Formats count in this pipeline.
+        const std::uint32_t pcount =
+            static_cast<std::uint32_t>(pipeline->setFormats.size()); // Formats count in this pipeline.
         m_DrawList.state.setCount = std::max(m_DrawList.state.setCount, pcount);
         const std::uint32_t *pformats = pipeline->setFormats.data(); // Pipeline set formats.
 
@@ -6891,9 +6911,8 @@ void RenderingDevice::DrawListBindUniformSet(DrawListId, UniformSetId uniformSet
                 RUNIC_ERR_FAIL_COND_MSG(attachablePtr[i].texture == boundPtr[j],
                                         "Attempted to use the same texture in framebuffer attachment and a uniform "
                                         "(set: " +
-                                            std::to_string(index) +
-                                            ", binding: " + std::to_string(attachablePtr[i].bind) +
-                                            "), this is not allowed.");
+                                            std::to_string(index) + ", binding: " +
+                                            std::to_string(attachablePtr[i].bind) + "), this is not allowed.");
             }
         }
     }
@@ -6989,12 +7008,13 @@ void RenderingDevice::DrawListBindVertexBuffersFormat(DrawListId, VertexFormatId
 
         const std::uint64_t attributeOffset = bindingOffset + attribute.offset;
         RUNIC_ERR_FAIL_COND_MSG(attributeOffset > buffer->size, "Vertex attribute offset for attachment (" +
-                                                                     std::to_string(i) + ") exceeds buffer size.");
+                                                                    std::to_string(i) + ") exceeds buffer size.");
         RUNIC_ERR_FAIL_COND_MSG(attributeOffset + elementSize > buffer->size,
                                 "Vertex buffer (" + std::to_string(i) + ") will read past the end of the buffer.");
 
         if (attribute.frequency == VertexFrequency::Vertex) {
-            RUNIC_ERR_FAIL_COND_MSG(vertexCount == 0, "Vertex count must be greater than 0 when binding vertex buffers.");
+            RUNIC_ERR_FAIL_COND_MSG(vertexCount == 0,
+                                    "Vertex count must be greater than 0 when binding vertex buffers.");
 
             std::uint64_t requiredSize = attributeOffset + elementSize;
             if (vertexCount > 1) {
@@ -7005,8 +7025,8 @@ void RenderingDevice::DrawListBindVertexBuffersFormat(DrawListId, VertexFormatId
                                     "Vertex buffer (" + std::to_string(i) + ") will read past the end of the buffer.");
         } else {
             const std::uint64_t available = buffer->size - attributeOffset;
-            RUNIC_ERR_FAIL_COND_MSG(available < elementSize,
-                                    "Vertex buffer (" + std::to_string(i) + ") uses instancing, but it's just too small.");
+            RUNIC_ERR_FAIL_COND_MSG(available < elementSize, "Vertex buffer (" + std::to_string(i) +
+                                                                 ") uses instancing, but it's just too small.");
 
             const std::uint32_t instancesAllowed =
                 attribute.stride == 0 ? 0 : std::uint32_t(buffer->size / attribute.stride);
@@ -7022,8 +7042,8 @@ void RenderingDevice::DrawListBindVertexBuffersFormat(DrawListId, VertexFormatId
 
     m_DrawList.state.vertexArray = Core::Rid();
 
-    m_DrawGraph.AddDrawListBindVertexBuffers(std::span<const DriverBufferId>(driverBuffers.begin(), driverBuffers.Size()),
-                                             offsetsSpan);
+    m_DrawGraph.AddDrawListBindVertexBuffers(
+        std::span<const DriverBufferId>(driverBuffers.begin(), driverBuffers.Size()), offsetsSpan);
 
     for (RenderGraph::ResourceTracker *tracker : drawTrackers) {
         m_DrawGraph.AddDrawListUsage(tracker, RenderGraph::ResourceUsage::VertexBufferRead);
@@ -7056,7 +7076,8 @@ void RenderingDevice::DrawListBindIndexArray(DrawListId, IndexArrayId indexArray
     m_DrawList.validation.indexArrayCount = indexArray->indices;
 
     const std::uint64_t offsetBytes =
-        indexArray->offset * (indexArray->format == IndexFormat::Uint16 ? sizeof(std::uint16_t) : sizeof(std::uint32_t));
+        indexArray->offset *
+        (indexArray->format == IndexFormat::Uint16 ? sizeof(std::uint16_t) : sizeof(std::uint32_t));
     m_DrawGraph.AddDrawListBindIndexBuffer(indexArray->driverId, indexArray->format,
                                            static_cast<std::uint32_t>(offsetBytes));
 
@@ -7097,14 +7118,16 @@ void RenderingDevice::DrawListDraw(DrawListId, bool useIndices, std::uint32_t in
     RUNIC_ERR_FAIL_COND(!m_DrawList.active);
 
     // Godot checks these in its debug builds only (DEBUG_ENABLED); this port always does (D27).
-    RUNIC_ERR_FAIL_COND_MSG(!m_DrawList.validation.pipelineActive, "No render pipeline was set before attempting to draw.");
+    RUNIC_ERR_FAIL_COND_MSG(!m_DrawList.validation.pipelineActive,
+                            "No render pipeline was set before attempting to draw.");
     if (m_DrawList.validation.pipelineVertexFormat != kInvalidId) {
         // Pipeline uses vertices, validate format.
         RUNIC_ERR_FAIL_COND_MSG(m_DrawList.validation.vertexFormat == kInvalidId,
                                 "No vertex array was bound, and render pipeline expects vertices.");
         // Make sure format is right.
-        RUNIC_ERR_FAIL_COND_MSG(m_DrawList.validation.pipelineVertexFormat != m_DrawList.validation.vertexFormat,
-                                "The vertex format used to create the pipeline does not match the vertex format bound.");
+        RUNIC_ERR_FAIL_COND_MSG(
+            m_DrawList.validation.pipelineVertexFormat != m_DrawList.validation.vertexFormat,
+            "The vertex format used to create the pipeline does not match the vertex format bound.");
         // Make sure number of instances is valid.
         RUNIC_ERR_FAIL_COND_MSG(instances > m_DrawList.validation.vertexMaxInstancesAllowed,
                                 "Number of instances requested (" + std::to_string(instances) +
@@ -7134,7 +7157,8 @@ void RenderingDevice::DrawListDraw(DrawListId, bool useIndices, std::uint32_t in
             } else if (m_UniformSetOwner.Owns(m_DrawList.state.sets[i].uniformSet)) {
                 UniformSet *us = m_UniformSetOwner.GetOrNull(m_DrawList.state.sets[i].uniformSet);
                 const std::string usInfo =
-                    us ? std::format("({}):\n{}\n", i, ShaderUniformDebug(us->shaderId, static_cast<int>(us->shaderSet)))
+                    us ? std::format("({}):\n{}\n", i,
+                                     ShaderUniformDebug(us->shaderId, static_cast<int>(us->shaderSet)))
                        : std::format("({}, which was just freed) ", i);
                 RUNIC_ERR_FAIL_MSG(std::format("Uniforms supplied for set {}are not the same format as required by "
                                                "the pipeline shader. Pipeline shader requires the following "
@@ -7261,10 +7285,11 @@ void RenderingDevice::DrawListDraw(DrawListId, bool useIndices, std::uint32_t in
                                     ") for the render primitive set in the render pipeline (" +
                                     std::to_string(m_DrawList.validation.pipelinePrimitiveMinimum) + ").");
 
-        RUNIC_ERR_FAIL_COND_MSG((toDraw % m_DrawList.validation.pipelinePrimitiveDivisor) != 0,
-                                "Vertex amount (" + std::to_string(toDraw) +
-                                    ") must be a multiple of the amount of vertices required by the render primitive (" +
-                                    std::to_string(m_DrawList.validation.pipelinePrimitiveDivisor) + ").");
+        RUNIC_ERR_FAIL_COND_MSG(
+            (toDraw % m_DrawList.validation.pipelinePrimitiveDivisor) != 0,
+            "Vertex amount (" + std::to_string(toDraw) +
+                ") must be a multiple of the amount of vertices required by the render primitive (" +
+                std::to_string(m_DrawList.validation.pipelinePrimitiveDivisor) + ").");
 
         m_DrawGraph.AddDrawListDraw(toDraw, instances);
     }
@@ -7285,14 +7310,16 @@ void RenderingDevice::DrawListDrawIndirect(DrawListId, bool useIndices, BufferId
                             "Buffer provided was not created to do indirect dispatch.");
 
     // Godot checks these in its debug builds only (DEBUG_ENABLED); this port always does (D27).
-    RUNIC_ERR_FAIL_COND_MSG(!m_DrawList.validation.pipelineActive, "No render pipeline was set before attempting to draw.");
+    RUNIC_ERR_FAIL_COND_MSG(!m_DrawList.validation.pipelineActive,
+                            "No render pipeline was set before attempting to draw.");
     if (m_DrawList.validation.pipelineVertexFormat != kInvalidId) {
         // Pipeline uses vertices, validate format.
         RUNIC_ERR_FAIL_COND_MSG(m_DrawList.validation.vertexFormat == kInvalidId,
                                 "No vertex array was bound, and render pipeline expects vertices.");
         // Make sure format is right.
-        RUNIC_ERR_FAIL_COND_MSG(m_DrawList.validation.pipelineVertexFormat != m_DrawList.validation.vertexFormat,
-                                "The vertex format used to create the pipeline does not match the vertex format bound.");
+        RUNIC_ERR_FAIL_COND_MSG(
+            m_DrawList.validation.pipelineVertexFormat != m_DrawList.validation.vertexFormat,
+            "The vertex format used to create the pipeline does not match the vertex format bound.");
     }
 
     if (m_DrawList.validation.pipelinePushConstantSize > 0) {
@@ -7317,7 +7344,8 @@ void RenderingDevice::DrawListDrawIndirect(DrawListId, bool useIndices, BufferId
             } else if (m_UniformSetOwner.Owns(m_DrawList.state.sets[i].uniformSet)) {
                 UniformSet *us = m_UniformSetOwner.GetOrNull(m_DrawList.state.sets[i].uniformSet);
                 const std::string usInfo =
-                    us ? std::format("({}):\n{}\n", i, ShaderUniformDebug(us->shaderId, static_cast<int>(us->shaderSet)))
+                    us ? std::format("({}):\n{}\n", i,
+                                     ShaderUniformDebug(us->shaderId, static_cast<int>(us->shaderSet)))
                        : std::format("({}, which was just freed) ", i);
                 RUNIC_ERR_FAIL_MSG(std::format("Uniforms supplied for set {}are not the same format as required by "
                                                "the pipeline shader. Pipeline shader requires the following "
@@ -7577,7 +7605,8 @@ void RenderingDevice::RaytracingListBindRaytracingPipeline(RaytracingListId list
     if (m_RaytracingList.state.layoutDefiningShader != pipeline->layoutDefiningShader) {
         // Shader changed, so descriptor sets may become incompatible.
 
-        const std::uint32_t pcount = static_cast<std::uint32_t>(pipeline->setFormats.size()); // Formats count in this pipeline.
+        const std::uint32_t pcount =
+            static_cast<std::uint32_t>(pipeline->setFormats.size()); // Formats count in this pipeline.
         m_RaytracingList.state.setCount = std::max(m_RaytracingList.state.setCount, pcount);
         const std::uint32_t *pformats = pipeline->setFormats.data(); // Pipeline set formats.
 
@@ -7690,9 +7719,8 @@ void RenderingDevice::RaytracingListSetPushConstant(RaytracingListId list, const
     m_RaytracingList.validation.pipelinePushConstantSupplied = true;
 }
 
-void RenderingDevice::RaytracingListTraceRays(RaytracingListId list, std::uint32_t raygenShaderIndex,
-                                              HitSbtId hitSbtId, std::uint32_t width, std::uint32_t height,
-                                              std::uint32_t depth) {
+void RenderingDevice::RaytracingListTraceRays(RaytracingListId list, std::uint32_t raygenShaderIndex, HitSbtId hitSbtId,
+                                              std::uint32_t width, std::uint32_t height, std::uint32_t depth) {
     RUNIC_ERR_RENDER_THREAD_GUARD();
 
     RUNIC_ERR_FAIL_COND(list != kRaytracingListId);
@@ -7831,7 +7859,8 @@ void RenderingDevice::RaytracingListEnd() {
 ComputeListId RenderingDevice::ComputeListBegin() {
     RUNIC_ERR_RENDER_THREAD_GUARD_V(kInvalidId);
 
-    RUNIC_ERR_FAIL_COND_V_MSG(m_ComputeList.active, kInvalidId, "Only one compute list can be active at the same time.");
+    RUNIC_ERR_FAIL_COND_V_MSG(m_ComputeList.active, kInvalidId,
+                              "Only one compute list can be active at the same time.");
     RUNIC_ERR_FAIL_COND_V_MSG(m_RaytracingList.active, kInvalidId,
                               "Only one raytracing list can be active at the same time.");
 
@@ -7862,7 +7891,8 @@ void RenderingDevice::ComputeListBindComputePipeline(ComputeListId list, Compute
     if (m_ComputeList.state.pipelineShader != pipeline->shader) {
         // Shader changed, so descriptor sets may become incompatible.
 
-        const std::uint32_t pcount = static_cast<std::uint32_t>(pipeline->setFormats.size()); // Formats count in this pipeline.
+        const std::uint32_t pcount =
+            static_cast<std::uint32_t>(pipeline->setFormats.size()); // Formats count in this pipeline.
         m_ComputeList.state.setCount = std::max(m_ComputeList.state.setCount, pcount);
         const std::uint32_t *pformats = pipeline->setFormats.data(); // Pipeline set formats.
 
@@ -7985,12 +8015,12 @@ void RenderingDevice::ComputeListDispatch(ComputeListId list, std::uint32_t xGro
     RUNIC_ERR_FAIL_COND(!m_ComputeList.active);
 
     // Godot checks these in its debug builds only (DEBUG_ENABLED); this port always does (D27).
-    RUNIC_ERR_FAIL_COND_MSG(xGroups == 0, "Dispatch amount of X compute groups (" + std::to_string(xGroups) +
-                                              ") is zero.");
-    RUNIC_ERR_FAIL_COND_MSG(zGroups == 0, "Dispatch amount of Z compute groups (" + std::to_string(zGroups) +
-                                              ") is zero.");
-    RUNIC_ERR_FAIL_COND_MSG(yGroups == 0, "Dispatch amount of Y compute groups (" + std::to_string(yGroups) +
-                                              ") is zero.");
+    RUNIC_ERR_FAIL_COND_MSG(xGroups == 0,
+                            "Dispatch amount of X compute groups (" + std::to_string(xGroups) + ") is zero.");
+    RUNIC_ERR_FAIL_COND_MSG(zGroups == 0,
+                            "Dispatch amount of Z compute groups (" + std::to_string(zGroups) + ") is zero.");
+    RUNIC_ERR_FAIL_COND_MSG(yGroups == 0,
+                            "Dispatch amount of Y compute groups (" + std::to_string(yGroups) + ") is zero.");
     RUNIC_ERR_FAIL_COND_MSG(xGroups > m_Driver->LimitGet(Limit::MaxComputeWorkgroupCountX),
                             "Dispatch amount of X compute groups (" + std::to_string(xGroups) +
                                 ") is larger than device limit (" +
@@ -8121,12 +8151,12 @@ void RenderingDevice::ComputeListDispatchThreads(ComputeListId list, std::uint32
     RUNIC_ERR_FAIL_COND(!m_ComputeList.active);
 
     // Godot checks these in its debug builds only (DEBUG_ENABLED); this port always does (D27).
-    RUNIC_ERR_FAIL_COND_MSG(xThreads == 0, "Dispatch amount of X compute threads (" + std::to_string(xThreads) +
-                                               ") is zero.");
-    RUNIC_ERR_FAIL_COND_MSG(yThreads == 0, "Dispatch amount of Y compute threads (" + std::to_string(yThreads) +
-                                               ") is zero.");
-    RUNIC_ERR_FAIL_COND_MSG(zThreads == 0, "Dispatch amount of Z compute threads (" + std::to_string(zThreads) +
-                                               ") is zero.");
+    RUNIC_ERR_FAIL_COND_MSG(xThreads == 0,
+                            "Dispatch amount of X compute threads (" + std::to_string(xThreads) + ") is zero.");
+    RUNIC_ERR_FAIL_COND_MSG(yThreads == 0,
+                            "Dispatch amount of Y compute threads (" + std::to_string(yThreads) + ") is zero.");
+    RUNIC_ERR_FAIL_COND_MSG(zThreads == 0,
+                            "Dispatch amount of Z compute threads (" + std::to_string(zThreads) + ") is zero.");
 
     RUNIC_ERR_FAIL_COND_MSG(!m_ComputeList.validation.pipelineActive,
                             "No compute pipeline was set before attempting to draw.");
@@ -8232,8 +8262,8 @@ void RenderingDevice::ComputeListDispatchIndirect(ComputeListId list, BufferId b
             // All good, see if this requires re-binding.
             if (i - lastSetIndex > 1) {
                 // If the descriptor sets are not contiguous, bind the previous ones and start a new batch.
-                m_DrawGraph.AddComputeListBindUniformSets(m_ComputeList.state.pipelineShaderDriverId, validDescriptorIds,
-                                                          firstSetIndex, validSetCount);
+                m_DrawGraph.AddComputeListBindUniformSets(m_ComputeList.state.pipelineShaderDriverId,
+                                                          validDescriptorIds, firstSetIndex, validSetCount);
 
                 firstSetIndex = i;
                 validSetCount = 1;
@@ -8430,7 +8460,8 @@ RenderingDevice::TransferWorker *RenderingDevice::AcquireTransferWorker(std::uin
             // A worker was picked, remove it from the available list.
             m_TransferWorkerPoolAvailableList.erase(m_TransferWorkerPoolAvailableList.begin() + availableListIndex);
         } else {
-            RUNIC_ASSERT_MSG(!transferWorkerPoolFull, "A transfer worker should never be created when the pool is full.");
+            RUNIC_ASSERT_MSG(!transferWorkerPoolFull,
+                             "A transfer worker should never be created when the pool is full.");
 
             // No existing worker was picked, we create a new one.
             const std::uint32_t transferWorkerIndex = m_TransferWorkerPoolSize;
@@ -8438,7 +8469,8 @@ RenderingDevice::TransferWorker *RenderingDevice::AcquireTransferWorker(std::uin
 
             transferWorker = new TransferWorker;
             transferWorker->commandFence = m_Driver->FenceCreate();
-            transferWorker->commandPool = m_Driver->CommandPoolCreate(m_TransferQueueFamily, CommandBufferType::Primary);
+            transferWorker->commandPool =
+                m_Driver->CommandPoolCreate(m_TransferQueueFamily, CommandBufferType::Primary);
             transferWorker->commandBuffer = m_Driver->CommandBufferCreate(transferWorker->commandPool);
             transferWorker->index = transferWorkerIndex;
             m_TransferWorkerPool[transferWorkerIndex] = transferWorker;
@@ -9549,10 +9581,10 @@ void RenderingDevice::ExecuteChainedCmds(bool presentSwapChain, DriverFenceId dr
             // Semaphores always need to be signaled if it's not the last command buffer.
         }
 
-        (void)m_Driver->CommandQueueExecuteAndPresent(
-            m_MainQueue, waitSemaphores, SpanOfOne(commandBuffer),
-            signalSemaphore ? SpanOfOne(signalSemaphore) : std::span<const DriverSemaphoreId>(), signalFence,
-            swapChains);
+        (void)m_Driver->CommandQueueExecuteAndPresent(m_MainQueue, waitSemaphores, SpanOfOne(commandBuffer),
+                                                      signalSemaphore ? SpanOfOne(signalSemaphore)
+                                                                      : std::span<const DriverSemaphoreId>(),
+                                                      signalFence, swapChains);
 
         // Make the next command buffer wait on the semaphore signaled by this one.
         waitSemaphores.resize(kChainedWaitSemaphores);
@@ -9581,8 +9613,8 @@ void RenderingDevice::ExecuteFrame(bool present) {
     if (frameCanPresent) {
         if (separatePresentQueue) {
             // Issue the presentation separately if the presentation queue is different from the main queue.
-            (void)m_Driver->CommandQueueExecuteAndPresent(m_PresentQueue, SpanOfOne(m_Frames[m_Frame].semaphore), {}, {},
-                                                          {}, m_Frames[m_Frame].swapChainsToPresent);
+            (void)m_Driver->CommandQueueExecuteAndPresent(m_PresentQueue, SpanOfOne(m_Frames[m_Frame].semaphore), {},
+                                                          {}, {}, m_Frames[m_Frame].swapChainsToPresent);
         }
 
         m_Frames[m_Frame].swapChainsToPresent.clear();
@@ -9608,7 +9640,8 @@ void RenderingDevice::StallForFrame(std::uint32_t frame) {
                 for (std::uint32_t j = 0; j < request.frameLocalCount; j++) {
                     const std::uint32_t localIndex = request.frameLocalIndex + j;
                     const BufferCopyRegion &region = m_Frames[frame].downloadBufferCopyRegions[localIndex];
-                    std::uint8_t *bufferData = m_Driver->BufferMap(m_Frames[frame].downloadBufferStagingBuffers[localIndex]);
+                    std::uint8_t *bufferData =
+                        m_Driver->BufferMap(m_Frames[frame].downloadBufferStagingBuffers[localIndex]);
                     std::memcpy(&packedByteArray[arrayOffset], &bufferData[region.dstOffset], region.size);
                     m_Driver->BufferUnmap(m_Frames[frame].downloadBufferStagingBuffers[localIndex]);
                     arrayOffset += static_cast<std::uint32_t>(region.size);
@@ -9627,8 +9660,8 @@ void RenderingDevice::StallForFrame(std::uint32_t frame) {
             RUNIC_RENDER_ZONE_GROUPED(profileZone, "flush asynchronous texture downloads");
             for (std::size_t i = 0; i < m_Frames[frame].downloadTextureGetDataRequests.size(); i++) {
                 const TextureGetDataRequest &request = m_Frames[frame].downloadTextureGetDataRequests[i];
-                const std::uint32_t textureSize =
-                    ImageFormatRequiredSize(request.format, request.width, request.height, request.depth, request.mipmaps);
+                const std::uint32_t textureSize = ImageFormatRequiredSize(request.format, request.width, request.height,
+                                                                          request.depth, request.mipmaps);
                 packedByteArray.resize(textureSize);
 
                 // Find the block size of the texture's format.
@@ -9642,7 +9675,8 @@ void RenderingDevice::StallForFrame(std::uint32_t frame) {
 
                 for (std::uint32_t j = 0; j < request.frameLocalCount; j++) {
                     const std::uint32_t localIndex = request.frameLocalIndex + j;
-                    const BufferTextureCopyRegion &region = m_Frames[frame].downloadBufferTextureCopyRegions[localIndex];
+                    const BufferTextureCopyRegion &region =
+                        m_Frames[frame].downloadBufferTextureCopyRegions[localIndex];
                     const std::uint32_t w = Stepify(request.width >> region.textureSubresource.mipmap, blockW);
                     const std::uint32_t h = Stepify(request.height >> region.textureSubresource.mipmap, blockH);
                     const std::uint32_t regionW =
@@ -10056,7 +10090,8 @@ Core::Result<void> RenderingDevice::Initialize(ContextDriver *context, WindowId 
 
     // Convert staging buffer size from MB.
     m_UploadStagingBuffers.maxSize = m_Spec.stagingBufferMaxSizeMb;
-    m_UploadStagingBuffers.maxSize = std::max<std::uint64_t>(kMinStagingBufferMaxSizeMb, m_UploadStagingBuffers.maxSize);
+    m_UploadStagingBuffers.maxSize =
+        std::max<std::uint64_t>(kMinStagingBufferMaxSizeMb, m_UploadStagingBuffers.maxSize);
     m_UploadStagingBuffers.maxSize *= kBytesPerMb;
     m_UploadStagingBuffers.maxSize = std::max<std::uint64_t>(
         m_UploadStagingBuffers.maxSize, std::uint64_t(m_UploadStagingBuffers.blockSize) * kMinStagingBlocks);

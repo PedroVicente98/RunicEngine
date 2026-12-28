@@ -15,17 +15,20 @@ const BakedVariant *BakedShader::Find(std::string_view defines) const {
     return found == variants.end() ? nullptr : &*found;
 }
 
-std::optional<ShaderSpec> BakedShader::Spec(std::string_view defines) const {
+std::optional<BakedShaderSource> BakedShader::Source(std::string_view defines) const {
     const BakedVariant *variant = Find(defines);
     if (variant == nullptr) {
         return std::nullopt;
     }
-    ShaderSpec spec;
+    BakedShaderSource source;
     for (const BakedStage &stage : variant->stages) {
-        spec.stages.push_back({stage.stage, stage.spirv});
+        ShaderStageSpirvData &data = source.stages.emplace_back();
+        data.shaderStage = stage.stage;
+        const auto *bytes = reinterpret_cast<const std::uint8_t *>(stage.spirv.data());
+        data.spirv.assign(bytes, bytes + stage.spirv.size_bytes());
     }
-    spec.name = std::format(kVariantNameFormat, name, defines);
-    return spec;
+    source.name = std::format(kVariantNameFormat, name, defines);
+    return source;
 }
 
 } // namespace Runic::Renderer

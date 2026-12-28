@@ -184,8 +184,8 @@ void MaterialStorage::Samplers::AppendUniforms(std::vector<Uniform> &uniforms, s
         for (int filter = FILTER_NEAREST; filter < FILTER_MAX; filter++) {
             Uniform uniform;
             uniform.binding = binding++;
-            uniform.type = UniformType::Sampler;
-            uniform.sampler = Get(TextureFilter(filter), repeat);
+            uniform.uniformType = UniformType::Sampler;
+            uniform.AppendId(Get(TextureFilter(filter), repeat));
             uniforms.push_back(uniform);
         }
     }
@@ -196,10 +196,14 @@ MaterialStorage::MaterialStorage(RenderDevice &device) : m_Device(device) {}
 MaterialStorage::~MaterialStorage() {
     for (auto &byFilter : m_Samplers.ids) {
         for (SamplerId sampler : byFilter) {
-            m_Device.Free(sampler);
+            if (sampler) {
+                m_Device.FreeRid(sampler);
+            }
         }
     }
-    m_Device.Free(m_GlobalShaderUniforms);
+    if (m_GlobalShaderUniforms) {
+        m_Device.FreeRid(m_GlobalShaderUniforms);
+    }
 }
 
 // samplers_rd_allocate with the project defaults: no mipmap bias, 4x anisotropy, linear mipmaps.
@@ -207,7 +211,7 @@ bool MaterialStorage::Initialize() {
     const float anisotropyMax = float(1 << kDefaultAnisotropyLevel);
     for (int i = FILTER_NEAREST; i < FILTER_MAX; i++) {
         for (int j = REPEAT_DISABLED; j < REPEAT_MAX; j++) {
-            SamplerSpec spec;
+            SamplerState spec;
             const bool linear =
                 i == FILTER_LINEAR || i == FILTER_LINEAR_WITH_MIPMAPS || i == FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC;
             spec.magFilter = spec.minFilter = linear ? SamplerFilter::Linear : SamplerFilter::Nearest;
@@ -225,16 +229,19 @@ bool MaterialStorage::Initialize() {
                                          : j == REPEAT_MIRROR ? SamplerRepeat::MirroredRepeat
                                                               : SamplerRepeat::ClampToEdge;
             spec.repeatU = spec.repeatV = spec.repeatW = repeat;
-            spec.name = kDefaultSamplerName;
-            m_Samplers.ids[i][j] = m_Device.CreateSampler(spec);
+            m_Samplers.ids[i][j] = m_Device.SamplerCreate(spec);
             if (!m_Samplers.ids[i][j]) {
                 return false;
             }
+            m_Device.SetResourceName(m_Samplers.ids[i][j], kDefaultSamplerName);
         }
     }
-    m_GlobalShaderUniforms = m_Device.CreateBuffer(
-        {kGlobalShaderUniformBytes, BufferUsage::Storage | BufferUsage::CopyTo, kGlobalShaderUniformsName, {}});
-    return static_cast<bool>(m_GlobalShaderUniforms);
+    m_GlobalShaderUniforms = m_Device.StorageBufferCreate(kGlobalShaderUniformBytes);
+    if (!m_GlobalShaderUniforms) {
+        return false;
+    }
+    m_Device.SetResourceName(m_GlobalShaderUniforms, kGlobalShaderUniformsName);
+    return true;
 }
 
 bool MaterialStorage::ParameterFits(const UniformNode &uniform, const ShaderValue &value) {

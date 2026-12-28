@@ -79,7 +79,7 @@ class EditorUILayer final : public Application::Layer {
     // The device and the main screen, made in OnAttach; null without a window or a Vulkan GPU. Panels draw scenes
     // with them (a viewport is a render target).
     Renderer::RenderDevice *Device() noexcept;
-    Renderer::ScreenId MainScreen() const noexcept;
+    Renderer::WindowId MainScreen() const noexcept; // the main window's (kMainWindowId; kInvalidWindowId without one)
     // A texture a panel shows with ImGui::Image: the value is its ImTextureID. The texture stays the caller's; call
     // ForgetTexture before freeing it.
     std::uint64_t ShowTexture(Renderer::TextureId texture);

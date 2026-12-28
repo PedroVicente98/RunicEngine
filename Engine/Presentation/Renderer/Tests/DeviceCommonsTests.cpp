@@ -133,7 +133,7 @@ TEST(DeviceCommons, TablesAndStatesAreGodots) {
     const PipelineDepthStencilState depth;
     EXPECT_EQ(depth.depthCompareOperator, CompareOp::Always);
     EXPECT_EQ(depth.frontOp.fail, StencilOp::Zero);
-    const SamplerSpec sampler;
+    const SamplerState sampler;
     EXPECT_EQ(sampler.borderColor, SamplerBorderColor::FloatOpaqueBlack);
     EXPECT_FALSE(sampler.unnormalizedUvw);
 }

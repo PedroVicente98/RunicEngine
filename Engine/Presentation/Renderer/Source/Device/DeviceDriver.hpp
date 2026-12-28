@@ -36,12 +36,16 @@
 // the native handles or addresses, and no call back into the device.
 
 #include "Basis.hpp"
+#include "PagedAllocator.hpp"
+#include "Rect2i.hpp"
 #include "RenderDeviceTypes.hpp"
 
 #include "Result.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <new>
 #include <span>
 #include <string>
 #include <string_view>
@@ -52,6 +56,30 @@ namespace Runic::Renderer::Detail {
 
 class ShaderContainer;
 class ShaderContainerFormat;
+
+// This helps using a single paged allocator for many resource types (Godot's VersatileResourceTemplate): one slot
+// holds the largest of the types, and each type is built in it and destroyed out of it.
+template <typename... ResourceTypes> struct VersatileResourceTemplate {
+    static constexpr std::size_t kResourceSizes[] = {sizeof(ResourceTypes)...};
+    static constexpr std::size_t kMaxResourceSize = std::max({sizeof(ResourceTypes)...});
+    // Godot's slot is bytes only; the alignment keeps every type's fields aligned whatever the sizes (a Runic
+    // addition: Godot's sizes happen to be multiples of their alignment).
+    alignas(ResourceTypes...) std::uint8_t data[kMaxResourceSize];
+
+    template <typename T> static T *Allocate(Core::PagedAllocator<VersatileResourceTemplate, true> &allocator) {
+        // A Runic check: a type larger than the slot would overflow it (Godot does not check).
+        static_assert(sizeof(T) <= kMaxResourceSize && alignof(T) <= alignof(VersatileResourceTemplate));
+        T *obj = reinterpret_cast<T *>(allocator.Allocate());
+        ::new (obj) T;
+        return obj;
+    }
+
+    template <typename T>
+    static void Free(Core::PagedAllocator<VersatileResourceTemplate, true> &allocator, T *object) {
+        object->~T();
+        allocator.Free(reinterpret_cast<VersatileResourceTemplate *>(object));
+    }
+};
 
 // A driver object: an opaque value only the driver reads (Vulkan's driver keeps a pointer or a Vulkan handle in it).
 // 0 is no object. Godot's ID and DEFINE_ID.
@@ -193,17 +221,6 @@ struct TextureCopyableLayout {
 
 // Godot's VertexAttributeBindingsMap.
 using VertexAttributeBindingsMap = std::unordered_map<std::uint32_t, VertexAttributeBinding>;
-
-// Godot's VertexAttribute as the driver takes it: binding kAttributeOwnBinding uses the attribute's index.
-inline constexpr std::uint32_t kAttributeOwnBinding = UINT32_MAX;
-struct DriverVertexAttribute {
-    std::uint32_t binding = kAttributeOwnBinding;
-    std::uint32_t location = 0;
-    std::uint32_t offset = 0;
-    DataFormat format = DataFormat::Undefined;
-    std::uint32_t stride = 0;
-    VertexFrequency frequency = VertexFrequency::Vertex;
-};
 
 // ---- barriers ----------------------------------------------------------------------------------------------------
 
@@ -370,13 +387,6 @@ struct BufferTextureCopyRegion {
     TextureSubresource textureSubresource;
     Math::IVec3 textureOffset{0};
     Math::IVec3 textureRegionSize{0};
-};
-
-// A pixel rectangle (Godot's Rect2i).
-struct PixelRect {
-    std::int32_t x = 0;
-    std::int32_t y = 0;
-    Extent size;
 };
 
 // ---- rendering ---------------------------------------------------------------------------------------------------
@@ -612,12 +622,12 @@ class DeviceDriver {
                                                 bool &rawReinterpretation) = 0;
 
     // ---- samplers ----
-    virtual DriverSamplerId SamplerCreate(const SamplerSpec &state) = 0;
+    virtual DriverSamplerId SamplerCreate(const SamplerState &state) = 0;
     virtual void SamplerFree(DriverSamplerId sampler) = 0;
     virtual bool SamplerIsFormatSupportedForFilter(DataFormat format, SamplerFilter filter) = 0;
 
     // ---- vertex arrays ----
-    virtual DriverVertexFormatId VertexFormatCreate(std::span<const DriverVertexAttribute> vertexAttribs,
+    virtual DriverVertexFormatId VertexFormatCreate(std::span<const VertexAttribute> vertexAttribs,
                                                     const VertexAttributeBindingsMap &vertexBindings) = 0;
     virtual void VertexFormatFree(DriverVertexFormatId vertexFormat) = 0;
 
@@ -760,15 +770,17 @@ class DeviceDriver {
 
     virtual void CommandBeginRenderPass(DriverCommandBufferId commandBuffer, DriverRenderPassId renderPass,
                                         DriverFramebufferId framebuffer, CommandBufferType commandBufferType,
-                                        const PixelRect &rect, std::span<const RenderPassClearValue> clearValues) = 0;
+                                        const Math::Rect2i &rect,
+                                        std::span<const RenderPassClearValue> clearValues) = 0;
     virtual void CommandEndRenderPass(DriverCommandBufferId commandBuffer) = 0;
     virtual void CommandNextRenderSubpass(DriverCommandBufferId commandBuffer, CommandBufferType commandBufferType) = 0;
     virtual void CommandRenderSetViewport(DriverCommandBufferId commandBuffer,
-                                          std::span<const PixelRect> viewports) = 0;
-    virtual void CommandRenderSetScissor(DriverCommandBufferId commandBuffer, std::span<const PixelRect> scissors) = 0;
+                                          std::span<const Math::Rect2i> viewports) = 0;
+    virtual void CommandRenderSetScissor(DriverCommandBufferId commandBuffer,
+                                         std::span<const Math::Rect2i> scissors) = 0;
     virtual void CommandRenderClearAttachments(DriverCommandBufferId commandBuffer,
                                                std::span<const AttachmentClear> attachmentClears,
-                                               std::span<const PixelRect> rects) = 0;
+                                               std::span<const Math::Rect2i> rects) = 0;
 
     virtual void CommandBindRenderPipeline(DriverCommandBufferId commandBuffer, DriverPipelineId pipeline) = 0;
     virtual void CommandBindRenderUniformSets(DriverCommandBufferId commandBuffer,

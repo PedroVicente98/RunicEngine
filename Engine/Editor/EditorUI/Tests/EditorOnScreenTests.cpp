@@ -151,11 +151,15 @@ TEST_F(EditorOnScreen, DrawsTheShellWithTheValidationLayerSilent) {
         GTEST_SKIP() << skipReason;
     }
     ASSERT_NE(layer.Device(), nullptr);
+    EXPECT_EQ(layer.MainScreen(), Renderer::kMainWindowId);
+    const std::uint64_t framesBefore = layer.Device()->GetFramesDrawn();
     RunFrames(layer, 4);
     EXPECT_EQ(layer.LastFrame().panelsDrawn, 1u);
     EXPECT_EQ(layer.LastFrame().viewports, 1u);
-    EXPECT_GT(layer.LastFrame().drawCommands, 0u);
-    EXPECT_GE(layer.Device()->GetScreenInfo(layer.MainScreen()).presents, 4u);
+    EXPECT_GT(layer.LastFrame().drawCommands, 0u); // counted only when the screen was prepared and drawn
+    // One swap_buffers a frame, and the frame Godot flushes and begins when the first ScreenPrepareForDrawing makes
+    // the swap chain's images.
+    EXPECT_EQ(layer.Device()->GetFramesDrawn() - framesBefore, 4u + 1u);
     EXPECT_FALSE(layer.MultiViewportActive()); // the offscreen driver places no windows
     ExpectValidationClean(layer);
     layer.OnDetach();
@@ -168,13 +172,15 @@ TEST_F(EditorOnScreen, APanelShowsARenderTarget) {
     if (!Attach(layer) && Skip()) {
         GTEST_SKIP() << skipReason;
     }
-    Renderer::TextureSpec target;
+    Renderer::TextureFormat target;
     target.format = Renderer::DataFormat::R8G8B8A8Unorm;
-    target.size = {64, 64};
-    target.usage = Renderer::TextureUsage::Sampling | Renderer::TextureUsage::ColorAttachment;
-    target.name = "engine:test_render_target";
-    const Renderer::TextureId texture = layer.Device()->CreateTexture(target);
+    target.width = 64;
+    target.height = 64;
+    target.usageBits =
+        Renderer::TextureUsageBits(Renderer::TextureUsage::Sampling | Renderer::TextureUsage::ColorAttachment);
+    const Renderer::TextureId texture = layer.Device()->TextureCreate(target, Renderer::TextureView());
     ASSERT_TRUE(texture);
+    layer.Device()->SetResourceName(texture, "engine:test_render_target");
     shown = layer.ShowTexture(texture);
     ASSERT_NE(shown, 0u);
     RunFrames(layer, 3);
@@ -183,7 +189,7 @@ TEST_F(EditorOnScreen, APanelShowsARenderTarget) {
     EXPECT_GT(layer.LastFrame().drawCommands, 1u); // the text and the image
     layer.ForgetTexture(shown);
     shown = 0;
-    layer.Device()->Free(texture);
+    layer.Device()->FreeRid(texture);
     RunFrames(layer, 1);
     ExpectValidationClean(layer);
     layer.OnDetach();

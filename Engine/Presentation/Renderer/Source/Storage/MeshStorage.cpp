@@ -56,6 +56,8 @@ constexpr std::uint32_t kPositionBinding = 0;
 constexpr std::uint32_t kNormalTangentBinding = 1;
 constexpr std::uint32_t kUvBinding = 2;
 constexpr std::uint32_t kColorBinding = 3;
+constexpr std::uint32_t kAttributeOffset = 0; // each attribute has a buffer of its own
+constexpr std::uint32_t kFirstIndex = 0;
 constexpr std::size_t kTriangleCorners = 3;
 constexpr std::uint32_t kLineCorners = 2;
 constexpr std::uint32_t kWhite = 0xFFFFFFFFu; // RGBA8, every channel at its top
@@ -69,9 +71,6 @@ std::uint16_t Unorm16(float value) {
     return static_cast<std::uint16_t>(std::clamp(value * kUnorm16Max, 0.0f, kUnorm16Max));
 }
 
-template <class T> std::span<const std::byte> Bytes(const std::vector<T> &values) {
-    return std::as_bytes(std::span(values));
-}
 
 // The tangent Godot makes for a vertex without one: any vector at right angles to the normal.
 Math::Vec4 MadeTangent(const Math::Vec3 &normal) {
@@ -94,15 +93,21 @@ std::array<std::uint16_t, 4> EncodeNormalTangent(const Math::Vec3 &normal, const
 
 } // namespace
 
+// A vertex buffer of values, named for debug tools.
+BufferId MeshStorage::CreateVertexBuffer(std::span<const std::uint8_t> bytes, const char *name) {
+    const BufferId buffer = m_Device.VertexBufferCreate(static_cast<std::uint32_t>(bytes.size()), bytes);
+    if (buffer) {
+        m_Device.SetResourceName(buffer, name);
+    }
+    return buffer;
+}
+
 MeshStorage::MeshStorage(RenderDevice &device) : m_Device(device) {
     const std::array<std::uint16_t, 4> normal = EncodeNormalTangent(kDefaultNormal, MadeTangent(kDefaultNormal));
-    m_Defaults.normalTangent = m_Device.CreateBuffer(
-        {sizeof(normal), BufferUsage::Vertex, kDefaultNormalName, std::as_bytes(std::span(normal))});
+    m_Defaults.normalTangent = CreateVertexBuffer(BytesOf(normal), kDefaultNormalName);
     const std::array<float, 2> uv{};
-    m_Defaults.uv =
-        m_Device.CreateBuffer({sizeof(uv), BufferUsage::Vertex, kDefaultUvName, std::as_bytes(std::span(uv))});
-    m_Defaults.color = m_Device.CreateBuffer(
-        {sizeof(kWhite), BufferUsage::Vertex, kDefaultColorName, std::as_bytes(std::span(&kWhite, 1))});
+    m_Defaults.uv = CreateVertexBuffer(BytesOf(uv), kDefaultUvName);
+    m_Defaults.color = CreateVertexBuffer(BytesOfValue(kWhite), kDefaultColorName);
 }
 
 MeshStorage::~MeshStorage() {
@@ -111,18 +116,22 @@ MeshStorage::~MeshStorage() {
             FreeSurface(surface);
         }
     });
-    m_Device.Free(m_Defaults.normalTangent);
-    m_Device.Free(m_Defaults.uv);
-    m_Device.Free(m_Defaults.color);
+    for (const BufferId buffer : {m_Defaults.normalTangent, m_Defaults.uv, m_Defaults.color}) {
+        if (buffer) {
+            m_Device.FreeRid(buffer);
+        }
+    }
 }
 
 void MeshStorage::FreeSurface(Surface &surface) {
-    m_Device.Free(surface.positions);
-    m_Device.Free(surface.normalTangents);
-    m_Device.Free(surface.uvs);
-    m_Device.Free(surface.indices);
-    if (!surface.constantColor) {
-        m_Device.Free(surface.colors);
+    // The index array goes with its index buffer (Godot frees a buffer's dependents).
+    for (const BufferId buffer : {surface.positions, surface.normalTangents, surface.uvs, surface.indices}) {
+        if (buffer) {
+            m_Device.FreeRid(buffer);
+        }
+    }
+    if (!surface.constantColor && surface.colors) {
+        m_Device.FreeRid(surface.colors);
     }
 }
 
@@ -155,9 +164,7 @@ MeshId MeshStorage::CreateMesh(std::span<const MeshSurfaceData> surfaces) {
             aabb = aabb.Expanded(p);
         }
         surface.aabb = aabb;
-        surface.positions =
-            m_Device.CreateBuffer({positions.size() * sizeof(float), BufferUsage::Vertex | BufferUsage::CopyTo,
-                                   kMeshPositionsName, Bytes(positions)});
+        surface.positions = CreateVertexBuffer(BytesOf(positions), kMeshPositionsName);
 
         // ARRAY_NORMAL and ARRAY_TANGENT: octahedral, 16 bits a component.
         std::vector<std::uint16_t> normalTangents;
@@ -170,9 +177,7 @@ MeshId MeshStorage::CreateMesh(std::span<const MeshSurfaceData> surfaces) {
             const std::array<std::uint16_t, 4> encodedVertex = EncodeNormalTangent(normal, tangent);
             normalTangents.insert(normalTangents.end(), encodedVertex.begin(), encodedVertex.end());
         }
-        surface.normalTangents = m_Device.CreateBuffer({normalTangents.size() * sizeof(std::uint16_t),
-                                                        BufferUsage::Vertex | BufferUsage::CopyTo,
-                                                        kMeshNormalsAndTangentsName, Bytes(normalTangents)});
+        surface.normalTangents = CreateVertexBuffer(BytesOf(normalTangents), kMeshNormalsAndTangentsName);
 
         // ARRAY_TEX_UV.
         std::vector<float> uvs;
@@ -183,8 +188,7 @@ MeshId MeshStorage::CreateMesh(std::span<const MeshSurfaceData> surfaces) {
         for (const Math::Vec2 &uv : data.uvs) {
             uvs.insert(uvs.end(), {uv.x, uv.y});
         }
-        surface.uvs = m_Device.CreateBuffer(
-            {uvs.size() * sizeof(float), BufferUsage::Vertex | BufferUsage::CopyTo, kMeshUvsName, Bytes(uvs)});
+        surface.uvs = CreateVertexBuffer(BytesOf(uvs), kMeshUvsName);
 
         // ARRAY_INDEX (the vertices in order when there is none).
         std::vector<std::uint32_t> indices(data.indices.begin(), data.indices.end());
@@ -199,16 +203,16 @@ MeshId MeshStorage::CreateMesh(std::span<const MeshSurfaceData> surfaces) {
         if (count <= kMaxUint16Vertices) {
             surface.indexFormat = IndexFormat::Uint16;
             const std::vector<std::uint16_t> narrow(indices.begin(), indices.end());
-            surface.indices =
-                m_Device.CreateBuffer({narrow.size() * sizeof(std::uint16_t), BufferUsage::Index | BufferUsage::CopyTo,
-                                       kMeshIndicesName, Bytes(narrow)});
+            surface.indices = m_Device.IndexBufferCreate(surface.indexCount, surface.indexFormat, BytesOf(narrow));
         } else {
             surface.indexFormat = IndexFormat::Uint32;
-            surface.indices =
-                m_Device.CreateBuffer({indices.size() * sizeof(std::uint32_t), BufferUsage::Index | BufferUsage::CopyTo,
-                                       kMeshIndicesName, Bytes(indices)});
+            surface.indices = m_Device.IndexBufferCreate(surface.indexCount, surface.indexFormat, BytesOf(indices));
         }
-        const bool created = surface.positions && surface.normalTangents && surface.uvs && surface.indices;
+        if (surface.indices) {
+            m_Device.SetResourceName(surface.indices, kMeshIndicesName);
+            surface.indexArray = m_Device.IndexArrayCreate(surface.indices, kFirstIndex, surface.indexCount);
+        }
+        const bool created = surface.positions && surface.normalTangents && surface.uvs && surface.indexArray;
         mesh.surfaces.push_back(surface);
         if (!created) {
             failed = true;
@@ -233,17 +237,24 @@ void MeshStorage::Free(MeshId id) {
     }
 }
 
-VertexLayout MeshStorage::SurfaceLayout(const Surface &surface) {
-    VertexLayout layout;
-    layout.attributes = {
-        {kVertexLocation, DataFormat::R32G32B32Sfloat, 0, kPositionBinding, kPositionStride},
-        {kNormalTangentLocation, DataFormat::R16G16B16A16Unorm, 0, kNormalTangentBinding,
-         surface.constantNormal ? kConstantStride : kNormalTangentStride},
-        {kUvLocation, DataFormat::R32G32Sfloat, 0, kUvBinding, surface.constantUv ? kConstantStride : kUvStride},
-        {kColorLocation, DataFormat::R8G8B8A8Unorm, 0, kColorBinding,
-         surface.constantColor ? kConstantStride : kColorStride},
+std::vector<VertexAttribute> MeshStorage::SurfaceAttributes(const Surface &surface) {
+    const auto attribute = [](std::uint32_t binding, std::uint32_t location, DataFormat format, std::uint32_t stride) {
+        VertexAttribute a;
+        a.binding = binding;
+        a.location = location;
+        a.offset = kAttributeOffset;
+        a.format = format;
+        a.stride = stride;
+        return a;
     };
-    return layout;
+    return {
+        attribute(kPositionBinding, kVertexLocation, DataFormat::R32G32B32Sfloat, kPositionStride),
+        attribute(kNormalTangentBinding, kNormalTangentLocation, DataFormat::R16G16B16A16Unorm,
+                  surface.constantNormal ? kConstantStride : kNormalTangentStride),
+        attribute(kUvBinding, kUvLocation, DataFormat::R32G32Sfloat, surface.constantUv ? kConstantStride : kUvStride),
+        attribute(kColorBinding, kColorLocation, DataFormat::R8G8B8A8Unorm,
+                  surface.constantColor ? kConstantStride : kColorStride),
+    };
 }
 
 std::uint32_t MeshStorage::PrimitiveCount(const Surface &surface) {

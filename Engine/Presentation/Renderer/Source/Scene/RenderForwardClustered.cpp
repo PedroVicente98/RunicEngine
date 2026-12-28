@@ -319,17 +319,18 @@ constexpr float kUnshadedAmbient = 1.0f; // the unshaded view mode's ambient lig
 const Math::Vec3 kOverdrawBackground{0.0f};
 constexpr bool kOpaqueElements = false; // DrawList's transparent: the opaque passes' pipelines
 constexpr bool kTransparentElements = true;
-constexpr float kTransparent = 0.0f;  // the tonemapper's clear (every pixel is drawn over)
 constexpr float kUnitAabbSize = 1.0f; // uncompressed vertices: the unit box
 constexpr std::uint32_t kNoUvOffset = 0;
 constexpr std::uint32_t kNoMotionVectors = 0;    // no multimesh motion vector offsets
 const Math::Vec3 kLightBasisZ{0.0f, 0.0f, 1.0f}; // a light shines along its basis' -Z; the shader takes +Z
 
 // Buffer sizes: the scene's storage buffers Stage A fills with nothing.
-constexpr std::uint64_t kEmptyStorageBytes = 256;
-constexpr std::uint64_t kSdfgiUboBytes = 496;       // the SDFGI block's std140 size
-constexpr std::uint64_t kVoxelGiUboBytes = 8 * 112; // MAX_VOXEL_GI_INSTANCES VoxelGIData
+constexpr std::uint32_t kEmptyStorageBytes = 256;
+constexpr std::uint32_t kSdfgiUboBytes = 496;       // the SDFGI block's std140 size
+constexpr std::uint32_t kVoxelGiUboBytes = 8 * 112; // MAX_VOXEL_GI_INSTANCES VoxelGIData
 constexpr std::uint64_t kMinInstanceCount = 16;
+constexpr std::uint32_t kColorPassColorAttachments = 1; // the scene color (Stage A keeps no separate specular)
+constexpr std::uint32_t kDepthPassColorAttachments = 0;
 constexpr std::uint32_t kLightmapTextureCount = 16; // MAX_LIGHTMAP_TEXTURES * 2
 constexpr std::uint32_t kVoxelGiTextureCount = 8;   // MAX_VOXEL_GI_INSTANCES
 
@@ -340,7 +341,7 @@ constexpr std::uint32_t kDfgSet = 0;
 constexpr std::uint32_t kDfgBinding = 0;
 constexpr std::uint32_t kDfgGroupsDeep = 1; // a 2D texture: one layer of groups
 
-constexpr std::uint32_t kTonemapVertexCount = 3; // one triangle covers the screen
+constexpr std::uint32_t kTonemapVertexCount = 3; // one triangle covers the screen (procedural vertices)
 constexpr std::uint32_t kTonemapperLinear = 0;
 constexpr std::uint32_t kTonemapFlagConvertToSrgb = 1u << 6;
 constexpr std::uint32_t kTonemapSourceSet = 0;
@@ -405,62 +406,50 @@ enum RenderPassBinding : std::uint32_t {
     kPassSscs = 37, // 4.8: the screen-space contact shadows
 };
 
-template <class T> std::span<const std::byte> Bytes(const T &value) { return std::as_bytes(std::span(&value, 1)); }
-
 Uniform BufferUniform(std::uint32_t binding, UniformType type, BufferId buffer) {
     Uniform u;
     u.binding = binding;
-    u.type = type;
-    u.buffer = buffer;
+    u.uniformType = type;
+    u.AppendId(buffer);
     return u;
 }
 
 Uniform TextureUniform(std::uint32_t binding, TextureId texture) {
     Uniform u;
     u.binding = binding;
-    u.type = UniformType::Texture;
-    u.textures = {texture};
+    u.uniformType = UniformType::Texture;
+    u.AppendId(texture);
     return u;
 }
 
 Uniform TexturesUniform(std::uint32_t binding, TextureId texture, std::uint32_t count) {
     Uniform u;
     u.binding = binding;
-    u.type = UniformType::Texture;
-    u.textures.assign(count, texture);
+    u.uniformType = UniformType::Texture;
+    for (std::uint32_t i = 0; i < count; i++) {
+        u.AppendId(texture);
+    }
     return u;
 }
 
 Uniform SamplerUniform(std::uint32_t binding, SamplerId sampler) {
     Uniform u;
     u.binding = binding;
-    u.type = UniformType::Sampler;
-    u.sampler = sampler;
+    u.uniformType = UniformType::Sampler;
+    u.AppendId(sampler);
     return u;
 }
 
+// Godot's UNIFORM_TYPE_SAMPLER_WITH_TEXTURE takes the sampler, then the texture.
 Uniform SamplerTextureUniform(std::uint32_t binding, SamplerId sampler, TextureId texture) {
     Uniform u;
     u.binding = binding;
-    u.type = UniformType::SamplerWithTexture;
-    u.samplers = {sampler};
-    u.textures = {texture};
+    u.uniformType = UniformType::SamplerWithTexture;
+    u.AppendId(sampler);
+    u.AppendId(texture);
     return u;
 }
 
-// uniform_set_create keeps the uniforms the shader declares in the set and ignores the rest.
-UniformSetId CreateSet(RenderDevice &device, std::vector<Uniform> uniforms, ShaderId shader, std::uint32_t set) {
-    const ShaderLayout layout = device.GetShaderLayout(shader);
-    if (set >= layout.uniformSets.size()) {
-        return {};
-    }
-    const std::vector<UniformBinding> &declared = layout.uniformSets[set];
-    std::erase_if(uniforms, [&](const Uniform &u) {
-        return std::none_of(declared.begin(), declared.end(),
-                            [&](const UniformBinding &b) { return b.binding == u.binding; });
-    });
-    return device.CreateUniformSet(uniforms, shader, set);
-}
 
 // Math::division_round_up.
 std::uint32_t DivideRoundUp(std::uint32_t value, std::uint32_t divisor) { return (value + divisor - 1) / divisor; }
@@ -487,11 +476,11 @@ struct RenderForwardClustered::Pass {
     std::uint64_t clusterBytes = 0;
     UniformSetId renderPassSet;
     void Free(RenderDevice &device) {
-        device.Free(renderPassSet);
-        device.Free(cluster);
-        device.Free(instances);
-        device.Free(implementationUbo);
-        device.Free(sceneUbo);
+        FreeRidIfValid(device, renderPassSet); // before what it uses
+        FreeRidIfValid(device, cluster);
+        FreeRidIfValid(device, instances);
+        FreeRidIfValid(device, implementationUbo);
+        FreeRidIfValid(device, sceneUbo);
     }
 };
 
@@ -505,11 +494,11 @@ struct RenderForwardClustered::RenderBuffers {
     FramebufferId colorFramebuffer;
     UniformSetId tonemapSource;
     void Free(RenderDevice &device) {
-        device.Free(tonemapSource);
-        device.Free(colorFramebuffer);
-        device.Free(depthFramebuffer);
-        device.Free(depth);
-        device.Free(color);
+        FreeRidIfValid(device, tonemapSource); // the set and the framebuffers before their textures
+        FreeRidIfValid(device, colorFramebuffer);
+        FreeRidIfValid(device, depthFramebuffer);
+        FreeRidIfValid(device, depth);
+        FreeRidIfValid(device, color);
     }
 };
 
@@ -530,7 +519,7 @@ struct RenderForwardClustered::Impl {
     UniformSetId baseSet;
 
     ShaderId tonemapShader;
-    RenderPipelineId tonemapPipeline;
+    std::unordered_map<FramebufferFormatId, RenderPipelineId> tonemapPipelines; // PipelineCacheRD's, by format
     std::array<UniformSetId, kTonemapSetCount> tonemapSets{}; // set 0 is per render target
 
     Pass depthPass; // the depth prepass and the opaque pass share its instances and clusters
@@ -538,7 +527,7 @@ struct RenderForwardClustered::Impl {
     Pass alphaPass;
     std::vector<Pass> shadowPasses;
 
-    std::unordered_map<std::uint64_t, RenderBuffers> buffers; // by render target color texture
+    std::unordered_map<TextureId, RenderBuffers> buffers; // by render target color texture
     std::array<float, kKernelSize> directionalPenumbraKernel{};
     std::array<float, kKernelSize> directionalSoftKernel{};
     std::array<float, kKernelSize> penumbraKernel{};
@@ -561,23 +550,25 @@ RenderForwardClustered::~RenderForwardClustered() {
     d.opaquePass.Free(m_Device);
     d.alphaPass.Free(m_Device);
     d.depthPass.Free(m_Device);
-    for (UniformSetId set : d.tonemapSets) {
-        m_Device.Free(set);
+    for (UniformSetId &set : d.tonemapSets) {
+        FreeRidIfValid(m_Device, set);
     }
-    m_Device.Free(d.tonemapPipeline);
-    m_Device.Free(d.tonemapShader);
-    m_Device.Free(d.baseSet);
-    m_Device.Free(d.voxelGiUbo);
-    m_Device.Free(d.sdfgiUbo);
-    m_Device.Free(d.directionalLights);
-    m_Device.Free(d.emptyStorage);
-    m_Device.Free(d.shadowSampler);
-    m_Device.Free(d.directionalShadowFramebuffer);
-    m_Device.Free(d.directionalShadowAtlas);
-    m_Device.Free(d.dfgSet);
-    m_Device.Free(d.dfgPipeline);
-    m_Device.Free(d.dfgShader);
-    m_Device.Free(d.dfg);
+    for (auto &[format, pipeline] : d.tonemapPipelines) {
+        FreeRidIfValid(m_Device, pipeline);
+    }
+    FreeRidIfValid(m_Device, d.tonemapShader);
+    FreeRidIfValid(m_Device, d.baseSet);
+    FreeRidIfValid(m_Device, d.voxelGiUbo);
+    FreeRidIfValid(m_Device, d.sdfgiUbo);
+    FreeRidIfValid(m_Device, d.directionalLights);
+    FreeRidIfValid(m_Device, d.emptyStorage);
+    FreeRidIfValid(m_Device, d.shadowSampler);
+    FreeRidIfValid(m_Device, d.directionalShadowFramebuffer);
+    FreeRidIfValid(m_Device, d.directionalShadowAtlas);
+    FreeRidIfValid(m_Device, d.dfgSet);
+    FreeRidIfValid(m_Device, d.dfgPipeline);
+    FreeRidIfValid(m_Device, d.dfgShader);
+    FreeRidIfValid(m_Device, d.dfg);
 }
 
 Core::Result<void> RenderForwardClustered::Initialize() {
@@ -591,23 +582,29 @@ Core::Result<void> RenderForwardClustered::Initialize() {
 
     // DFG LUT: integrate_dfg.glsl into a 128 x 128 RG16F texture (RGBA16F until 4.8), once.
     {
-        TextureSpec spec;
-        spec.format = DataFormat::R16G16Sfloat;
-        spec.size = {kDfgSize, kDfgSize};
-        spec.usage = TextureUsage::Sampling | TextureUsage::Storage;
-        spec.name = kDFGLookupName;
-        d.dfg = m_Device.CreateTexture(spec);
-        const std::optional<ShaderSpec> shader = kIntegrateDfg.Spec();
-        d.dfgShader = shader ? m_Device.CreateShader(*shader) : ShaderId{};
+        TextureFormat format;
+        format.format = DataFormat::R16G16Sfloat;
+        format.width = kDfgSize;
+        format.height = kDfgSize;
+        format.usageBits = TextureUsageBits(TextureUsage::Sampling | TextureUsage::Storage);
+        d.dfg = m_Device.TextureCreate(format, TextureView());
+        if (d.dfg) {
+            m_Device.SetResourceName(d.dfg, kDFGLookupName);
+        }
+        const std::optional<BakedShaderSource> shader = kIntegrateDfg.Source();
+        d.dfgShader = shader ? m_Device.ShaderCreateFromSpirv(shader->stages, shader->name) : ShaderId{};
         if (!d.dfg || !d.dfgShader) {
             return Core::Fail("the DFG lookup texture or its shader");
         }
-        d.dfgPipeline = m_Device.CreateComputePipeline({d.dfgShader, kIntegrateDFGName, {}});
+        d.dfgPipeline = m_Device.ComputePipelineCreate(d.dfgShader);
+        if (d.dfgPipeline) {
+            m_Device.SetResourceName(d.dfgPipeline, kIntegrateDFGName);
+        }
         Uniform image;
         image.binding = kDfgBinding;
-        image.type = UniformType::StorageImage;
-        image.texture = d.dfg;
-        d.dfgSet = m_Device.CreateUniformSet(std::span(&image, 1), d.dfgShader, kDfgSet);
+        image.uniformType = UniformType::StorageImage;
+        image.AppendId(d.dfg);
+        d.dfgSet = m_Device.UniformSetCreate(SpanOfOne(image), d.dfgShader, kDfgSet);
         if (!d.dfgPipeline || !d.dfgSet) {
             return Core::Fail("the DFG pipeline or its uniform set");
         }
@@ -621,23 +618,29 @@ Core::Result<void> RenderForwardClustered::Initialize() {
 
     // The directional shadow atlas (16-bit depth) and the shadow sampler.
     {
-        TextureSpec spec;
-        spec.format = DataFormat::D16Unorm;
-        spec.size = {SceneCull::kDirectionalShadowSize, SceneCull::kDirectionalShadowSize};
-        spec.usage = TextureUsage::Sampling | TextureUsage::DepthStencilAttachment;
-        spec.name = kDirectionalShadowAtlasName;
-        d.directionalShadowAtlas = m_Device.CreateTexture(spec);
-        d.directionalShadowFramebuffer =
-            d.directionalShadowAtlas ? m_Device.CreateFramebuffer({{d.directionalShadowAtlas}, kDirectionalShadowName})
-                                     : FramebufferId{};
+        TextureFormat format;
+        format.format = DataFormat::D16Unorm;
+        format.width = SceneCull::kDirectionalShadowSize;
+        format.height = SceneCull::kDirectionalShadowSize;
+        format.usageBits = TextureUsageBits(TextureUsage::Sampling | TextureUsage::DepthStencilAttachment);
+        d.directionalShadowAtlas = m_Device.TextureCreate(format, TextureView());
+        if (d.directionalShadowAtlas) {
+            m_Device.SetResourceName(d.directionalShadowAtlas, kDirectionalShadowAtlasName);
+            d.directionalShadowFramebuffer = m_Device.FramebufferCreate({d.directionalShadowAtlas});
+        }
+        if (d.directionalShadowFramebuffer) {
+            m_Device.SetResourceName(d.directionalShadowFramebuffer, kDirectionalShadowName);
+        }
         // SceneShaderForwardClustered's shadow sampler (the one the base set binds): linear, so the
         // hardware filters the comparison (2 x 2 PCF).
-        SamplerSpec sampler;
+        SamplerState sampler;
         sampler.magFilter = sampler.minFilter = SamplerFilter::Linear;
         sampler.enableCompare = true;
         sampler.compareOp = CompareOp::Greater;
-        sampler.name = kShadowSamplerName;
-        d.shadowSampler = m_Device.CreateSampler(sampler);
+        d.shadowSampler = m_Device.SamplerCreate(sampler);
+        if (d.shadowSampler) {
+            m_Device.SetResourceName(d.shadowSampler, kShadowSamplerName);
+        }
         if (!d.directionalShadowFramebuffer || !d.shadowSampler) {
             return Core::Fail("the directional shadow atlas or the shadow sampler");
         }
@@ -645,20 +648,19 @@ Core::Result<void> RenderForwardClustered::Initialize() {
 
     // _update_render_base_uniform_set.
     {
-        const std::vector<std::byte> zeros(kEmptyStorageBytes);
-        d.emptyStorage = m_Device.CreateBuffer(
-            {kEmptyStorageBytes, BufferUsage::Storage | BufferUsage::CopyTo, kEmptySceneDataName, zeros});
-        d.directionalLights = m_Device.CreateBuffer({SceneCull::kMaxDirectionalLights * kDirectionalLightDataBytes,
-                                                     BufferUsage::Uniform | BufferUsage::CopyTo,
-                                                     kDirectionalLightsName,
-                                                     {}});
-        d.sdfgiUbo =
-            m_Device.CreateBuffer({kSdfgiUboBytes, BufferUsage::Uniform | BufferUsage::CopyTo, kSDFGIName, {}});
-        d.voxelGiUbo =
-            m_Device.CreateBuffer({kVoxelGiUboBytes, BufferUsage::Uniform | BufferUsage::CopyTo, kVoxelGIName, {}});
+        const std::vector<std::uint8_t> zeros(kEmptyStorageBytes);
+        d.emptyStorage = m_Device.StorageBufferCreate(kEmptyStorageBytes, zeros);
+        d.directionalLights =
+            m_Device.UniformBufferCreate(std::uint32_t(SceneCull::kMaxDirectionalLights * kDirectionalLightDataBytes));
+        d.sdfgiUbo = m_Device.UniformBufferCreate(kSdfgiUboBytes);
+        d.voxelGiUbo = m_Device.UniformBufferCreate(kVoxelGiUboBytes);
         if (!d.emptyStorage || !d.directionalLights || !d.sdfgiUbo || !d.voxelGiUbo) {
             return Core::Fail("the scene's base buffers");
         }
+        m_Device.SetResourceName(d.emptyStorage, kEmptySceneDataName);
+        m_Device.SetResourceName(d.directionalLights, kDirectionalLightsName);
+        m_Device.SetResourceName(d.sdfgiUbo, kSDFGIName);
+        m_Device.SetResourceName(d.voxelGiUbo, kVoxelGIName);
         const TextureId white = m_Textures.Default(TextureStorage::DEFAULT_WHITE);
         const TextureId black = m_Textures.Default(TextureStorage::DEFAULT_BLACK);
         std::vector<Uniform> uniforms = {
@@ -684,46 +686,40 @@ Core::Result<void> RenderForwardClustered::Initialize() {
             TextureUniform(kBaseLtcLut2, white),
             TextureUniform(kBaseAreaLightAtlas, black),
         };
-        d.baseSet = CreateSet(m_Device, std::move(uniforms),
-                              m_SceneShader.DefaultShader()->shaders[SceneShader::PIPELINE_VERSION_COLOR_PASS],
-                              SceneShader::kSceneUniformSet);
+        d.baseSet = m_Device.UniformSetCreate(
+            uniforms, m_SceneShader.DefaultShader()->shaders[SceneShader::PIPELINE_VERSION_COLOR_PASS],
+            SceneShader::kSceneUniformSet);
         if (!d.baseSet) {
             return Core::Fail("the scene's base uniform set");
         }
     }
 
-    // The tonemapper: its pipeline into an RGBA8 target and the sets that do not change.
+    // The tonemapper: its shader and the sets that do not change (its pipelines are made per target format).
     {
-        const std::optional<ShaderSpec> shader = kTonemap.Spec();
-        d.tonemapShader = shader ? m_Device.CreateShader(*shader) : ShaderId{};
+        const std::optional<BakedShaderSource> shader = kTonemap.Source();
+        d.tonemapShader = shader ? m_Device.ShaderCreateFromSpirv(shader->stages, shader->name) : ShaderId{};
         if (!d.tonemapShader) {
             return Core::Fail("the tonemapper's shader");
         }
-        RenderPipelineSpec spec;
-        spec.shader = d.tonemapShader;
-        spec.framebufferFormat = {{DataFormat::R8G8B8A8Unorm}, DataFormat::Undefined};
-        spec.name = kTonemapName;
-        d.tonemapPipeline = m_Device.CreateRenderPipeline(spec);
         const SamplerId linearClamp = samplers.Get(MaterialStorage::FILTER_LINEAR, MaterialStorage::REPEAT_DISABLED);
         const SamplerId linearMipmapClamp =
             samplers.Get(MaterialStorage::FILTER_LINEAR_WITH_MIPMAPS, MaterialStorage::REPEAT_DISABLED);
-        d.tonemapSets[kTonemapExposureSet] = CreateSet(
-            m_Device,
-            {SamplerTextureUniform(kFirstBinding, linearClamp, m_Textures.Default(TextureStorage::DEFAULT_WHITE))},
-            d.tonemapShader, kTonemapExposureSet);
-        d.tonemapSets[kTonemapGlowSet] = CreateSet(
-            m_Device,
-            {SamplerTextureUniform(kFirstBinding, linearMipmapClamp, m_Textures.Default(TextureStorage::DEFAULT_BLACK)),
-             SamplerTextureUniform(kSecondBinding, linearMipmapClamp,
-                                   m_Textures.Default(TextureStorage::DEFAULT_WHITE))},
-            d.tonemapShader, kTonemapGlowSet);
-        d.tonemapSets[kTonemapColorCorrectionSet] = CreateSet(
-            m_Device,
-            {SamplerTextureUniform(kFirstBinding, linearClamp, m_Textures.Default(TextureStorage::DEFAULT_3D_WHITE))},
-            d.tonemapShader, kTonemapColorCorrectionSet);
-        if (!d.tonemapPipeline || !d.tonemapSets[kTonemapExposureSet] || !d.tonemapSets[kTonemapGlowSet] ||
+        const Uniform exposure =
+            SamplerTextureUniform(kFirstBinding, linearClamp, m_Textures.Default(TextureStorage::DEFAULT_WHITE));
+        d.tonemapSets[kTonemapExposureSet] =
+            m_Device.UniformSetCreate(SpanOfOne(exposure), d.tonemapShader, kTonemapExposureSet);
+        const std::vector<Uniform> glow = {
+            SamplerTextureUniform(kFirstBinding, linearMipmapClamp, m_Textures.Default(TextureStorage::DEFAULT_BLACK)),
+            SamplerTextureUniform(kSecondBinding, linearMipmapClamp,
+                                  m_Textures.Default(TextureStorage::DEFAULT_WHITE))};
+        d.tonemapSets[kTonemapGlowSet] = m_Device.UniformSetCreate(glow, d.tonemapShader, kTonemapGlowSet);
+        const Uniform colorCorrection =
+            SamplerTextureUniform(kFirstBinding, linearClamp, m_Textures.Default(TextureStorage::DEFAULT_3D_WHITE));
+        d.tonemapSets[kTonemapColorCorrectionSet] =
+            m_Device.UniformSetCreate(SpanOfOne(colorCorrection), d.tonemapShader, kTonemapColorCorrectionSet);
+        if (!d.tonemapSets[kTonemapExposureSet] || !d.tonemapSets[kTonemapGlowSet] ||
             !d.tonemapSets[kTonemapColorCorrectionSet]) {
-            return Core::Fail("the tonemapper's pipeline or uniform sets");
+            return Core::Fail("the tonemapper's uniform sets");
         }
     }
     return {};
@@ -731,44 +727,44 @@ Core::Result<void> RenderForwardClustered::Initialize() {
 
 RenderForwardClustered::RenderBuffers *RenderForwardClustered::BuffersFor(const TextureStorage::RenderTarget &target) {
     Impl &d = *m_Impl;
-    if (const auto found = d.buffers.find(target.color.value); found != d.buffers.end()) {
+    if (const auto found = d.buffers.find(target.color); found != d.buffers.end()) {
         return &found->second;
     }
     RenderBuffers buffers;
     buffers.size = target.size;
-    TextureSpec color;
+    TextureFormat color;
     color.format = DataFormat::R16G16B16A16Sfloat; // get_base_data_format
-    color.size = target.size;
-    color.usage = TextureUsage::Sampling | TextureUsage::ColorAttachment;
-    color.name = kSceneColorName;
-    buffers.color = m_Device.CreateTexture(color);
-    TextureSpec depth;
+    color.width = target.size.width;
+    color.height = target.size.height;
+    color.usageBits = TextureUsageBits(TextureUsage::Sampling | TextureUsage::ColorAttachment);
+    buffers.color = m_Device.TextureCreate(color, TextureView());
+    TextureFormat depth;
     depth.format = DataFormat::D32Sfloat; // Godot's D32_SFLOAT_S8_UINT without the stencil Stage A does not use
-    depth.size = target.size;
-    depth.usage = TextureUsage::Sampling | TextureUsage::DepthStencilAttachment;
-    depth.name = kSceneDepthName;
-    buffers.depth = m_Device.CreateTexture(depth);
+    depth.width = target.size.width;
+    depth.height = target.size.height;
+    depth.usageBits = TextureUsageBits(TextureUsage::Sampling | TextureUsage::DepthStencilAttachment);
+    buffers.depth = m_Device.TextureCreate(depth, TextureView());
     if (buffers.color && buffers.depth) {
-        buffers.depthFramebuffer = m_Device.CreateFramebuffer({{buffers.depth}, kSceneDepthName});
-        buffers.colorFramebuffer = m_Device.CreateFramebuffer({{buffers.color, buffers.depth}, kSceneColorName});
-        buffers.tonemapSource =
-            CreateSet(m_Device,
-                      {SamplerTextureUniform(kFirstBinding,
-                                             m_Materials.DefaultSamplers().Get(MaterialStorage::FILTER_LINEAR,
-                                                                               MaterialStorage::REPEAT_DISABLED),
-                                             buffers.color)},
-                      d.tonemapShader, kTonemapSourceSet);
+        m_Device.SetResourceName(buffers.color, kSceneColorName);
+        m_Device.SetResourceName(buffers.depth, kSceneDepthName);
+        buffers.depthFramebuffer = m_Device.FramebufferCreate({buffers.depth});
+        buffers.colorFramebuffer = m_Device.FramebufferCreate({buffers.color, buffers.depth});
+        const Uniform source = SamplerTextureUniform(
+            kFirstBinding,
+            m_Materials.DefaultSamplers().Get(MaterialStorage::FILTER_LINEAR, MaterialStorage::REPEAT_DISABLED),
+            buffers.color);
+        buffers.tonemapSource = m_Device.UniformSetCreate(SpanOfOne(source), d.tonemapShader, kTonemapSourceSet);
     }
     if (!buffers.depthFramebuffer || !buffers.colorFramebuffer || !buffers.tonemapSource) {
         buffers.Free(m_Device);
         return nullptr;
     }
-    return &d.buffers.emplace(target.color.value, buffers).first->second;
+    return &d.buffers.emplace(target.color, buffers).first->second;
 }
 
 void RenderForwardClustered::ForgetRenderTarget(TextureId color) {
     Impl &d = *m_Impl;
-    if (const auto found = d.buffers.find(color.value); found != d.buffers.end()) {
+    if (const auto found = d.buffers.find(color); found != d.buffers.end()) {
         found->second.Free(m_Device);
         d.buffers.erase(found);
     }
@@ -834,7 +830,9 @@ bool RenderForwardClustered::UpdateLights(const RenderData &data) {
         l.fadeFrom = -l.shadowSplitOffsets[kOrthogonalShadowLastSplit] * std::min(kShadowFadeStart, kMaxFadeStart);
         l.fadeTo = -l.shadowSplitOffsets[kOrthogonalShadowLastSplit];
     }
-    return static_cast<bool>(m_Device.UpdateBuffer(m_Impl->directionalLights, 0, std::as_bytes(std::span(lights))));
+    return static_cast<bool>(m_Device.BufferUpdate(m_Impl->directionalLights, kBufferStart,
+                                                   std::uint32_t(lights.size() * sizeof(DirectionalLightData)),
+                                                   lights.data()));
 }
 
 // _setup_environment (update_ubo and the implementation data), _fill_instance_data and
@@ -925,13 +923,16 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
     implementation.clusterWidth = clusterWidth;
 
     if (!pass.sceneUbo) {
-        pass.sceneUbo = m_Device.CreateBuffer(
-            {sizeof(SceneUboData), BufferUsage::Uniform | BufferUsage::CopyTo, kSceneDataName, {}});
-        pass.implementationUbo = m_Device.CreateBuffer(
-            {sizeof(ImplementationUbo), BufferUsage::Uniform | BufferUsage::CopyTo, kImplementationDataName, {}});
+        pass.sceneUbo = m_Device.UniformBufferCreate(sizeof(SceneUboData));
+        pass.implementationUbo = m_Device.UniformBufferCreate(sizeof(ImplementationUbo));
+        if (pass.sceneUbo && pass.implementationUbo) {
+            m_Device.SetResourceName(pass.sceneUbo, kSceneDataName);
+            m_Device.SetResourceName(pass.implementationUbo, kImplementationDataName);
+        }
     }
-    if (!pass.sceneUbo || !pass.implementationUbo || !m_Device.UpdateBuffer(pass.sceneUbo, 0, Bytes(data)) ||
-        !m_Device.UpdateBuffer(pass.implementationUbo, 0, Bytes(implementation))) {
+    if (!pass.sceneUbo || !pass.implementationUbo ||
+        !m_Device.BufferUpdate(pass.sceneUbo, kBufferStart, sizeof(data), &data) ||
+        !m_Device.BufferUpdate(pass.implementationUbo, kBufferStart, sizeof(implementation), &implementation)) {
         return false;
     }
 
@@ -953,14 +954,17 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
         instance.materialFeedbackIndex = kNoMaterialFeedback;
     }
     if (pass.instanceCapacity < instances.size()) {
-        m_Device.Free(pass.instances);
+        FreeRidIfValid(m_Device, pass.renderPassSet); // it uses the buffer (Godot frees it with the buffer)
+        FreeRidIfValid(m_Device, pass.instances);
         pass.instanceCapacity = std::max<std::uint64_t>(instances.size(), kMinInstanceCount);
-        pass.instances = m_Device.CreateBuffer({pass.instanceCapacity * kInstanceDataBytes,
-                                                BufferUsage::Storage | BufferUsage::CopyTo,
-                                                kInstanceDataName,
-                                                {}});
+        pass.instances = m_Device.StorageBufferCreate(std::uint32_t(pass.instanceCapacity * kInstanceDataBytes));
+        if (pass.instances) {
+            m_Device.SetResourceName(pass.instances, kInstanceDataName);
+        }
     }
-    if (!pass.instances || !m_Device.UpdateBuffer(pass.instances, 0, std::as_bytes(std::span(instances)))) {
+    if (!pass.instances ||
+        !m_Device.BufferUpdate(pass.instances, kBufferStart, std::uint32_t(instances.size() * sizeof(InstanceData)),
+                               instances.data())) {
         return false;
     }
 
@@ -972,10 +976,13 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
                                     (kMaxClusteredElements / kElementsPerWord + kElementsPerWord) *
                                     kClusterElementTypes * sizeof(std::uint32_t);
         if (pass.clusterBytes != bytes) {
-            m_Device.Free(pass.cluster);
-            const std::vector<std::byte> zeros(bytes);
-            pass.cluster =
-                m_Device.CreateBuffer({bytes, BufferUsage::Storage | BufferUsage::CopyTo, kClusterName, zeros});
+            FreeRidIfValid(m_Device, pass.renderPassSet); // it uses the buffer (Godot frees it with the buffer)
+            FreeRidIfValid(m_Device, pass.cluster);
+            const std::vector<std::uint8_t> zeros(bytes);
+            pass.cluster = m_Device.StorageBufferCreate(std::uint32_t(bytes), zeros);
+            if (pass.cluster) {
+                m_Device.SetResourceName(pass.cluster, kClusterName);
+            }
             pass.clusterBytes = bytes;
         }
         cluster = pass.cluster;
@@ -1019,17 +1026,17 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
         TextureUniform(kPassSscs, m_Textures.Default(TextureStorage::DEFAULT_2D_ARRAY_BLACK)),
     };
     samplers.AppendUniforms(uniforms, kPassSamplers);
-    m_Device.Free(pass.renderPassSet);
-    pass.renderPassSet = CreateSet(m_Device, std::move(uniforms),
-                                   m_SceneShader.DefaultShader()->shaders[SceneShader::PIPELINE_VERSION_COLOR_PASS],
-                                   SceneShader::kRenderPassUniformSet);
+    FreeRidIfValid(m_Device, pass.renderPassSet);
+    pass.renderPassSet = m_Device.UniformSetCreate(
+        uniforms, m_SceneShader.DefaultShader()->shaders[SceneShader::PIPELINE_VERSION_COLOR_PASS],
+        SceneShader::kRenderPassUniformSet);
     return static_cast<bool>(pass.renderPassSet);
 }
 
 // _render_list_template: each element with its pipeline, sets, vertex streams and instance index.
 void RenderForwardClustered::DrawList(const Pass &pass, const std::vector<RenderSurface> &surfaces, std::size_t first,
                                       std::size_t count, SceneShader::PipelineVersion version, bool reverseCull,
-                                      const FramebufferFormat &format, bool transparent) {
+                                      FramebufferFormatId format, bool transparent) {
     Impl &d = *m_Impl;
     for (std::size_t i = first; i < first + count; i++) {
         const RenderSurface &element = surfaces[i];
@@ -1047,6 +1054,8 @@ void RenderForwardClustered::DrawList(const Pass &pass, const std::vector<Render
         key.version = version;
         key.cull = shader.CullModeFor(variant);
         key.framebufferFormat = format;
+        key.colorAttachmentCount = version == SceneShader::PIPELINE_VERSION_COLOR_PASS ? kColorPassColorAttachments
+                                                                                       : kDepthPassColorAttachments;
         key.constantNormal = element.surface->constantNormal;
         key.constantUv = element.surface->constantUv;
         key.constantColor = element.surface->constantColor;
@@ -1069,14 +1078,16 @@ void RenderForwardClustered::DrawList(const Pass &pass, const std::vector<Render
                                             SceneShader::kMaterialUniformSet);
         }
         const std::vector<BufferId> streams = shader.VertexStreams(version, *element.surface);
-        m_Device.DrawListBindVertexBuffers(m_CurrentList, streams);
+        const VertexFormatId vertexFormat = shader.VertexFormat(
+            version, element.surface->constantNormal, element.surface->constantUv, element.surface->constantColor);
+        m_Device.DrawListBindVertexBuffersFormat(m_CurrentList, vertexFormat, element.surface->vertexCount, streams);
         const DrawCallPushConstant push{std::uint32_t(i), kNoUvOffset, kNoMotionVectors, kNoMotionVectors};
-        m_Device.DrawListSetPushConstant(m_CurrentList, Bytes(push));
-        if (element.surface->indices) {
-            m_Device.DrawListBindIndexBuffer(m_CurrentList, element.surface->indices, element.surface->indexFormat);
-            m_Device.DrawListDrawIndexed(m_CurrentList, element.surface->indexCount);
+        m_Device.DrawListSetPushConstant(m_CurrentList, &push, sizeof(push));
+        if (element.surface->indexArray) {
+            m_Device.DrawListBindIndexArray(m_CurrentList, element.surface->indexArray);
+            m_Device.DrawListDraw(m_CurrentList, kUseIndices);
         } else {
-            m_Device.DrawListDraw(m_CurrentList, element.surface->vertexCount);
+            m_Device.DrawListDraw(m_CurrentList, kNoIndices);
         }
     }
 }
@@ -1150,11 +1161,12 @@ void RenderForwardClustered::Render(const RenderData &data, const TextureStorage
         }
         stats.shadowCasters += std::uint32_t(shadow.casters.size());
         CountRenderInfo(shadow.casters, stats.shadow);
-        m_CurrentList = m_Device.DrawListBegin(d.directionalShadowFramebuffer, AttachmentLoad::Keep, {}, kReversedZFar,
-                                               AttachmentLoad::Clear, shadow.atlasRect);
+        // _render_shadow_end: DRAW_CLEAR_DEPTH over the light's rectangle of the atlas.
+        m_CurrentList = m_Device.DrawListBegin(d.directionalShadowFramebuffer, DrawFlags::ClearDepth, {}, kReversedZFar,
+                                               kDefaultClearStencil, shadow.atlasRect.ToRect());
         const bool flipCull = true; // flip_y, not reversed by the light's cull mode
         DrawList(pass, shadow.casters, 0, shadow.casters.size(), SceneShader::PIPELINE_VERSION_DEPTH_PASS, flipCull,
-                 m_Device.GetFramebufferFormat(d.directionalShadowFramebuffer), kOpaqueElements);
+                 m_Device.FramebufferGetFormat(d.directionalShadowFramebuffer), kOpaqueElements);
         m_Device.DrawListEnd();
     }
 
@@ -1176,10 +1188,9 @@ void RenderForwardClustered::Render(const RenderData &data, const TextureStorage
     scene.opaquePrepassThreshold = kDepthPrepassThreshold;
     scene.opaqueRenderBuffers = false;
     if (PreparePass(d.depthPass, opaque, scene, screen, kClusterSize, kMaxClusteredElements, true, buffers)) {
-        m_CurrentList = m_Device.DrawListBegin(buffers->depthFramebuffer, AttachmentLoad::Clear, {}, kReversedZFar,
-                                               AttachmentLoad::Clear);
+        m_CurrentList = m_Device.DrawListBegin(buffers->depthFramebuffer, DrawFlags::ClearAll, {}, kReversedZFar);
         DrawList(d.depthPass, opaque, 0, opaque.size(), SceneShader::PIPELINE_VERSION_DEPTH_PASS, reverseCull,
-                 m_Device.GetFramebufferFormat(buffers->depthFramebuffer), kOpaqueElements);
+                 m_Device.FramebufferGetFormat(buffers->depthFramebuffer), kOpaqueElements);
         m_Device.DrawListEnd();
     }
 
@@ -1193,10 +1204,11 @@ void RenderForwardClustered::Render(const RenderData &data, const TextureStorage
             overdraw ? kOverdrawBackground
                      : SrgbToLinear(data.environment.backgroundColor) * kBackgroundEnergyMultiplier;
         const ClearColor clear{background, kOpaqueAlpha};
-        m_CurrentList = m_Device.DrawListBegin(buffers->colorFramebuffer, AttachmentLoad::Clear, std::span(&clear, 1),
-                                               kReversedZFar, AttachmentLoad::Keep);
+        // The depth prepass ran: DRAW_CLEAR_COLOR_ALL, the depth loaded.
+        m_CurrentList = m_Device.DrawListBegin(buffers->colorFramebuffer, DrawFlags::ClearColorAll, SpanOfOne(clear),
+                                               kReversedZFar);
         DrawList(d.opaquePass, opaque, 0, opaque.size(), SceneShader::PIPELINE_VERSION_COLOR_PASS, reverseCull,
-                 m_Device.GetFramebufferFormat(buffers->colorFramebuffer), kOpaqueElements);
+                 m_Device.FramebufferGetFormat(buffers->colorFramebuffer), kOpaqueElements);
         m_Device.DrawListEnd();
     }
 
@@ -1204,10 +1216,9 @@ void RenderForwardClustered::Render(const RenderData &data, const TextureStorage
     scene.opaqueRenderBuffers = false;
     if (!alpha.empty() &&
         PreparePass(d.alphaPass, alpha, scene, screen, kClusterSize, kMaxClusteredElements, true, buffers)) {
-        m_CurrentList = m_Device.DrawListBegin(buffers->colorFramebuffer, AttachmentLoad::Keep, {}, kReversedZFar,
-                                               AttachmentLoad::Keep);
+        m_CurrentList = m_Device.DrawListBegin(buffers->colorFramebuffer, DrawFlags::DefaultAll, {}, kReversedZFar);
         DrawList(d.alphaPass, alpha, 0, alpha.size(), SceneShader::PIPELINE_VERSION_COLOR_PASS, reverseCull,
-                 m_Device.GetFramebufferFormat(buffers->colorFramebuffer), kTransparentElements);
+                 m_Device.FramebufferGetFormat(buffers->colorFramebuffer), kTransparentElements);
         m_Device.DrawListEnd();
     }
 
@@ -1222,16 +1233,35 @@ void RenderForwardClustered::Render(const RenderData &data, const TextureStorage
     push.pixelSize[0] = 1.0f / float(screen.width);
     push.pixelSize[1] = 1.0f / float(screen.height);
     push.flags = kTonemapFlagConvertToSrgb;
-    const ClearColor transparent{kTransparent};
-    m_CurrentList = m_Device.DrawListBegin(target.framebuffer, AttachmentLoad::Discard, std::span(&transparent, 1));
-    m_Device.DrawListBindRenderPipeline(m_CurrentList, d.tonemapPipeline);
+    const RenderPipelineId tonemapPipeline = TonemapPipeline(m_Device.FramebufferGetFormat(target.framebuffer));
+    if (!tonemapPipeline) {
+        return;
+    }
+    m_CurrentList = m_Device.DrawListBegin(target.framebuffer);
+    m_Device.DrawListBindRenderPipeline(m_CurrentList, tonemapPipeline);
     m_Device.DrawListBindUniformSet(m_CurrentList, buffers->tonemapSource, kTonemapSourceSet);
     for (std::uint32_t set = kTonemapExposureSet; set < kTonemapSetCount; set++) {
         m_Device.DrawListBindUniformSet(m_CurrentList, d.tonemapSets[set], set);
     }
-    m_Device.DrawListSetPushConstant(m_CurrentList, Bytes(push));
-    m_Device.DrawListDraw(m_CurrentList, kTonemapVertexCount);
+    m_Device.DrawListSetPushConstant(m_CurrentList, &push, sizeof(push));
+    m_Device.DrawListDraw(m_CurrentList, kNoIndices, kSingleInstance, kTonemapVertexCount);
     m_Device.DrawListEnd();
+}
+
+RenderPipelineId RenderForwardClustered::TonemapPipeline(FramebufferFormatId format) {
+    Impl &d = *m_Impl;
+    if (const auto found = d.tonemapPipelines.find(format); found != d.tonemapPipelines.end()) {
+        return found->second;
+    }
+    // ToneMapper's pipelines[i].setup: triangles, default states, blending disabled.
+    const RenderPipelineId pipeline = m_Device.RenderPipelineCreate(
+        d.tonemapShader, format, kInvalidId, PrimitiveTopology::Triangles, PipelineRasterizationState(),
+        PipelineMultisampleState(), PipelineDepthStencilState(), PipelineColorBlendState::CreateDisabled());
+    if (pipeline) {
+        m_Device.SetResourceName(pipeline, kTonemapName);
+        d.tonemapPipelines.emplace(format, pipeline);
+    }
+    return pipeline;
 }
 
 } // namespace Runic::Renderer::Detail

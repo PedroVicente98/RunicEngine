@@ -39,6 +39,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -70,6 +71,19 @@ template <class E>
 constexpr bool HasAll(E value, E wanted) {
     return (value & wanted) == wanted;
 }
+
+// ---- data --------------------------------------------------------------------------------------------------------
+
+// The bytes of a contiguous range (a vector, an array, a span) or of one value, as the device's data arguments take
+// them (Godot passes Vector<uint8_t> and Span<uint8_t>).
+template <class Range> std::span<const std::uint8_t> BytesOf(const Range &values) {
+    return {reinterpret_cast<const std::uint8_t *>(std::data(values)), std::size(values) * sizeof(*std::data(values))};
+}
+template <class T> std::span<const std::uint8_t> BytesOfValue(const T &value) {
+    return {reinterpret_cast<const std::uint8_t *>(&value), sizeof(T)};
+}
+// Godot's VectorView(const T &): a view of one value, where the device or its driver takes a span.
+template <class T> constexpr std::span<const T> SpanOfOne(const T &value) { return std::span<const T>(&value, 1); }
 
 #define RUNIC_RENDERER_FLAGS(E)                                                                    \
     template <> struct IsFlagEnum<E> : std::true_type {}
@@ -320,6 +334,9 @@ inline constexpr std::size_t kDataFormatCount = static_cast<std::size_t>(DataFor
 
 // Godot's ColorSpace: how a screen's colors are encoded.
 enum class ColorSpace : std::uint8_t { Rec709Linear, Rec709NonlinearSrgb };
+inline constexpr std::size_t kColorSpaceCount = static_cast<std::size_t>(ColorSpace::Rec709NonlinearSrgb) + 1;
+// Godot's COLOR_SPACE_MAX: a color space not known.
+inline constexpr ColorSpace kNoColorSpace = static_cast<ColorSpace>(kColorSpaceCount);
 
 // Godot's BreadcrumbMarker: tags a GPU command with the pass it belongs to, so a dump after a lost
 // device names the passes that ran. Shifted by 16 bits, so user data fits below (marker | n).
@@ -474,9 +491,15 @@ inline constexpr std::size_t kTextureSamplesCount = static_cast<std::size_t>(Tex
 
 // Godot's TextureSwizzle: what a view's channel reads.
 enum class TextureSwizzle : std::uint8_t { Identity, Zero, One, R, G, B, A };
+inline constexpr std::size_t kTextureSwizzleCount = static_cast<std::size_t>(TextureSwizzle::A) + 1;
 
 // Godot's TextureSliceType: how a shared slice of a texture is addressed.
 enum class TextureSliceType : std::uint8_t { Slice2D, SliceCubemap, Slice3D, Slice2DArray };
+inline constexpr std::size_t kTextureSliceTypeCount = static_cast<std::size_t>(TextureSliceType::Slice2DArray) + 1;
+
+// Godot's TEXTURE_SAMPLES_MAX and TEXTURE_SLICE_MAX where they stand for "none" (a texture that is no shared slice).
+inline constexpr TextureSamples kNoTextureSamples = static_cast<TextureSamples>(kTextureSamplesCount);
+inline constexpr TextureSliceType kNoTextureSliceType = static_cast<TextureSliceType>(kTextureSliceTypeCount);
 
 // Godot's RenderPrimitive.
 enum class PrimitiveTopology : std::uint8_t {
@@ -492,11 +515,15 @@ enum class PrimitiveTopology : std::uint8_t {
     TriangleStripWithRestartIndex,
     TesselationPatch,
 };
+inline constexpr std::size_t kPrimitiveTopologyCount =
+    static_cast<std::size_t>(PrimitiveTopology::TesselationPatch) + 1;
 // Godot's PolygonCullMode and PolygonFrontFace.
 enum class CullMode : std::uint8_t { None, Front, Back };
+inline constexpr std::size_t kCullModeCount = static_cast<std::size_t>(CullMode::Back) + 1;
 enum class FrontFace : std::uint8_t { Clockwise, CounterClockwise };
 // Godot's CompareOperator.
 enum class CompareOp : std::uint8_t { Never, Less, Equal, LessOrEqual, Greater, NotEqual, GreaterOrEqual, Always };
+inline constexpr std::size_t kCompareOpCount = static_cast<std::size_t>(CompareOp::Always) + 1;
 // Godot's StencilOperation.
 enum class StencilOp : std::uint8_t {
     Keep,
@@ -508,6 +535,7 @@ enum class StencilOp : std::uint8_t {
     IncrementAndWrap,
     DecrementAndWrap,
 };
+inline constexpr std::size_t kStencilOpCount = static_cast<std::size_t>(StencilOp::DecrementAndWrap) + 1;
 // Godot's LogicOperation.
 enum class LogicOp : std::uint8_t {
     Clear,
@@ -527,6 +555,7 @@ enum class LogicOp : std::uint8_t {
     Nand,
     Set,
 };
+inline constexpr std::size_t kLogicOpCount = static_cast<std::size_t>(LogicOp::Set) + 1;
 // Godot's BlendFactor, in its order.
 enum class BlendFactor : std::uint8_t {
     Zero,
@@ -549,8 +578,10 @@ enum class BlendFactor : std::uint8_t {
     Src1Alpha,
     OneMinusSrc1Alpha,
 };
+inline constexpr std::size_t kBlendFactorCount = static_cast<std::size_t>(BlendFactor::OneMinusSrc1Alpha) + 1;
 // Godot's BlendOperation.
 enum class BlendOp : std::uint8_t { Add, Subtract, ReverseSubtract, Min, Max };
+inline constexpr std::size_t kBlendOpCount = static_cast<std::size_t>(BlendOp::Max) + 1;
 // Godot's IndexBufferFormat and VertexFrequency.
 enum class IndexFormat : std::uint8_t { Uint16, Uint32 };
 enum class VertexFrequency : std::uint8_t { Vertex, Instance };
@@ -558,6 +589,7 @@ enum class VertexFrequency : std::uint8_t { Vertex, Instance };
 // How a sampler reads a texture (Godot's SamplerState enums, in its order).
 enum class SamplerFilter : std::uint8_t { Nearest, Linear };
 enum class SamplerRepeat : std::uint8_t { Repeat, MirroredRepeat, ClampToEdge, ClampToBorder, MirrorClampToEdge };
+inline constexpr std::size_t kSamplerRepeatCount = static_cast<std::size_t>(SamplerRepeat::MirrorClampToEdge) + 1;
 enum class SamplerBorderColor : std::uint8_t {
     FloatTransparentBlack,
     IntTransparentBlack,
@@ -732,6 +764,9 @@ inline constexpr std::uint32_t kMaxImageFormatPlanes = 2;
 // ---- textures, vertices and shaders, as the driver takes them --------------------------------------
 
 // Godot's TextureFormat: what a texture is made from. usageBits holds TextureUsage bits and the driver's own.
+// Godot's TEXTURE_USAGE_*_BIT values as TextureFormat's usageBits holds them (Godot's usage_bits is a uint32_t).
+constexpr std::uint32_t TextureUsageBits(TextureUsage usage) { return static_cast<std::uint32_t>(usage); }
+
 struct TextureFormat {
     DataFormat format = DataFormat::R8Unorm;
     std::uint32_t width = 1;
@@ -764,6 +799,36 @@ struct TextureView {
     TextureSwizzle swizzleB = TextureSwizzle::B;
     TextureSwizzle swizzleA = TextureSwizzle::A;
     friend bool operator==(const TextureView &, const TextureView &) = default;
+};
+
+// Godot's SamplerState.
+struct SamplerState {
+    SamplerFilter magFilter = SamplerFilter::Nearest;
+    SamplerFilter minFilter = SamplerFilter::Nearest;
+    SamplerFilter mipFilter = SamplerFilter::Nearest;
+    SamplerRepeat repeatU = SamplerRepeat::ClampToEdge;
+    SamplerRepeat repeatV = SamplerRepeat::ClampToEdge;
+    SamplerRepeat repeatW = SamplerRepeat::ClampToEdge;
+    float lodBias = 0.0f;
+    bool useAnisotropy = false;
+    float anisotropyMax = 1.0f;
+    bool enableCompare = false;
+    CompareOp compareOp = CompareOp::Always;
+    float minLod = 0.0f;
+    float maxLod = 1e20f; // Something very large should do.
+    SamplerBorderColor borderColor = SamplerBorderColor::FloatOpaqueBlack;
+    bool unnormalizedUvw = false;
+};
+
+// Godot's VertexAttribute: binding kAttributeOwnBinding (Godot's UINT32_MAX) uses the attribute's index in the layout.
+inline constexpr std::uint32_t kAttributeOwnBinding = UINT32_MAX;
+struct VertexAttribute {
+    std::uint32_t binding = kAttributeOwnBinding; // Attribute buffer binding index.
+    std::uint32_t location = 0;                   // Shader location.
+    std::uint32_t offset = 0;
+    DataFormat format = DataFormat::Undefined;
+    std::uint32_t stride = 0;
+    VertexFrequency frequency = VertexFrequency::Vertex;
 };
 
 // Godot's VertexAttributeBinding.
@@ -861,6 +926,11 @@ struct ShaderReflection {
     ShaderStages pushConstantStages = ShaderStages::None;
 };
 
+// Godot's STEPIFY (rendering_device_commons.h): number rounded up to a multiple of alignment.
+template <class T> constexpr T Stepify(T number, T alignment) {
+    return ((number + (alignment - 1)) / alignment) * alignment;
+}
+
 // ---- format queries (rendering_device_commons.cpp) -------------------------------------------------
 
 // Godot's FORMAT_NAMES, TEXTURE_TYPE_NAMES and SHADER_STAGE_NAMES ("Undefined" for no format; the ray tracing
@@ -897,169 +967,6 @@ std::uint32_t FormatPlaneCount(DataFormat format);
 // Godot's get_format_vertex_size: the bytes of one vertex attribute in the format; 0 when the format
 // cannot be a vertex attribute.
 std::uint32_t FormatVertexSize(DataFormat format);
-
-// What a draw list does with an attachment's contents when it starts.
-enum class AttachmentLoad : std::uint8_t { Clear, Keep, Discard };
-
-// ---- handles ---------------------------------------------------------------------------------------
-
-// A device object, valid until freed. 0 is no object. A handle names its slot and the slot's
-// generation, so a freed handle is never mistaken for a newer object.
-template <class Tag> struct DeviceHandle {
-    std::uint64_t value = 0;
-
-    constexpr explicit operator bool() const { return value != 0; }
-    friend constexpr bool operator==(DeviceHandle, DeviceHandle) = default;
-};
-
-using BufferId = DeviceHandle<struct BufferTag>;
-using TextureId = DeviceHandle<struct TextureTag>;
-using ShaderId = DeviceHandle<struct ShaderTag>;
-using UniformSetId = DeviceHandle<struct UniformSetTag>;
-using RenderPipelineId = DeviceHandle<struct RenderPipelineTag>;
-using ComputePipelineId = DeviceHandle<struct ComputePipelineTag>;
-using FramebufferId = DeviceHandle<struct FramebufferTag>;
-using ScreenId = DeviceHandle<struct ScreenTag>;
-using DrawListId = DeviceHandle<struct DrawListTag>;
-using ComputeListId = DeviceHandle<struct ComputeListTag>;
-using SamplerId = DeviceHandle<struct SamplerTag>;
-
-// ---- descriptions ----------------------------------------------------------------------------------
-
-struct Extent {
-    std::uint32_t width = 0;
-    std::uint32_t height = 0;
-    friend constexpr bool operator==(Extent, Extent) = default;
-};
-
-struct BufferSpec {
-    std::uint64_t size = 0;
-    BufferUsage usage = BufferUsage::None;
-    std::string name;                       // the GPU debug name (tools such as RenderDoc show it)
-    std::span<const std::byte> initialData; // copied before the frame's first command; may be empty
-};
-
-// A texture (Godot's TextureFormat). A view of it in another format (CreateTextureView) needs that
-// format among viewFormats: Godot's shareable formats, such as the sRGB view of an RGBA8 texture.
-struct TextureSpec {
-    DataFormat format = DataFormat::R8G8B8A8Unorm;
-    Extent size;
-    TextureUsage usage = TextureUsage::None;
-    std::string name;
-    TextureType type = TextureType::Texture2D;
-    std::uint32_t depth = 1;       // Texture3D only
-    std::uint32_t arrayLayers = 1; // 6 per cube
-    std::uint32_t mipmaps = 1;
-    std::vector<DataFormat> viewFormats{};
-    // Each layer's first mipmap, tightly packed (size.width * size.height * depth * FormatPixelSize);
-    // empty, or one span per layer. Uploaded before the frame's first command.
-    std::vector<std::span<const std::byte>> initialData{};
-};
-
-// A view of a texture (Godot's TextureView and texture_create_shared_from_slice): the same memory
-// read in another format among the texture's viewFormats, or a range of its layers and mipmaps.
-struct TextureViewSpec {
-    DataFormat format = DataFormat::Undefined; // Undefined: the texture's own format
-    std::uint32_t baseLayer = 0;
-    std::uint32_t layerCount = 0; // 0: every layer from baseLayer
-    std::uint32_t baseMipmap = 0;
-    std::uint32_t mipmapCount = 0; // 0: every mipmap from baseMipmap
-    std::optional<TextureType> type{}; // how the view is addressed (a layer of an array as a 2D...)
-    std::string name;
-};
-
-// Godot's SamplerState.
-struct SamplerSpec {
-    SamplerFilter magFilter = SamplerFilter::Nearest;
-    SamplerFilter minFilter = SamplerFilter::Nearest;
-    SamplerFilter mipFilter = SamplerFilter::Nearest;
-    SamplerRepeat repeatU = SamplerRepeat::ClampToEdge;
-    SamplerRepeat repeatV = SamplerRepeat::ClampToEdge;
-    SamplerRepeat repeatW = SamplerRepeat::ClampToEdge;
-    float lodBias = 0.0f;
-    bool useAnisotropy = false;
-    float anisotropyMax = 1.0f;
-    bool enableCompare = false;
-    CompareOp compareOp = CompareOp::Always;
-    float minLod = 0.0f;
-    float maxLod = 1e20f; // every mipmap
-    SamplerBorderColor borderColor = SamplerBorderColor::FloatOpaqueBlack;
-    bool unnormalizedUvw = false;
-    std::string name;
-};
-
-struct ShaderStageCode {
-    ShaderStage stage = ShaderStage::Vertex;
-    std::span<const std::uint32_t> spirv; // copied by CreateShader
-};
-
-// One binding of a uniform set, as the shader declares it (reflected from its SPIR-V).
-struct UniformBinding {
-    std::uint32_t binding = 0;
-    UniformType type = UniformType::UniformBuffer;
-    ShaderStages stages = ShaderStages::None;
-    bool writable = true; // a storage buffer or image the shader writes (false: read only)
-    std::uint32_t arraySize = 1;
-    // For a texture, sampler with texture or storage image: the texture type the shader declares, which every
-    // texture bound to it must have (Godot 4.8's texture_type; std::nullopt for the other uniforms).
-    std::optional<TextureType> textureType;
-    friend bool operator==(const UniformBinding &, const UniformBinding &) = default;
-};
-
-// What a shader's stages declare, read from their SPIR-V when the shader is created (Godot's
-// shader reflection): the uniform sets with their bindings in binding order, the push constant
-// block's size, and the vertex stage's input locations (bit n set: location n is read; Godot's
-// vertex_input_mask), so a pipeline binds only the attributes its shader reads.
-struct ShaderLayout {
-    std::vector<std::vector<UniformBinding>> uniformSets; // index = the set number
-    std::uint32_t pushConstantBytes = 0;
-    std::uint64_t vertexInputMask = 0;
-    friend bool operator==(const ShaderLayout &, const ShaderLayout &) = default;
-};
-
-// SPIR-V stages (vertex and fragment, or one compute stage). The layout is reflected, never given.
-struct ShaderSpec {
-    std::vector<ShaderStageCode> stages;
-    std::string name;
-};
-
-// What a binding of a uniform set points at: a buffer (UniformBuffer, StorageBuffer), a texture
-// (StorageImage, Texture), a sampler (Sampler), or both (SamplerWithTexture). A binding declared as
-// an array takes one texture (and sampler) per element in textures (and samplers).
-struct Uniform {
-    std::uint32_t binding = 0;
-    UniformType type = UniformType::UniformBuffer;
-    BufferId buffer{};
-    TextureId texture{};
-    SamplerId sampler{};
-    std::vector<TextureId> textures{};
-    std::vector<SamplerId> samplers{};
-};
-
-// One vertex input (Godot's VertexAttribute): read from vertex buffer `binding` (the index in
-// DrawListBindVertexBuffers) every stride bytes, per vertex or per instance. Attributes of one
-// binding share its stride and frequency.
-struct VertexAttribute {
-    std::uint32_t location = 0;
-    DataFormat format = DataFormat::R32G32Sfloat;
-    std::uint32_t offset = 0;
-    std::uint32_t binding = 0;
-    std::uint32_t stride = 0;
-    VertexFrequency frequency = VertexFrequency::Vertex;
-};
-
-// The vertex inputs; none means the shader makes its own vertices.
-struct VertexLayout {
-    std::vector<VertexAttribute> attributes;
-};
-
-// A specialization constant a pipeline fixes (Godot's PipelineSpecializationConstant): the
-// constant_id in the shader and its 32 bits (a bool, int, uint or float's bits).
-struct SpecializationConstant {
-    std::uint32_t constantId = 0;
-    std::uint32_t bits = 0;
-    friend bool operator==(const SpecializationConstant &, const SpecializationConstant &) = default;
-};
 
 // Godot's PipelineRasterizationState.
 struct PipelineRasterizationState {
@@ -1135,60 +1042,6 @@ struct PipelineColorBlendState {
     LogicOp logicOp = LogicOp::Clear;
     std::vector<Attachment> attachments{};            // one per render target texture
     Math::Vec4 blendConstant{0.0f, 0.0f, 0.0f, 1.0f}; // Godot's Color(): opaque black
-};
-
-// The color blending of one attachment (Godot's PipelineColorBlendState::Attachment).
-struct ColorBlend {
-    bool enable = false;
-    BlendFactor srcColor = BlendFactor::One;
-    BlendFactor dstColor = BlendFactor::Zero;
-    BlendOp colorOp = BlendOp::Add;
-    BlendFactor srcAlpha = BlendFactor::One;
-    BlendFactor dstAlpha = BlendFactor::Zero;
-    BlendOp alphaOp = BlendOp::Add;
-    bool writeColor = true; // false: the attachment is not written (a depth-only pass)
-};
-
-// The attachments a pipeline draws into; a framebuffer or a screen has one.
-struct FramebufferFormat {
-    std::vector<DataFormat> colors;
-    DataFormat depth = DataFormat::Undefined;
-    friend bool operator==(const FramebufferFormat &, const FramebufferFormat &) = default;
-};
-
-struct RenderPipelineSpec {
-    ShaderId shader;
-    FramebufferFormat framebufferFormat;
-    VertexLayout vertexLayout;
-    PrimitiveTopology topology = PrimitiveTopology::Triangles;
-    CullMode cull = CullMode::None;
-    FrontFace frontFace = FrontFace::Clockwise; // Godot's default
-    bool depthTest = false;
-    bool depthWrite = false;
-    CompareOp depthCompare = CompareOp::LessOrEqual;
-    bool depthClamp = false;
-    bool wireframe = false; // triangles drawn as their edges (Godot's wireframe raster state)
-    std::vector<ColorBlend> blend{}; // one per color attachment; empty: no blending, every channel written
-    std::vector<SpecializationConstant> specializationConstants{};
-    std::string name;
-};
-
-struct ComputePipelineSpec {
-    ShaderId shader;
-    std::string name;
-    std::vector<SpecializationConstant> specializationConstants{};
-};
-
-struct FramebufferSpec {
-    std::vector<TextureId> attachments; // color attachments in order, then an optional depth one
-    std::string name;
-};
-
-// A pixel rectangle (a draw list's region).
-struct Region {
-    std::int32_t x = 0;
-    std::int32_t y = 0;
-    Extent size;
 };
 
 // A label color, as RenderDoc and the validation layers show it.

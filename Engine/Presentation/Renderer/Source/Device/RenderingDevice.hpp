@@ -48,6 +48,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <limits>
 #include <list>
 #include <map>
 #include <memory>
@@ -69,6 +70,16 @@ inline constexpr std::uint32_t kMaxPushConstantSize = 128;
 
 // Godot's -1 for "no transfer worker" in a resource's transfer_worker_index.
 inline constexpr std::int32_t kNoTransferWorker = -1;
+// Godot's default alignment of a buffer's staging copy (_buffer_initialize's p_required_align).
+inline constexpr std::uint32_t kDefaultBufferAlignment = 32;
+// Godot's _shader_uniform_debug with no set: every set.
+inline constexpr int kAllUniformSets = -1;
+// Godot's UINT32_MAX in a hit shader binding table: nothing to upload.
+inline constexpr std::uint32_t kNoDirtyIndex = std::numeric_limits<std::uint32_t>::max();
+// A vertex array allows as many instances as wanted until an instanced attribute limits it (Godot's 0xFFFFFFFF).
+inline constexpr std::uint32_t kUnlimitedInstances = 0xFFFFFFFF;
+// The maximum index of an index buffer created without data: any index passes the validation.
+inline constexpr std::uint32_t kUnvalidatedMaxIndex = 0xFFFFFFFF;
 
 class RenderingDevice {
     friend class Runic::Renderer::RenderDevice;
@@ -98,7 +109,8 @@ class RenderingDevice {
     /***************************/
   private:
     std::unordered_map<Core::Rid, std::unordered_set<Core::Rid>> m_DependencyMap; // IDs to IDs that depend on it.
-    std::unordered_map<Core::Rid, std::unordered_set<Core::Rid>> m_ReverseDependencyMap; // Same as above, but in reverse.
+    std::unordered_map<Core::Rid, std::unordered_set<Core::Rid>>
+        m_ReverseDependencyMap; // Same as above, but in reverse.
 
     void AddDependency(Core::Rid id, Core::Rid dependsOn);
     void RemoveDependency(Core::Rid id, Core::Rid dependsOn);
@@ -177,7 +189,7 @@ class RenderingDevice {
 
     Buffer *GetBufferFromOwner(Core::Rid buffer);
     Core::Result<void> BufferInitialize(Buffer *buffer, std::span<const std::uint8_t> data,
-                                        std::uint32_t requiredAlign = 32);
+                                        std::uint32_t requiredAlign = kDefaultBufferAlignment);
 
     void UpdatePerfReport();
     // Flag for batching descriptor sets.
@@ -254,10 +266,11 @@ class RenderingDevice {
     Core::Result<void> BufferUpdate(Core::Rid buffer, std::uint32_t offset, std::uint32_t size, const void *data,
                                     bool skipCheck = false);
     Core::Result<void> BufferClear(Core::Rid buffer, std::uint32_t offset, std::uint32_t size);
-    std::vector<std::uint8_t> BufferGetData(Core::Rid buffer, std::uint32_t offset = 0,
-                                            std::uint32_t size = 0); // This causes stall, only use to retrieve large buffers for saving.
-    Core::Result<void> BufferGetDataAsync(Core::Rid buffer, const DataCallback &callback, std::uint32_t offset = 0,
-                                          std::uint32_t size = 0);
+    std::vector<std::uint8_t> BufferGetData(
+        Core::Rid buffer, std::uint32_t offset = kBufferStart,
+        std::uint32_t size = kToBufferEnd); // This causes stall, only use to retrieve large buffers for saving.
+    Core::Result<void> BufferGetDataAsync(Core::Rid buffer, const DataCallback &callback,
+                                          std::uint32_t offset = kBufferStart, std::uint32_t size = kToBufferEnd);
     std::uint64_t BufferGetDeviceAddress(Core::Rid buffer);
     std::uint8_t *BufferPersistentMapAdvance(Core::Rid buffer);
     void BufferFlush(Core::Rid buffer);
@@ -400,13 +413,15 @@ class RenderingDevice {
     TextureId TextureCreateFromExtension(TextureType type, DataFormat format, TextureSamples samples,
                                          TextureUsage usage, std::uint64_t image, std::uint64_t width,
                                          std::uint64_t height, std::uint64_t depth, std::uint64_t layers,
-                                         std::uint64_t mipmaps = 1);
+                                         std::uint64_t mipmaps = kSingleMipmap);
     TextureId TextureCreateSharedFromSlice(const TextureView &view, TextureId withTexture, std::uint32_t layer,
-                                           std::uint32_t mipmap, std::uint32_t mipmaps = 1,
+                                           std::uint32_t mipmap, std::uint32_t mipmaps = kSingleMipmap,
                                            TextureSliceType sliceType = TextureSliceType::Slice2D,
-                                           std::uint32_t layers = 0);
+                                           std::uint32_t layers = kSliceTypeLayers);
     Core::Result<void> TextureUpdate(TextureId texture, std::uint32_t layer, const std::vector<std::uint8_t> &data);
-    std::vector<std::uint8_t> TextureGetData(TextureId texture, std::uint32_t layer); // CPU textures will return immediately, while GPU textures will most likely force a flush
+    std::vector<std::uint8_t> TextureGetData(
+        TextureId texture,
+        std::uint32_t layer); // CPU textures will return immediately, while GPU textures will most likely force a flush
     Core::Result<void> TextureGetDataAsync(TextureId texture, std::uint32_t layer, const DataCallback &callback);
 
     bool TextureIsFormatSupportedForUsage(DataFormat format, TextureUsage usage) const;
@@ -469,16 +484,13 @@ class RenderingDevice {
         bool operator<(const FramebufferFormatKey &key) const;
     };
 
-    static DriverRenderPassId RenderPassCreate(DeviceDriver *driver, const std::vector<AttachmentFormat> &attachments,
-                                               const std::vector<FramebufferPass> &passes,
-                                               std::span<const AttachmentLoadOp> loadOps,
-                                               std::span<const AttachmentStoreOp> storeOps,
-                                               std::uint32_t viewCount = kSingleView, VrsMethod vrsMethod = VrsMethod::None,
-                                               std::int32_t vrsAttachment = kAttachmentUnused,
-                                               Math::IVec2 vrsTexelSize = Math::IVec2(0),
-                                               std::vector<TextureSamples> *samples = nullptr);
-    static DriverRenderPassId RenderPassCreateFromGraph(DeviceDriver *driver,
-                                                        std::span<const AttachmentLoadOp> loadOps,
+    static DriverRenderPassId
+    RenderPassCreate(DeviceDriver *driver, const std::vector<AttachmentFormat> &attachments,
+                     const std::vector<FramebufferPass> &passes, std::span<const AttachmentLoadOp> loadOps,
+                     std::span<const AttachmentStoreOp> storeOps, std::uint32_t viewCount = kSingleView,
+                     VrsMethod vrsMethod = VrsMethod::None, std::int32_t vrsAttachment = kAttachmentUnused,
+                     Math::IVec2 vrsTexelSize = Math::IVec2(0), std::vector<TextureSamples> *samples = nullptr);
+    static DriverRenderPassId RenderPassCreateFromGraph(DeviceDriver *driver, std::span<const AttachmentLoadOp> loadOps,
                                                         std::span<const AttachmentStoreOp> storeOps, void *userData);
 
     // This is a cache and it's never freed, it ensures
@@ -486,7 +498,8 @@ class RenderingDevice {
     std::map<FramebufferFormatKey, FramebufferFormatId> m_FramebufferFormatCache;
     struct FramebufferFormat {
         std::map<FramebufferFormatKey, FramebufferFormatId>::const_iterator e;
-        DriverRenderPassId renderPass; // Here for constructing shaders, never used, see section (7.2. Render Pass Compatibility from Vulkan spec).
+        DriverRenderPassId renderPass; // Here for constructing shaders, never used, see section (7.2. Render Pass
+                                       // Compatibility from Vulkan spec).
         std::vector<TextureSamples> passSamples;
         std::uint32_t viewCount = kSingleView; // Number of views.
     };
@@ -509,16 +522,18 @@ class RenderingDevice {
   public:
     // This ID is warranted to be unique for the same formats, does not need to be freed
     FramebufferFormatId FramebufferFormatCreate(const std::vector<AttachmentFormat> &format,
-                                                std::uint32_t viewCount = kSingleView, std::int32_t vrsAttachment = kAttachmentUnused);
+                                                std::uint32_t viewCount = kSingleView,
+                                                std::int32_t vrsAttachment = kAttachmentUnused);
     FramebufferFormatId FramebufferFormatCreateMultipass(const std::vector<AttachmentFormat> &attachments,
                                                          const std::vector<FramebufferPass> &passes,
                                                          std::uint32_t viewCount = kSingleView,
                                                          std::int32_t vrsAttachment = kAttachmentUnused);
     FramebufferFormatId FramebufferFormatCreateEmpty(TextureSamples samples = TextureSamples::Samples1);
-    TextureSamples FramebufferFormatGetTextureSamples(FramebufferFormatId format, std::uint32_t pass = 0);
+    TextureSamples FramebufferFormatGetTextureSamples(FramebufferFormatId format, std::uint32_t pass = kFirstPass);
 
     FramebufferId FramebufferCreate(const std::vector<TextureId> &textureAttachments,
-                                    FramebufferFormatId formatCheck = kInvalidId, std::uint32_t viewCount = kSingleView);
+                                    FramebufferFormatId formatCheck = kInvalidId,
+                                    std::uint32_t viewCount = kSingleView);
     FramebufferId FramebufferCreateMultipass(const std::vector<TextureId> &textureAttachments,
                                              const std::vector<FramebufferPass> &passes,
                                              FramebufferFormatId formatCheck = kInvalidId,
@@ -586,7 +601,7 @@ class RenderingDevice {
         int vertexCount = 0;
         std::uint32_t maxInstancesAllowed = 0;
 
-        std::vector<DriverBufferId> buffers;                     // Not owned, just referenced.
+        std::vector<DriverBufferId> buffers;                      // Not owned, just referenced.
         std::vector<RenderGraph::ResourceTracker *> drawTrackers; // Not owned, just referenced.
         std::vector<std::uint64_t> offsets;
         std::vector<std::int32_t> transferWorkerIndices;
@@ -606,9 +621,9 @@ class RenderingDevice {
     Core::RidOwner<IndexBuffer, true> m_IndexBufferOwner;
 
     struct IndexArray {
-        std::uint32_t maxIndex = 0;                                 // Remember the maximum index here too, for validation.
-        DriverBufferId driverId;                                    // Not owned, inherited from index buffer.
-        RenderGraph::ResourceTracker *drawTracker = nullptr;        // Not owned, inherited from index buffer.
+        std::uint32_t maxIndex = 0;                          // Remember the maximum index here too, for validation.
+        DriverBufferId driverId;                             // Not owned, inherited from index buffer.
+        RenderGraph::ResourceTracker *drawTracker = nullptr; // Not owned, inherited from index buffer.
         std::uint32_t offset = 0;
         std::uint32_t indices = 0;
         IndexFormat format = IndexFormat::Uint16;
@@ -701,7 +716,7 @@ class RenderingDevice {
         std::vector<std::uint32_t> setFormats;
     };
 
-    std::string ShaderUniformDebug(Core::Rid shader, int set = -1);
+    std::string ShaderUniformDebug(Core::Rid shader, int set = kAllUniformSets);
 
     Core::RidOwner<Shader, true> m_ShaderOwner;
 
@@ -709,14 +724,13 @@ class RenderingDevice {
     // Deprecated in Godot (kept while DISABLE_DEPRECATED is off, its default).
     void Barrier(BarrierMask from = BarrierMask::AllBarriers, BarrierMask to = BarrierMask::AllBarriers);
     void FullBarrier();
-    void DrawCommandInsertLabel(std::string labelName, const LabelColor &color = LabelColor(1, 1, 1, 1));
-    Core::Result<void> DrawListBeginSplit(FramebufferId framebuffer, std::uint32_t splits, DrawListId *splitIds,
-                                          InitialAction initialColorAction, FinalAction finalColorAction,
-                                          InitialAction initialDepthAction, FinalAction finalDepthAction,
-                                          const std::vector<ClearColor> &clearColorValues = {},
-                                          float clearDepth = 1.0, std::uint32_t clearStencil = 0,
-                                          const Math::Rect &region = Math::Rect(),
-                                          const std::vector<TextureId> &storageTextures = {});
+    void DrawCommandInsertLabel(std::string labelName, const LabelColor &color = kWhiteLabelColor);
+    Core::Result<void>
+    DrawListBeginSplit(FramebufferId framebuffer, std::uint32_t splits, DrawListId *splitIds,
+                       InitialAction initialColorAction, FinalAction finalColorAction, InitialAction initialDepthAction,
+                       FinalAction finalDepthAction, const std::vector<ClearColor> &clearColorValues = {},
+                       float clearDepth = kDefaultClearDepth, std::uint32_t clearStencil = kDefaultClearStencil,
+                       const Math::Rect &region = Math::Rect(), const std::vector<TextureId> &storageTextures = {});
     Core::Result<void> DrawListSwitchToNextPassSplit(std::uint32_t splits, DrawListId *splitIds);
 
   public:
@@ -731,9 +745,9 @@ class RenderingDevice {
                                                            ShaderLanguage language = ShaderLanguage::Glsl,
                                                            std::string *error = nullptr, bool allowCache = true);
     std::vector<std::uint8_t> ShaderCompileBinaryFromSpirv(const std::vector<ShaderStageSpirvData> &spirv,
-                                                           const std::string &shaderName = "");
+                                                           const std::string &shaderName = {});
 
-    ShaderId ShaderCreateFromSpirv(const std::vector<ShaderStageSpirvData> &spirv, const std::string &shaderName = "");
+    ShaderId ShaderCreateFromSpirv(const std::vector<ShaderStageSpirvData> &spirv, const std::string &shaderName = {});
     ShaderId ShaderCreateFromBytecode(const std::vector<std::uint8_t> &shaderBinary, ShaderId placeholder = ShaderId());
     ShaderId ShaderCreatePlaceholder();
     void ShaderDestroyModules(ShaderId shader);
@@ -812,13 +826,17 @@ class RenderingDevice {
 
   public:
     /** Bake a set of uniforms that can be bound at runtime with the given shader.
-     * @remark				Setting linearPool = true while keeping the RID around for longer than the current frame will result in undefined behavior.
+     * @remark				Setting linearPool = true while keeping the RID around for longer than the
+     * current frame will result in undefined behavior.
      * @param uniforms	The uniforms to bake into a set.
      * @param shader		The shader you intend to bind these uniforms with.
      * @param setIndex	The set. Should be in range [0; 4)
-     *						The value 4 comes from physical_device_properties.limits.maxBoundDescriptorSets. Vulkan only guarantees maxBoundDescriptorSets >= 4 (== 4 is very common on Mobile).
-     * @param linearPool	If you call this function every frame (and free the returned RID within the same frame!), set it to true for better performance.
-     *						If you plan on keeping the return value around for more than one frame (e.g. Sets that are created once and reused forever) you MUST set it to false.
+     *						The value 4 comes from
+     * physical_device_properties.limits.maxBoundDescriptorSets. Vulkan only guarantees maxBoundDescriptorSets >= 4 (==
+     * 4 is very common on Mobile).
+     * @param linearPool	If you call this function every frame (and free the returned RID within the same
+     * frame!), set it to true for better performance. If you plan on keeping the return value around for more than one
+     * frame (e.g. Sets that are created once and reused forever) you MUST set it to false.
      * @return				Baked descriptor set.
      */
     UniformSetId UniformSetCreate(std::span<const Uniform> uniforms, ShaderId shader, std::uint32_t shaderSet,
@@ -900,25 +918,25 @@ class RenderingDevice {
     };
 
     Core::Result<void> RaytracingPipelineCreateSbtBuffer(DriverRaytracingPipelineId raytracingPipeline,
-                                                         std::uint32_t raygenShaderCount,
-                                                         std::uint32_t missShaderCount, Buffer &sbtBuffer);
+                                                         std::uint32_t raygenShaderCount, std::uint32_t missShaderCount,
+                                                         Buffer &sbtBuffer);
 
     Core::RidOwner<RaytracingPipeline, true> m_RaytracingPipelineOwner;
 
   public:
-    RenderPipelineId RenderPipelineCreate(ShaderId shader, FramebufferFormatId framebufferFormat,
-                                          VertexFormatId vertexFormat, PrimitiveTopology renderPrimitive,
-                                          const PipelineRasterizationState &rasterizationState,
-                                          const PipelineMultisampleState &multisampleState,
-                                          const PipelineDepthStencilState &depthStencilState,
-                                          const PipelineColorBlendState &blendState,
-                                          PipelineDynamicState dynamicStateFlags = PipelineDynamicState::None,
-                                          std::uint32_t forRenderPass = 0,
-                                          const std::vector<PipelineSpecializationConstant> &specializationConstants = {});
+    RenderPipelineId
+    RenderPipelineCreate(ShaderId shader, FramebufferFormatId framebufferFormat, VertexFormatId vertexFormat,
+                         PrimitiveTopology renderPrimitive, const PipelineRasterizationState &rasterizationState,
+                         const PipelineMultisampleState &multisampleState,
+                         const PipelineDepthStencilState &depthStencilState, const PipelineColorBlendState &blendState,
+                         PipelineDynamicState dynamicStateFlags = PipelineDynamicState::None,
+                         std::uint32_t forRenderPass = kFirstPass,
+                         const std::vector<PipelineSpecializationConstant> &specializationConstants = {});
     bool RenderPipelineIsValid(RenderPipelineId pipeline);
 
-    ComputePipelineId ComputePipelineCreate(ShaderId shader,
-                                            const std::vector<PipelineSpecializationConstant> &specializationConstants = {});
+    ComputePipelineId
+    ComputePipelineCreate(ShaderId shader,
+                          const std::vector<PipelineSpecializationConstant> &specializationConstants = {});
     bool ComputePipelineIsValid(ComputePipelineId pipeline);
 
     RaytracingPipelineId RaytracingPipelineCreate(std::span<const Renderer::PipelineShader> raygenShaders,
@@ -1015,7 +1033,7 @@ class RenderingDevice {
         std::vector<std::uint32_t> hitGroupIndices;
         std::uint32_t usedHitGroupCount = 0;
 
-        std::uint32_t firstDirtyIndex = UINT32_MAX;
+        std::uint32_t firstDirtyIndex = kNoDirtyIndex;
         std::uint32_t lastDirtyIndex = 0;
 
         using FreeList = std::map<std::uint32_t, std::set<std::uint32_t>>;
@@ -1082,7 +1100,7 @@ class RenderingDevice {
             std::uint32_t dynamicState = 0;
             VertexFormatId vertexFormat = kInvalidId;
             std::uint32_t vertexArraySize = 0;
-            std::uint32_t vertexMaxInstancesAllowed = 0xFFFFFFFF;
+            std::uint32_t vertexMaxInstancesAllowed = kUnlimitedInstances;
             bool indexBufferUsesRestartIndices = false;
             std::uint32_t indexArrayCount = 0;
             std::uint32_t indexArrayMaxIndex = 0;
@@ -1121,9 +1139,10 @@ class RenderingDevice {
      * @param clearColorValues Color values must use linear encoding when HDR 2D is active.
      */
     DrawListId DrawListBegin(FramebufferId framebuffer, DrawFlags drawFlags = DrawFlags::DefaultAll,
-                             std::span<const ClearColor> clearColorValues = {}, float clearDepthValue = 1.0f,
-                             std::uint32_t clearStencilValue = 0, const Math::Rect &region = Math::Rect(),
-                             std::uint32_t breadcrumb = 0);
+                             std::span<const ClearColor> clearColorValues = {},
+                             float clearDepthValue = kDefaultClearDepth,
+                             std::uint32_t clearStencilValue = kDefaultClearStencil,
+                             const Math::Rect &region = Math::Rect(), std::uint32_t breadcrumb = kNoBreadcrumb);
 
     void DrawListSetBlendConstants(DrawListId list, const ClearColor &color);
     void DrawListBindRenderPipeline(DrawListId list, RenderPipelineId renderPipeline);
@@ -1136,10 +1155,10 @@ class RenderingDevice {
     void DrawListSetLineWidth(DrawListId list, float width);
     void DrawListSetPushConstant(DrawListId list, const void *data, std::uint32_t dataSize);
 
-    void DrawListDraw(DrawListId list, bool useIndices, std::uint32_t instances = 1,
-                      std::uint32_t proceduralVertices = 0);
-    void DrawListDrawIndirect(DrawListId list, bool useIndices, BufferId buffer, std::uint32_t offset = 0,
-                              std::uint32_t drawCount = 1, std::uint32_t stride = 0);
+    void DrawListDraw(DrawListId list, bool useIndices, std::uint32_t instances = kSingleInstance,
+                      std::uint32_t proceduralVertices = kNoProceduralVertices);
+    void DrawListDrawIndirect(DrawListId list, bool useIndices, BufferId buffer, std::uint32_t offset = kBufferStart,
+                              std::uint32_t drawCount = kSingleDraw, std::uint32_t stride = kPackedStride);
 
     void DrawListSetViewport(DrawListId list, const Math::Rect2i &rect);
     void DrawListEnableScissor(DrawListId list, const Math::Rect &rect);
@@ -1405,7 +1424,8 @@ class RenderingDevice {
         // Signaled by the command buffer submission. Present must wait on this semaphore.
         DriverSemaphoreId semaphore;
 
-        // Signaled by the command buffer submission. Must wait on this fence before beginning command recording for the frame.
+        // Signaled by the command buffer submission. Must wait on this fence before beginning command recording for the
+        // frame.
         DriverFenceId fence;
         bool fenceSignaled = false;
 
@@ -1501,7 +1521,6 @@ class RenderingDevice {
     UniformSetCacheRd *m_UniformSetCache = nullptr;
 
   public:
-
     /****************/
     /**** Timing ****/
     /****************/
@@ -1534,7 +1553,7 @@ class RenderingDevice {
 
     void SetResourceName(Core::Rid id, const std::string &name);
 
-    void DrawCommandBeginLabel(std::string_view labelName, const LabelColor &color = LabelColor(1, 1, 1, 1));
+    void DrawCommandBeginLabel(std::string_view labelName, const LabelColor &color = kWhiteLabelColor);
     void DrawCommandEndLabel();
 
     std::string GetDeviceVendorName() const;
@@ -1550,7 +1569,8 @@ class RenderingDevice {
 
     bool IsCompositeAlphaSupported() const;
 
-    std::uint64_t GetDriverResource(DriverResource resource, Core::Rid rid = Core::Rid(), std::uint64_t index = 0);
+    std::uint64_t GetDriverResource(DriverResource resource, Core::Rid rid = Core::Rid(),
+                                    std::uint64_t index = kFirstDriverResourceIndex);
 
     std::string GetDriverAndDeviceMemoryReport() const;
 

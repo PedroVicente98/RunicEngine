@@ -17,6 +17,14 @@
 
 namespace Runic::Renderer {
 
+// A size in pixels: an image's, a render target's (Godot's Size2i). The render device takes Godot's own sizes; the
+// scene renderer's API keeps this one.
+struct Extent {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    friend constexpr bool operator==(Extent, Extent) = default;
+};
+
 // A scene object, valid until freed; 0 is none. Same rules as the device's handles.
 template <class Tag> struct SceneHandle {
     std::uint64_t value = 0;

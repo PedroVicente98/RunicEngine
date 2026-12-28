@@ -70,6 +70,11 @@ included by their path under `Public/` (`#include "WorldSpace.hpp"`, `#include "
 | `TickArena.hpp` | `TickArena` (`Allocate`, `AllocateArray`, `Create`, `Reset`, `UsedBytes`, `ReservedBytes`, `BlockCount`), `kDefaultArenaBlockBytes` | CORE-2 |
 | `MetricsRegistry.hpp` | `MetricKind`, `MetricDescription` (name, clock-domain label, help), `kNoMetricDomain`, `CounterId`, `GaugeId`, `TimingId`, `TimingSnapshot` (`Mean`, `Percentile`), `MetricSnapshot`, `MetricsRegistry` (`AddCounter`, `AddGauge`, `AddTiming`, `Increment`, `Add`, `Set`, `Record`, `Count`, `Capacity`, `Read`), `ScopedTiming`, `kDefaultMetricCapacity`, `kTimingBuckets`, `kFirstTimingBucket`, `TimingBucketLimit` | CORE-2 |
 | `ProcessConfig.hpp` | `ConfigSource`, `ConfigSourceName`, `SettingKind`, `BoolSetting`, `IntSetting`, `TextSetting`, `IntRange`, `ConfigProblem`, `ConfigInputs`, `SettingInfo`, `ProcessConfig` (`DeclareBool`, `DeclareInt`, `DeclareText`, `Load`, `LoadForProcess`, `IsLoaded`, `Problems`, `Get`, `SourceOf`, `Count`, `Describe`, `Modules`), `SettingsFile`, `kSettingsFolderFlag` (`--settings`), `kSettingFlagPrefix` (`--`), `kSettingsFileExtension` (`.json`), `kConfigTrue`, `kConfigFalse` | CORE-8 |
+| `Rid.hpp` | `Rid` (Godot's RID whole: the pool's index in the low 32 bits, its validator in the high 32; `IsValid`, `IsNull`, `GetLocalIndex`, `FromUint64`, `GetId`, ordered, Godot's hash), `RidHash`, `kRidLocalIndexMask`, `kRidValidatorShift`, and `TypedRid<Tag>` (RunicDocs' typed handle: a `Rid` that names its kind, explicit from a `Rid`, a `Rid` wherever Godot takes any id) | REN-6 (Phase B, slice 14b) |
+| `RidOwner.hpp` | Godot's `RID_Alloc`, `RID_Owner` and `RID_PtrOwner` whole, as `RidAllocBase`, `RidAlloc<T, kThreadSafe>`, `RidOwner<T, kThreadSafe>`, `RidPtrOwner<T, kThreadSafe>` (`MakeRid`, `AllocateRid`, `InitializeRid`, `GetOrNull`, `Owns`, `Free`, `GetRidCount`, `GetOwnedList`, `FillOwnedBuffer`, `SetDescription`; `Replace` for pointers): chunks that never move, a free list, a validator per element; `kRidDefaultChunkByteSize`, `kRidDefaultMaximumElements` | REN-6 (Phase B, slice 14b) |
+| `PagedAllocator.hpp` | Godot's `PagedAllocator` whole (`core/templates/paged_allocator.h`): objects allocated in pages of a power-of-two size and their slots reused, thread-safe on request (a `SpinLock`); the Vulkan driver's resources live in one. With Godot's `get_shift_from_power_of_2` and `nearest_power_of_2_templated` (`GetShiftFromPowerOf2`, `NearestPowerOf2Templated`). |
+| `SpinLock.hpp` | Godot's `SpinLock` (`core/os/spin_lock.h`): an atomic flag spun on with the CPU's pause, padded to a cache line. |
+| `HashFunctions.hpp` | The part of Godot's `hashfuncs.h` the derived code calls: `HashMurmur3One32`, `HashMurmur3One64`, `HashFmix32` and Godot's seed, with Godot's values (the render device's uniform set and framebuffer keys). |
 | `DebugStreamRegistry.hpp` | `DebugStreamSpec`, `DebugStreamId`, `DebugRecordRead`, `DebugStreamInfo`, `DebugStreamRegistry` (`Add`, `SetEnabled`, `IsEnabled`, `Publish`, `Read`, `Count`, `IdAt`, `Find`, `Describe`), `kFirstDebugRecord`, `kDefaultDebugStreamCapacity`, `kDefaultDebugStreamBytes` | CORE-2 |
 
 RenderData (`Public/RenderData/`, namespace `Runic::RenderData`): plain data, no Flecs, Jolt or Godot types, and
@@ -109,6 +114,7 @@ under `kMaxLocalOffsetM` (10 km, where the float step is about 1 mm).
 - The world-space types and the type rule, with `ToLocal` as the only way to 32 bits.
 - The process's one monotonic clock and the exact arithmetic of a fixed tick rate.
 - Three process-wide hooks the host sets at start: the log sink, the minimum log level and the assert handler.
+- Godot's RID pools (REN-6): validators drawn from one process-wide counter, so an id from one pool is never another pool's, and a freed id never resolves again.
 - The RenderData types and their rules: plain data; debug geometry and the camera as floats relative to the frame's
   64-bit origin; instances as a render cell and a float offset inside it (slice 8), so they never follow the camera;
   debug vertices in
@@ -234,8 +240,12 @@ crosses.
 
 ## Data ownership
 
-Core keeps three pieces of process-wide state: the log sink with its user pointer, the minimum log level, and the
-assert handler. Everything else is a value owned by whoever holds it. A `RenderFrameExchange` owns its three frames;
+Core keeps three pieces of process-wide state the host sets: the log sink with its user pointer, the minimum log level,
+and the assert handler; and one nobody sets: the RID pools' id counter (`RidAllocBase`, Godot's `base_id`), an atomic
+that only counts up, so validators differ across every pool of the process (REN-6, provisional: a counter object handed
+to each pool is the alternative). Everything else is a value owned by whoever holds it. A `RidOwner` owns its chunks
+and the values in them; a pointer from `GetOrNull` stays valid until that id is freed, and a pool destroyed with live
+values logs the leak and destroys them. A `RenderFrameExchange` owns its three frames;
 the writer owns the frame `WriteFrame` returned until it publishes it, and the reader the frame `ReadNewest` returned
 until its next call. A `WorkerPool` owns its threads and its queue; a job's `user` data and its `JobGroup` belong to
 whoever submitted it, and stay alive until the group has been waited for. A registry owns its slots and a copy of
@@ -271,6 +281,13 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
   construction and adds, `DebugDraw`'s shapes, `RenderFrameExchange`, from slice 5 `ShapeInstances.cpp` and from slice 8 `DebugMeshes.cpp`). `Ids/` and `Memory/` have no folder yet: those
   subsystems are header-only so far. In RenderData, `Color`, `Camera`, `RenderFrame` and the line-count functions are
   header-only.
+- Code derived from Godot (REN-6, Phase B): `Public/Rid.hpp` (core/templates/rid.h), `Public/RidOwner.hpp`
+  (core/templates/rid_owner.h), `Public/PagedAllocator.hpp` (core/templates/paged_allocator.h), `Public/SpinLock.hpp`
+  (core/os/spin_lock.h) and `Public/HashFunctions.hpp` (core/templates/hashfuncs.h, the functions the device calls),
+  header-only, with Godot's MIT header and their origin line; `Tests/RidTests.cpp` ports
+  tests/core/templates/test_rid.cpp (its thread-safety case included) and adds the cases the device relies on.
+  `Tests/PagedAllocatorTests.cpp` checks the allocator (its thread-safe use from several threads), the spin lock and the
+  hash values against Godot's. The pools' reports go through the log as `RUNIC: rid: …`, with Godot's wording.
 - CORE-2's code: `Source/WorkerPool/` (the pool), `Source/Memory/` (`TickArena`), `Source/Metrics/` and
   `Source/DebugStreams/` (the registries). `PerWorker` and the template part of `ParallelFor` are header-only.
 - DEV-4's code: `Source/CpuTimeline/CpuTimeline.cpp` (the timeline and the zone) and `TracyBridge.hpp/.cpp` (the one
@@ -314,6 +331,7 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
 | CORE-2 | Worker pool, metrics registry, debug-stream registry, per-tick arenas and per-worker buffers | Jobs run on the pool; metrics are recorded per tick domain; a per-tick arena resets without returning memory to the system | **Implemented** (slice 3, preview branch): `RunicCoreTests` passes with the 40 CORE-2 tests below, with GCC, with clang and warnings as errors, and under ThreadSanitizer, AddressSanitizer and UBSan. Reviewed in Phase A's slice 6 against RunicDocs v5 and kept as built: `WorkerPool.*` (jobs run on the pool), `MetricsRegistry.KeepsOneMetricPerClockDomain`, `TickArena.ResetKeepsItsMemory…` meet the Done when |
 | CORE-3 | RenderData foundation: the double-buffered RenderFrame, DebugGeometry and the debug-draw API | A frame is written on one thread and read on another with no lock; debug vertices need no conversion before upload; every debug shape becomes lines and triangles | **Implemented** (slice 2): `RunicCoreTests` passes with the 23 CORE-3 tests below; decisions D1–D3, D5 and D6 in RunicEngine#145; reviewed and kept in Phase A (slice 5), where REN-4 draws it |
 | (DEV-4, slice 6) | The CPU timeline: zones through Runic macros on every thread, Tracy for detailed captures, development builds only | A frame's zones per thread show in the trace window; a shipping build compiles the macros to nothing | **Implemented** (Phase A, slice 6): `RunicCoreTests` passes with the 10 tests below; the trace window is DevOverlay's |
+| (REN-6 addition, Phase B) | Godot's RID and RID_Owner (core/templates), which the render device's port needs and later ports (text, audio) share | Godot's RID tests pass, the thread-safety case under ThreadSanitizer | **Implemented** (Phase B, slice 14b, REN-6 checkpoint 1 step 3): `Rid.*`, `TypedRid.*`, `RidOwner.*`, `RidPtrOwner.*`. Core is Godot's core/templates' home: RunicDocs › Godot-derived code makes RID_Owner a chunked handle pool with generations and typed handles; the port map gains rows for rid.h and rid_owner.h |
 | CORE-4 to CORE-7 | RenderData kinds: scene, world state, water and fields, effects | See RunicDocs › Modules, work packages | Not started (slices 22, 25a, 42a, 44+) |
 | (slice 5 addition) | `RenderInstanceId` and shape instances: debug shapes the presenter keeps between frames | Unchanged shapes keep their revision whatever the origin does; a reader that skipped a frame can tell | **Implemented** (slice 5, preview branch): `RunicCoreTests` passes with the 12 tests below (10 where asserts are compiled out). Not in the plan: GDB-3 (slice 5) presents instances by `RenderInstanceId`, which the plan defines with CORE-4 in slice 22; they stay (RunicDocs › Decisions log › Render instances in Core, the owner, 10 December 2026). Phase A's slice 8 (REN-5) puts each shape in a render cell (`RenderCell.hpp`): `Begin` takes no origin, nothing is dropped for its distance, and `RenderCell.*` and `ShapeInstances.*` test it |
 | (slice 8 addition) | Cached debug meshes and the physics layer's geometry | A large shape's geometry crosses to the reader once and each frame carries only its instances; the physics geometry travels apart from the debug shapes | **Implemented** (slice 8, preview branch): `RunicCoreTests` passes with the 4 tests below. CORE-3 lists cached debug meshes; slice 2 left them for their first user, GDB-4 (slice 8). `RenderFrame::physics` is not in the plan's RenderFrame (which has one `debug`): the physics layer toggles apart from the debug shapes; awaiting the owner |

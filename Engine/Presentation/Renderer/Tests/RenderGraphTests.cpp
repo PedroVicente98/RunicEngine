@@ -1,5 +1,7 @@
 // REN-1: the render graph (Godot's algorithm) on a recording driver: which commands depend on which,
-// the levels they sort into, the barriers between levels and the labels around them. No GPU.
+// the levels they sort into, the barriers between levels and the labels around them. No GPU. REN-6 (step 3): the graph
+// is Godot 4.8's whole RenderingDeviceGraph; it reports no statistics, so the levels are read from the labels Godot
+// gives every level once a frame has a label ("<label> (L<level>) (<kinds of work>)").
 
 #include "Device/RenderGraph.hpp"
 #include "RecordingDriver.hpp"
@@ -8,7 +10,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace Runic::Renderer;
@@ -68,25 +72,107 @@ std::vector<std::uint64_t> DispatchOrder(const RecordingDriver &driver) {
     return order;
 }
 
+std::span<const char> LabelName(std::string_view name) { return {name.data(), name.size()}; }
+
+constexpr std::string_view kFrameLabel = "engine:test_frame";
+constexpr LabelColor kWhite{1.0f, 1.0f, 1.0f, 1.0f};
+
+// The device gives the graph a function that makes a render pass for a framebuffer cache; these tests begin their
+// draw lists with a render pass of their own.
+DriverRenderPassId NoRenderPass(DeviceDriver *, std::span<const AttachmentLoadOp>, std::span<const AttachmentStoreOp>,
+                                void *) {
+    return {};
+}
+
+// One frame of a graph on the recording driver: no secondary command buffers, no worker pool; the frame has a label,
+// so every level is labeled.
+void StartGraph(RenderGraph &graph, RecordingDriver &driver) {
+    graph.Initialize(&driver, NoRenderPass, 1, {}, 0, nullptr);
+    graph.Begin();
+    graph.BeginLabel(LabelName(kFrameLabel), kWhite);
+}
+
+// The levels the frame's commands sorted into, from the labels of the levels.
+std::set<int> Levels(const RecordingDriver &driver) {
+    std::set<int> levels;
+    for (const RecordedCall &call : driver.calls) {
+        const std::size_t mark = call.label.find(" (L");
+        if (call.kind != "begin-label" || mark == std::string::npos) {
+            continue;
+        }
+        const int level = std::stoi(call.label.substr(mark + 3));
+        if (level >= 0) {
+            levels.insert(level);
+        }
+    }
+    return levels;
+}
+
+// The calls that do work: the recording without its labels.
+std::vector<std::string> WorkKinds(const RecordingDriver &driver) {
+    std::vector<std::string> kinds;
+    for (const std::string &kind : driver.Kinds()) {
+        if (kind != "begin-label" && kind != "end-label") {
+            kinds.push_back(kind);
+        }
+    }
+    return kinds;
+}
+
 class RenderGraphTest : public ::testing::Test {
   protected:
     RecordingDriver driver;
-    RenderGraph graph{driver};
-    void SetUp() override { graph.Begin(); }
+    RenderGraph graph;
+    RenderGraph::CommandBufferPool pool;
+    DriverCommandBufferId commandBuffer = kCommandBuffer;
+
+    void SetUp() override { StartGraph(graph, driver); }
+    void TearDown() override { graph.Finalize(); }
+
+    void End(RenderGraph &which, bool reorderCommands = true) {
+        which.End(reorderCommands, false, commandBuffer, pool);
+    }
+    void End(bool reorderCommands = true) { End(graph, reorderCommands); }
+
+    // Records a frame before the one the test looks at: the trackers keep the usage it left them in (Godot's
+    // trackers outlive frames, and a new tracker's first use is a change of usage), and the recording starts over.
+    template <class Record> void PastFrame(Record record) {
+        record();
+        End();
+        driver.calls.clear();
+        graph.Begin();
+        graph.BeginLabel(LabelName(kFrameLabel), kWhite);
+    }
 };
 
 } // namespace
 
+TEST_F(RenderGraphTest, AResourcesFirstUseStartsItsLevelWithABarrierFromNoAccess) {
+    // Godot 4.8: a new tracker's usage is none, so its first use is a change of usage: a memory barrier from no
+    // access (and from the top of the pipe) to the command's own access.
+    Tracker buffer = BufferTracker(1);
+    AddCompute(graph, 1, {{&buffer, Usage::StorageBufferReadWrite}});
+    End();
+    const std::vector<std::string> expected{"barrier", "bind-compute-pipeline", "dispatch"};
+    EXPECT_EQ(WorkKinds(driver), expected);
+    const RecordedBarrier barrier = driver.Barriers().at(0);
+    EXPECT_EQ(barrier.srcStages, PipelineStages::TopOfPipe);
+    EXPECT_TRUE(HasAll(barrier.dstStages, PipelineStages::ComputeShader));
+    ASSERT_EQ(barrier.memory.size(), 1u);
+    EXPECT_EQ(barrier.memory[0].srcAccess, BarrierAccess::None);
+    EXPECT_TRUE(HasAll(barrier.memory[0].dstAccess, BarrierAccess::ShaderRead | BarrierAccess::ShaderWrite));
+}
+
 TEST_F(RenderGraphTest, AReadAfterAnUploadWaitsBehindABarrier) {
     Tracker buffer = BufferTracker(1);
+    PastFrame([&] { AddUpload(graph, buffer); }); // uploaded every frame
     AddUpload(graph, buffer);
     AddCompute(graph, 1, {{&buffer, Usage::StorageBufferRead}});
-    graph.End(true, false, kCommandBuffer);
+    End();
 
-    EXPECT_EQ(graph.LastEndStats().commands, 2u);
-    EXPECT_EQ(graph.LastEndStats().levels, 2u);
+    EXPECT_EQ(Levels(driver).size(), 2u);
     const std::vector<std::string> expected{"copy", "barrier", "bind-compute-pipeline", "dispatch"};
-    EXPECT_EQ(driver.Kinds(), expected);
+    EXPECT_EQ(WorkKinds(driver), expected);
 
     const RecordedBarrier barrier = driver.Barriers().at(0);
     EXPECT_TRUE(HasAll(barrier.srcStages, PipelineStages::Copy));
@@ -99,11 +185,15 @@ TEST_F(RenderGraphTest, AReadAfterAnUploadWaitsBehindABarrier) {
 TEST_F(RenderGraphTest, IndependentCommandsShareALevelWithoutABarrier) {
     Tracker a = BufferTracker(1);
     Tracker b = BufferTracker(2);
+    PastFrame([&] {
+        AddCompute(graph, 1, {{&a, Usage::StorageBufferReadWrite}});
+        AddCompute(graph, 2, {{&b, Usage::StorageBufferReadWrite}});
+    });
     AddCompute(graph, 1, {{&a, Usage::StorageBufferReadWrite}});
     AddCompute(graph, 2, {{&b, Usage::StorageBufferReadWrite}});
-    graph.End(true, false, kCommandBuffer);
+    End();
 
-    EXPECT_EQ(graph.LastEndStats().levels, 1u);
+    EXPECT_EQ(Levels(driver).size(), 1u);
     EXPECT_TRUE(driver.Barriers().empty());
     EXPECT_EQ(DispatchOrder(driver), (std::vector<std::uint64_t>{1, 2}));
 }
@@ -113,8 +203,8 @@ TEST_F(RenderGraphTest, ReadsOfTheSameBufferDoNotDependOnEachOther) {
     buffer.usage = Usage::StorageBufferRead; // already in the read state from a past frame
     AddCompute(graph, 1, {{&buffer, Usage::StorageBufferRead}});
     AddCompute(graph, 2, {{&buffer, Usage::StorageBufferRead}});
-    graph.End(true, false, kCommandBuffer);
-    EXPECT_EQ(graph.LastEndStats().levels, 1u);
+    End();
+    EXPECT_EQ(Levels(driver).size(), 1u);
 }
 
 TEST_F(RenderGraphTest, EveryReaderOfAWriteWaitsForItEvenWhenReorderedFirst) {
@@ -128,7 +218,7 @@ TEST_F(RenderGraphTest, EveryReaderOfAWriteWaitsForItEvenWhenReorderedFirst) {
     AddCompute(graph, 2, {{&chain, Usage::StorageBufferReadWrite}});
     AddCompute(graph, 3, {{&chain, Usage::StorageBufferReadWrite}, {&uploaded, Usage::StorageBufferRead}});
     AddCompute(graph, 4, {{&uploaded, Usage::StorageBufferRead}}); // the same usage: no change, no barrier of its own
-    graph.End(true, false, kCommandBuffer);
+    End();
 
     const std::vector<std::uint64_t> order = DispatchOrder(driver);
     const auto position = [&](std::uint64_t marker) { return std::find(order.begin(), order.end(), marker); };
@@ -152,11 +242,12 @@ TEST_F(RenderGraphTest, EveryReaderOfAWriteWaitsForItEvenWhenReorderedFirst) {
 
 TEST_F(RenderGraphTest, AWriteAfterAWriteGetsItsOwnLevel) {
     Tracker buffer = BufferTracker(1);
+    PastFrame([&] { AddCompute(graph, 1, {{&buffer, Usage::StorageBufferReadWrite}}); });
     AddCompute(graph, 1, {{&buffer, Usage::StorageBufferReadWrite}});
     AddCompute(graph, 2, {{&buffer, Usage::StorageBufferReadWrite}});
-    graph.End(true, false, kCommandBuffer);
+    End();
 
-    EXPECT_EQ(graph.LastEndStats().levels, 2u);
+    EXPECT_EQ(Levels(driver).size(), 2u);
     EXPECT_EQ(DispatchOrder(driver), (std::vector<std::uint64_t>{1, 2}));
     ASSERT_EQ(driver.Barriers().size(), 1u);
     const RecordedBarrier barrier = driver.Barriers()[0];
@@ -166,34 +257,43 @@ TEST_F(RenderGraphTest, AWriteAfterAWriteGetsItsOwnLevel) {
 TEST_F(RenderGraphTest, AWriteWaitsForEveryEarlierRead) {
     Tracker source = BufferTracker(1);
     Tracker other = BufferTracker(2);
-    source.usage = Usage::StorageBufferRead;
+    PastFrame(
+        [&] { AddCompute(graph, 1, {{&source, Usage::StorageBufferRead}, {&other, Usage::StorageBufferReadWrite}}); });
     AddCompute(graph, 1, {{&source, Usage::StorageBufferRead}, {&other, Usage::StorageBufferReadWrite}});
     AddUpload(graph, source); // overwrites what dispatch 1 reads
-    graph.End(true, false, kCommandBuffer);
+    End();
 
-    EXPECT_EQ(graph.LastEndStats().levels, 2u);
+    EXPECT_EQ(Levels(driver).size(), 2u);
     const std::vector<std::string> expected{"bind-compute-pipeline", "dispatch", "barrier", "copy"};
-    EXPECT_EQ(driver.Kinds(), expected);
+    EXPECT_EQ(WorkKinds(driver), expected);
 }
 
 TEST_F(RenderGraphTest, ALevelRunsCopiesBeforeComputeAndDraws) {
     Tracker a = BufferTracker(1);
     Tracker b = BufferTracker(2);
+    PastFrame([&] {
+        AddCompute(graph, 1, {{&a, Usage::StorageBufferReadWrite}});
+        AddUpload(graph, b);
+    });
     AddCompute(graph, 1, {{&a, Usage::StorageBufferReadWrite}});
     AddUpload(graph, b);
-    graph.End(true, false, kCommandBuffer);
+    End();
 
-    EXPECT_EQ(graph.LastEndStats().levels, 1u);
-    EXPECT_EQ(driver.Kinds().front(), "copy");
+    EXPECT_EQ(Levels(driver).size(), 1u);
+    EXPECT_EQ(WorkKinds(driver).front(), "copy");
 }
 
 TEST_F(RenderGraphTest, WithoutReorderingCommandsKeepTheirOrder) {
     Tracker a = BufferTracker(1);
     Tracker b = BufferTracker(2);
+    PastFrame([&] {
+        AddCompute(graph, 1, {{&a, Usage::StorageBufferReadWrite}});
+        AddUpload(graph, b);
+    });
     AddCompute(graph, 1, {{&a, Usage::StorageBufferReadWrite}});
     AddUpload(graph, b);
-    graph.End(false, false, kCommandBuffer);
-    EXPECT_EQ(driver.Kinds().front(), "bind-compute-pipeline");
+    End(false);
+    EXPECT_EQ(WorkKinds(driver).front(), "bind-compute-pipeline");
 }
 
 TEST_F(RenderGraphTest, ASynchronizationOrdersEverythingAfterIt) {
@@ -202,20 +302,22 @@ TEST_F(RenderGraphTest, ASynchronizationOrdersEverythingAfterIt) {
     AddCompute(graph, 1, {{&a, Usage::StorageBufferReadWrite}});
     graph.AddSynchronization();
     AddCompute(graph, 2, {{&b, Usage::StorageBufferReadWrite}});
-    graph.End(true, false, kCommandBuffer);
-    EXPECT_EQ(graph.LastEndStats().levels, 2u);
+    End();
+    EXPECT_EQ(Levels(driver).size(), 2u);
 }
 
 TEST_F(RenderGraphTest, TexturesMoveThroughTheLayoutsTheirUsesNeed) {
     Tracker color = TextureTracker(5);
     const RenderPassClearValue clear{};
-    graph.AddDrawListBegin(DriverRenderPassId{3}, DriverFramebufferId{4}, {0, 0, {64, 64}},
-                           {&clear, 1}, PipelineStages::ColorAttachmentOutput);
+    const RenderGraph::AttachmentOperation operation = RenderGraph::AttachmentOperation::Clear;
+    graph.AddDrawListBegin(DriverRenderPassId{3}, DriverFramebufferId{4}, Runic::Math::Rect2i(0, 0, 64, 64),
+                           SpanOfOne(operation), SpanOfOne(clear), PipelineStages::ColorAttachmentOutput);
     graph.AddDrawListUsage(&color, Usage::AttachmentColorReadWrite);
     graph.AddDrawListDraw(3, 1);
     graph.AddDrawListEnd();
-    graph.AddTextureGetData(color.textureDriverId, &color, DriverBufferId{77}, LayerRegion(64, 64));
-    graph.End(true, false, kCommandBuffer);
+    const BufferTextureCopyRegion region = LayerRegion(64, 64);
+    graph.AddTextureGetData(color.textureDriverId, &color, DriverBufferId{77}, SpanOfOne(region));
+    End();
 
     const std::vector<RecordedBarrier> barriers = driver.Barriers();
     ASSERT_EQ(barriers.size(), 2u);
@@ -228,7 +330,7 @@ TEST_F(RenderGraphTest, TexturesMoveThroughTheLayoutsTheirUsesNeed) {
     EXPECT_TRUE(HasAll(barriers[1].srcStages, PipelineStages::ColorAttachmentOutput));
     EXPECT_TRUE(HasAll(barriers[1].dstStages, PipelineStages::Copy));
 
-    const std::vector<std::string> kinds = driver.Kinds();
+    const std::vector<std::string> kinds = WorkKinds(driver);
     const std::vector<std::string> expected{"barrier", "begin-pass", "draw", "end-pass", "barrier",
                                             "copy-texture"};
     EXPECT_EQ(kinds, expected);
@@ -236,23 +338,24 @@ TEST_F(RenderGraphTest, TexturesMoveThroughTheLayoutsTheirUsesNeed) {
 
 TEST_F(RenderGraphTest, ATextureKeepsItsLayoutIntoTheNextFrame) {
     Tracker color = TextureTracker(5);
-    graph.AddTextureGetData(color.textureDriverId, &color, DriverBufferId{77}, LayerRegion(8, 8));
-    graph.End(true, false, kCommandBuffer);
+    const BufferTextureCopyRegion region = LayerRegion(8, 8);
+    graph.AddTextureGetData(color.textureDriverId, &color, DriverBufferId{77}, SpanOfOne(region));
+    End();
     driver.calls.clear();
 
     graph.Begin();
-    graph.AddTextureGetData(color.textureDriverId, &color, DriverBufferId{77}, LayerRegion(8, 8));
-    graph.End(true, false, kCommandBuffer);
+    graph.AddTextureGetData(color.textureDriverId, &color, DriverBufferId{77}, SpanOfOne(region));
+    End();
     // Same usage as last frame: no transition, and reads need no barrier.
     EXPECT_TRUE(driver.Barriers().empty());
 }
 
 TEST_F(RenderGraphTest, LabelsNameTheirLevelAndTheKindOfWork) {
     Tracker a = BufferTracker(1);
-    graph.BeginLabel("engine:test_pass", LabelColor{1.0f, 0.0f, 0.0f, 1.0f});
+    graph.BeginLabel(LabelName("engine:test_pass"), LabelColor{1.0f, 0.0f, 0.0f, 1.0f});
     AddCompute(graph, 1, {{&a, Usage::StorageBufferReadWrite}});
     graph.EndLabel();
-    graph.End(true, false, kCommandBuffer);
+    End();
 
     std::vector<std::string> labels;
     for (const RecordedCall &call : driver.calls) {
@@ -273,19 +376,19 @@ TEST_F(RenderGraphTest, LabelsNameTheirLevelAndTheKindOfWork) {
 
 TEST_F(RenderGraphTest, ADriverThatIgnoresBarriersGetsNone) {
     driver.honorsBarriers = false;
-    RenderGraph noBarriers{driver};
-    noBarriers.Begin();
+    RenderGraph noBarriers;
+    StartGraph(noBarriers, driver);
     Tracker buffer = BufferTracker(1);
     AddUpload(noBarriers, buffer);
     AddCompute(noBarriers, 1, {{&buffer, Usage::StorageBufferRead}});
-    noBarriers.End(true, false, kCommandBuffer);
+    End(noBarriers);
     EXPECT_TRUE(driver.Barriers().empty());
+    noBarriers.Finalize();
 }
 
 TEST_F(RenderGraphTest, AnEmptyFrameRecordsNothing) {
-    graph.End(true, false, kCommandBuffer);
+    End();
     EXPECT_TRUE(driver.calls.empty());
-    EXPECT_EQ(graph.LastEndStats().commands, 0u);
 }
 
 TEST_F(RenderGraphTest, AChangeOfTextureUsageIsAWriteOnlyWhereTexturesHaveLayouts) {
@@ -294,15 +397,17 @@ TEST_F(RenderGraphTest, AChangeOfTextureUsageIsAWriteOnlyWhereTexturesHaveLayout
     Tracker texture = TextureTracker(5);
     AddCompute(graph, 1, {{&texture, Usage::TextureSample}});
     AddCompute(graph, 2, {{&texture, Usage::StorageImageRead}});
-    graph.End(true, false, kCommandBuffer);
-    EXPECT_EQ(graph.LastEndStats().levels, 2u);
+    End();
+    EXPECT_EQ(Levels(driver).size(), 2u);
 
     driver.texturesRequireLayoutTransitions = false;
-    RenderGraph noLayouts{driver};
-    noLayouts.Begin();
+    driver.calls.clear();
+    RenderGraph noLayouts;
+    StartGraph(noLayouts, driver);
     Tracker other = TextureTracker(6);
     AddCompute(noLayouts, 1, {{&other, Usage::TextureSample}});
     AddCompute(noLayouts, 2, {{&other, Usage::StorageImageRead}});
-    noLayouts.End(true, false, kCommandBuffer);
-    EXPECT_EQ(noLayouts.LastEndStats().levels, 1u);
+    End(noLayouts);
+    EXPECT_EQ(Levels(driver).size(), 1u);
+    noLayouts.Finalize();
 }

@@ -34,9 +34,9 @@
 // samples), and render targets (an RGBA8 color texture and its framebuffer, what the tonemapper writes). Stage A keeps
 // the defaults the forward renderer binds; the cube, multimesh and integer defaults arrive with what uses them (REN-6).
 
-#include "Device/HandlePool.hpp"
 #include "RenderDevice.hpp"
 #include "SceneTypes.hpp"
+#include "Storage/HandlePool.hpp"
 
 #include <array>
 #include <cstdint>

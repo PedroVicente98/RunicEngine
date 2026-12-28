@@ -38,6 +38,7 @@
 
 #include <array>
 #include <charconv>
+#include <cstring>
 #include <mutex>
 
 namespace Runic::Renderer::Detail {
@@ -149,6 +150,80 @@ SpirvResult CompileGlsl(ShaderStage stage, std::string_view code,
     glslang::SpvOptions options;
     glslang::GlslangToSpv(*program.getIntermediate(language), result.spirv, &logger, &options);
     return result;
+}
+
+std::vector<std::uint8_t> CompileGlslangShader(ShaderStage stage, const std::string &sourceCode,
+                                               ShaderLanguageVersion languageVersion, ShaderSpirvVersion spirvVersion,
+                                               bool generateSpirvDebugInfo, std::string *error) {
+    InitializeGlslang();
+    std::vector<std::uint8_t> ret;
+    const EShLanguage language = ToGlslang(stage);
+
+    // The enum values can be converted directly.
+    const auto clientVersion = static_cast<glslang::EShTargetClientVersion>(languageVersion);
+    const auto targetVersion = static_cast<glslang::EShTargetLanguageVersion>(spirvVersion);
+
+    glslang::TShader shader(language);
+    const char *csStrings = sourceCode.c_str();
+    const std::string preamble;
+
+    shader.setStrings(&csStrings, kOneString);
+    shader.setEnvInput(glslang::EShSourceGlsl, language, glslang::EShClientVulkan, kClientInputSemanticsVersion);
+    shader.setEnvClient(glslang::EShClientVulkan, clientVersion);
+    shader.setEnvTarget(glslang::EShTargetSpv, targetVersion);
+
+    if (!preamble.empty()) {
+        shader.setPreamble(preamble.c_str());
+    }
+
+    // Godot turns debug info off under D3D12 (its SPIR-V to DXIL conversion has none); Runic has no D3D12 driver.
+    EShMessages messages = kMessages;
+    if (generateSpirvDebugInfo) {
+        messages = static_cast<EShMessages>(messages | EShMsgDebugInfo);
+    }
+
+    // parse
+    if (!shader.parse(GetDefaultResources(), kDefaultVersion, kForwardCompatible, messages)) {
+        if (error) {
+            (*error) = "Failed parse:\n";
+            (*error) += shader.getInfoLog();
+            (*error) += "\n";
+            (*error) += shader.getInfoDebugLog();
+        }
+        return ret;
+    }
+
+    // link
+    glslang::TProgram program;
+    program.addShader(&shader);
+
+    if (!program.link(messages)) {
+        if (error) {
+            (*error) = "Failed link:\n";
+            (*error) += program.getInfoLog();
+            (*error) += "\n";
+            (*error) += program.getInfoDebugLog();
+        }
+
+        return ret;
+    }
+
+    std::vector<std::uint32_t> spirv;
+    spv::SpvBuildLogger logger;
+    glslang::SpvOptions spvOptions;
+
+    if (generateSpirvDebugInfo) {
+        spvOptions.generateDebugInfo = true;
+        spvOptions.emitNonSemanticShaderDebugInfo = true;
+        spvOptions.emitNonSemanticShaderDebugSource = true;
+    }
+
+    glslang::GlslangToSpv(*program.getIntermediate(language), spirv, &logger, &spvOptions);
+
+    ret.resize(spirv.size() * sizeof(std::uint32_t));
+    std::memcpy(ret.data(), spirv.data(), spirv.size() * sizeof(std::uint32_t));
+
+    return ret;
 }
 
 } // namespace Runic::Renderer::Detail

@@ -263,9 +263,9 @@ constexpr const char *kVariantNames[SceneShaderForwardClustered::PIPELINE_VERSIO
 constexpr std::size_t kColorAttachment = 0; // the color pass's first attachment: color and diffuse
 
 // MaterialStorage::ShaderData::blend_mode_to_blend_attachment.
-ColorBlend BlendAttachment(SceneShaderForwardClustered::BlendMode mode) {
+PipelineColorBlendState::Attachment BlendAttachment(SceneShaderForwardClustered::BlendMode mode) {
     using Scene = SceneShaderForwardClustered;
-    ColorBlend blend;
+    PipelineColorBlendState::Attachment blend;
     switch (mode) {
     case Scene::BLEND_MODE_MIX:
         blend = {true,         BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha,
@@ -311,7 +311,7 @@ constexpr std::uint32_t kPacked1ConstantId = 1;
 constexpr std::uint32_t kEmulatePointSizeConstantId = 2;
 constexpr std::uint32_t kNoPointSizeEmulation = 0;
 
-constexpr std::uint64_t kDefaultTransformsBytes = 256; // default_vec4_xform_buffer
+constexpr std::uint32_t kDefaultTransformsBytes = 256; // default_vec4_xform_buffer
 constexpr std::uint32_t kTransformsBinding = 0;
 constexpr std::uint32_t kMaterialUniformBufferBinding = 0;
 
@@ -390,10 +390,12 @@ std::string DiagnosticText(const ShaderDiagnostic &diagnostic) {
 
 SceneShaderForwardClustered::ShaderData::~ShaderData() {
     for (auto &[key, pipeline] : m_Pipelines) {
-        device.Free(pipeline);
+        if (device.RenderPipelineIsValid(pipeline)) {
+            device.FreeRid(pipeline);
+        }
     }
-    for (ShaderId shader : shaders) {
-        device.Free(shader);
+    for (ShaderId &shader : shaders) {
+        FreeRidIfValid(device, shader); // its pipelines go with it
     }
 }
 
@@ -430,61 +432,83 @@ RenderPipelineId SceneShaderForwardClustered::ShaderData::Pipeline(const Pipelin
     if (const auto found = m_Pipelines.find(key); found != m_Pipelines.end()) {
         return found->second;
     }
-    RenderPipelineSpec spec;
-    spec.shader = shaders[key.version];
-    spec.framebufferFormat = key.framebufferFormat;
-    spec.topology = key.primitive;
-    spec.cull = key.cull;
-    spec.wireframe = wireframe || key.wireframe;
+    const ShaderId shader = shaders[key.version];
+    PipelineRasterizationState rasterization;
+    rasterization.cullMode = key.cull;
+    rasterization.wireframe = wireframe || key.wireframe;
+    PipelineDepthStencilState depthStencil;
     if (depthTest != DEPTH_TEST_DISABLED) {
-        spec.depthTest = true;
-        spec.depthWrite = depthDraw != DEPTH_DRAW_DISABLED;
-        spec.depthCompare = depthTest == DEPTH_TEST_ENABLED_INVERTED ? CompareOp::Less : CompareOp::GreaterOrEqual;
+        depthStencil.enableDepthTest = true;
+        depthStencil.enableDepthWrite = depthDraw != DEPTH_DRAW_DISABLED;
+        depthStencil.depthCompareOperator =
+            depthTest == DEPTH_TEST_ENABLED_INVERTED ? CompareOp::Less : CompareOp::GreaterOrEqual;
     }
+    PipelineColorBlendState blend;
     if (key.version == PIPELINE_VERSION_COLOR_PASS && key.transparent) {
         // The alpha pass: the material's blend on the color attachment; alpha does not draw depth.
-        spec.blend.assign(key.framebufferFormat.colors.size(), ColorBlend{});
-        if (!spec.blend.empty()) {
-            spec.blend[kColorAttachment] = BlendAttachment(BlendMode(blendMode));
+        blend.attachments.assign(key.colorAttachmentCount, PipelineColorBlendState::Attachment{});
+        if (!blend.attachments.empty()) {
+            blend.attachments[kColorAttachment] = BlendAttachment(BlendMode(blendMode));
         }
         if (depthDraw == DEPTH_DRAW_OPAQUE) {
-            spec.depthWrite = false;
+            depthStencil.enableDepthWrite = false;
         }
     } else if (key.version == PIPELINE_VERSION_COLOR_PASS) {
         // The depth prepass already wrote the depth: the color pass tests it for equality.
-        spec.depthCompare = CompareOp::Equal;
-        spec.depthWrite = false;
-        spec.blend.assign(key.framebufferFormat.colors.size(), ColorBlend{});
+        depthStencil.depthCompareOperator = CompareOp::Equal;
+        depthStencil.enableDepthWrite = false;
+        blend.attachments.assign(key.colorAttachmentCount, PipelineColorBlendState::Attachment{});
     }
-    // The vertex format the surface gives, trimmed to the inputs this variant reads; the streams
-    // kept are bound in order (VertexStreams).
-    MeshStorage::Surface surface;
-    surface.constantNormal = key.constantNormal;
-    surface.constantUv = key.constantUv;
-    surface.constantColor = key.constantColor;
-    const std::uint64_t mask = device.GetShaderLayout(spec.shader).vertexInputMask;
-    for (const VertexAttribute &attribute : MeshStorage::SurfaceLayout(surface).attributes) {
-        if ((mask >> attribute.location) & 1u) {
-            VertexAttribute kept = attribute;
-            kept.binding = std::uint32_t(spec.vertexLayout.attributes.size());
-            spec.vertexLayout.attributes.push_back(kept);
-        }
-    }
-    spec.specializationConstants = {{kPacked0ConstantId, key.packed0},
-                                    {kPacked1ConstantId, key.packed1},
-                                    {kEmulatePointSizeConstantId, kNoPointSizeEmulation}};
-    spec.name = std::format("scene {} pipeline", kVariantNames[key.version]);
-    const RenderPipelineId pipeline = device.CreateRenderPipeline(spec);
+    const VertexFormatId vertexFormat =
+        VertexFormat(key.version, key.constantNormal, key.constantUv, key.constantColor);
+    const auto intConstant = [](std::uint32_t constantId, std::uint32_t value) {
+        PipelineSpecializationConstant constant;
+        constant.type = SpecializationConstantType::Int;
+        constant.constantId = constantId;
+        constant.intValue = value;
+        return constant;
+    };
+    // Godot: sc_emulate_point_size is a bool constant (the device checks the type against the shader's).
+    PipelineSpecializationConstant emulatePointSize;
+    emulatePointSize.type = SpecializationConstantType::Bool;
+    emulatePointSize.constantId = kEmulatePointSizeConstantId;
+    emulatePointSize.intValue = kNoPointSizeEmulation;
+    const std::vector<PipelineSpecializationConstant> specializationConstants = {
+        intConstant(kPacked0ConstantId, key.packed0), intConstant(kPacked1ConstantId, key.packed1), emulatePointSize};
+    const RenderPipelineId pipeline = device.RenderPipelineCreate(
+        shader, key.framebufferFormat, vertexFormat, key.primitive, rasterization, PipelineMultisampleState(),
+        depthStencil, blend, PipelineDynamicState::None, kFirstPass, specializationConstants);
     if (pipeline) {
+        device.SetResourceName(pipeline, std::format("scene {} pipeline", kVariantNames[key.version]));
         m_Pipelines.emplace(key, pipeline);
     }
     return pipeline;
 }
 
+// The vertex format the surface gives, trimmed to the inputs this variant reads; the streams kept are bound in order
+// (VertexStreams).
+VertexFormatId SceneShaderForwardClustered::ShaderData::VertexFormat(PipelineVersion version, bool constantNormal,
+                                                                     bool constantUv, bool constantColor) const {
+    MeshStorage::Surface surface;
+    surface.constantNormal = constantNormal;
+    surface.constantUv = constantUv;
+    surface.constantColor = constantColor;
+    const std::uint64_t mask = device.ShaderGetVertexInputAttributeMask(shaders[version]);
+    std::vector<VertexAttribute> attributes;
+    for (const VertexAttribute &attribute : MeshStorage::SurfaceAttributes(surface)) {
+        if ((mask >> attribute.location) & 1u) {
+            VertexAttribute kept = attribute;
+            kept.binding = std::uint32_t(attributes.size());
+            attributes.push_back(kept);
+        }
+    }
+    return device.VertexFormatCreate(attributes);
+}
+
 std::vector<BufferId>
 SceneShaderForwardClustered::ShaderData::VertexStreams(PipelineVersion version,
                                                        const MeshStorage::Surface &surface) const {
-    const std::uint64_t mask = device.GetShaderLayout(shaders[version]).vertexInputMask;
+    const std::uint64_t mask = device.ShaderGetVertexInputAttributeMask(shaders[version]);
     std::vector<BufferId> streams;
     const std::pair<std::uint32_t, BufferId> all[] = {{MeshStorage::kVertexLocation, surface.positions},
                                                       {MeshStorage::kNormalTangentLocation, surface.normalTangents},
@@ -501,15 +525,19 @@ SceneShaderForwardClustered::ShaderData::VertexStreams(PipelineVersion version,
 // ---- MaterialData ----------------------------------------------------------------------------------
 
 SceneShaderForwardClustered::MaterialData::~MaterialData() {
-    device.Free(uniformSet);
-    device.Free(uniformBuffer);
+    if (device.UniformSetIsValid(uniformSet)) {
+        device.FreeRid(uniformSet);
+    }
+    FreeRidIfValid(device, uniformBuffer);
 }
 
 bool SceneShaderForwardClustered::MaterialData::Update(const TextureStorage &textures) {
     if (!dirty) {
         return true;
     }
-    device.Free(uniformSet);
+    if (device.UniformSetIsValid(uniformSet)) {
+        device.FreeRid(uniformSet);
+    }
     uniformSet = {};
     if (shader->uboSize == 0 && shader->textureUniforms.empty()) {
         dirty = false;
@@ -520,18 +548,18 @@ bool SceneShaderForwardClustered::MaterialData::Update(const TextureStorage &tex
         std::vector<std::byte> data(shader->uboSize);
         MaterialStorage::FillUniformBuffer(shader->uniforms, shader->uboOffsets, parameters, data);
         if (!uniformBuffer) {
-            uniformBuffer = device.CreateBuffer(
-                {shader->uboSize, BufferUsage::Uniform | BufferUsage::CopyTo, kMaterialUniformsName, data});
+            uniformBuffer = device.UniformBufferCreate(shader->uboSize, BytesOf(data));
             if (!uniformBuffer) {
                 return false;
             }
-        } else if (!device.UpdateBuffer(uniformBuffer, 0, data)) {
+            device.SetResourceName(uniformBuffer, kMaterialUniformsName);
+        } else if (!device.BufferUpdate(uniformBuffer, kBufferStart, shader->uboSize, data.data())) {
             return false;
         }
         Uniform buffer;
         buffer.binding = kMaterialUniformBufferBinding;
-        buffer.type = UniformType::UniformBuffer;
-        buffer.buffer = uniformBuffer;
+        buffer.uniformType = UniformType::UniformBuffer;
+        buffer.AppendId(uniformBuffer);
         uniforms.push_back(buffer);
     }
     const std::vector<std::vector<TextureId>> lists =
@@ -539,11 +567,13 @@ bool SceneShaderForwardClustered::MaterialData::Update(const TextureStorage &tex
     for (std::size_t k = 0; k < lists.size(); k++) {
         Uniform texture;
         texture.binding = std::uint32_t(kBaseTextureBindingIndex + k);
-        texture.type = UniformType::Texture;
-        texture.textures = lists[k];
+        texture.uniformType = UniformType::Texture;
+        for (const TextureId id : lists[k]) {
+            texture.AppendId(id);
+        }
         uniforms.push_back(texture);
     }
-    uniformSet = device.CreateUniformSet(uniforms, shader->shaders[PIPELINE_VERSION_COLOR_PASS], kMaterialUniformSet);
+    uniformSet = device.UniformSetCreate(uniforms, shader->shaders[PIPELINE_VERSION_COLOR_PASS], kMaterialUniformSet);
     dirty = !uniformSet;
     return static_cast<bool>(uniformSet);
 }
@@ -553,8 +583,10 @@ bool SceneShaderForwardClustered::MaterialData::Update(const TextureStorage &tex
 SceneShaderForwardClustered::SceneShaderForwardClustered(RenderDevice &device) : m_Device(device) {}
 
 SceneShaderForwardClustered::~SceneShaderForwardClustered() {
-    m_Device.Free(m_DefaultTransformsSet);
-    m_Device.Free(m_DefaultTransformsBuffer);
+    if (m_Device.UniformSetIsValid(m_DefaultTransformsSet)) {
+        m_Device.FreeRid(m_DefaultTransformsSet);
+    }
+    FreeRidIfValid(m_Device, m_DefaultTransformsBuffer);
     m_OverdrawMaterial.reset();
     m_OverdrawShader.reset();
     m_DefaultMaterial.reset();
@@ -605,14 +637,17 @@ Core::Result<void> SceneShaderForwardClustered::Initialize(const TextureStorage 
         return Core::Fail("the default material's uniform set");
     }
 
-    m_DefaultTransformsBuffer = m_Device.CreateBuffer(
-        {kDefaultTransformsBytes, BufferUsage::Storage | BufferUsage::CopyTo, kDefaultTransformsName, {}});
+    m_DefaultTransformsBuffer = m_Device.StorageBufferCreate(kDefaultTransformsBytes);
+    if (!m_DefaultTransformsBuffer) {
+        return Core::Fail("the default transforms buffer");
+    }
+    m_Device.SetResourceName(m_DefaultTransformsBuffer, kDefaultTransformsName);
     Uniform transforms;
     transforms.binding = kTransformsBinding;
-    transforms.type = UniformType::StorageBuffer;
-    transforms.buffer = m_DefaultTransformsBuffer;
-    m_DefaultTransformsSet = m_Device.CreateUniformSet(
-        std::span(&transforms, 1), m_DefaultShader->shaders[PIPELINE_VERSION_COLOR_PASS], kTransformsUniformSet);
+    transforms.uniformType = UniformType::StorageBuffer;
+    transforms.AppendId(m_DefaultTransformsBuffer);
+    m_DefaultTransformsSet = m_Device.UniformSetCreate(
+        SpanOfOne(transforms), m_DefaultShader->shaders[PIPELINE_VERSION_COLOR_PASS], kTransformsUniformSet);
     if (!m_DefaultTransformsSet) {
         return Core::Fail("the default transforms set");
     }
@@ -757,13 +792,12 @@ SceneShaderForwardClustered::CreateShaderData(const MaterialShaderSource &source
             return Core::Fail(std::format("{} ({} variant): {}", source.path, kVariantNames[version],
                                           DiagnosticText(result.diagnostic)));
         }
-        d.shaders[version] =
-            m_Device.CreateShader(result.Spec(std::format("{} ({})", source.path, kVariantNames[version])));
+        d.shaders[version] = m_Device.ShaderCreateFromSpirv(
+            result.SpirvStages(), std::format("{} ({})", source.path, kVariantNames[version]));
         if (!d.shaders[version]) {
             return Core::Fail(std::format("{}: the device refused its {} shader", source.path, kVariantNames[version]));
         }
     }
-    d.colorLayout = m_Device.GetShaderLayout(d.shaders[PIPELINE_VERSION_COLOR_PASS]);
     return data;
 }
 

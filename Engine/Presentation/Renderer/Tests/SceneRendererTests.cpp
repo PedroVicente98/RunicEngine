@@ -280,9 +280,8 @@ TEST(SceneRenderer, MatchesGodotsImageOfTheFirstLitScene) {
     ASSERT_TRUE(built.target);
 
     renderer.Value()->Render(built.target, scene.camera);
-    test.device->Flush();
     const std::vector<std::byte> image =
-        test.device->GetTextureData(renderer.Value()->GetRenderTargetTexture(built.target));
+        TextureBytes(*test.device, renderer.Value()->GetRenderTargetTexture(built.target));
     const std::vector<std::byte> reference = ReadBytes(kSceneDir / "reference.rgba");
     ASSERT_EQ(image.size(), reference.size());
 
@@ -327,7 +326,7 @@ TEST(SceneRenderer, CullsWhatTheCameraCannotSee) {
     farAway[3] = Math::Vec4(0.0f, 0.5f, 500.0f, 1.0f);
     renderer.Value()->SetInstanceTransform(built.instances[1], farAway);
     renderer.Value()->Render(built.target, scene.camera);
-    test.device->Flush();
+    SubmitAndSync(*test.device);
     EXPECT_EQ(renderer.Value()->LastRenderStats().visibleInstances, 1u);
     EXPECT_EQ(renderer.Value()->LastRenderStats().culledInstances, 1u);
     ExpectValidationClean(*test.device);
@@ -385,16 +384,15 @@ TEST(SceneRenderer, ARenderTargetHasItsSize) {
     ASSERT_TRUE(renderer) << renderer.GetError().message;
     const RenderTargetId target = renderer.Value()->CreateRenderTarget({64, 32});
     ASSERT_TRUE(target);
-    const TextureSpec spec = test.device->GetTextureSpec(renderer.Value()->GetRenderTargetTexture(target));
-    EXPECT_EQ(spec.size, (Extent{64, 32}));
+    const TextureFormat format = test.device->TextureGetFormat(renderer.Value()->GetRenderTargetTexture(target));
+    EXPECT_EQ(format.width, 64u);
+    EXPECT_EQ(format.height, 32u);
     // An empty scene renders the background color (sRGB in, sRGB out through the linear tonemapper).
     EnvironmentSpec environment;
     environment.backgroundColor = {0.5f, 0.25f, 1.0f};
     renderer.Value()->SetEnvironment(environment);
     renderer.Value()->Render(target, CameraSpec{});
-    test.device->Flush();
-    const std::vector<std::byte> pixels =
-        test.device->GetTextureData(renderer.Value()->GetRenderTargetTexture(target));
+    const std::vector<std::byte> pixels = TextureBytes(*test.device, renderer.Value()->GetRenderTargetTexture(target));
     ASSERT_EQ(pixels.size(), 64u * 32u * kRgba);
     EXPECT_NEAR(std::to_integer<int>(pixels[0]), 128, 1);
     EXPECT_NEAR(std::to_integer<int>(pixels[1]), 64, 1);

@@ -65,7 +65,8 @@ Namespace `Runic::EditorUI`. No ImGui, SDL, yyjson or Vulkan type appears in a p
 - **Multi-viewport**: on when the spec asks and ImGui's SDL3 backend says the window system can place windows (X11,
   Windows, macOS; not native Wayland, not SDL's offscreen driver, which is why the RunicEditor asks SDL for X11 first,
   RunicDocs › Windows, docking and multi-viewport). Each OS window ImGui opens for a panel becomes a `Window` through
-  `Window::Adopt` and gets a screen of its own (`CreateScreen`); every screen is drawn and presented each frame.
+  `Window::Adopt` and gets a screen of its own (the device's `WindowCreate`, Godot's sub-window, numbered from
+  `kMainWindowId + 1`); every screen is drawn and presented each frame.
 - **The custom title bar**: with a borderless window, the shell sets the window's hit test (`Window::SetHitTest`):
   the title bar's empty stretch drags the window, its edges resize it. Where the window system refuses the hit test,
   or the spec turns it off, the system's title bar stays and the buttons are not drawn.
@@ -81,7 +82,9 @@ Namespace `Runic::EditorUI`. No ImGui, SDL, yyjson or Vulkan type appears in a p
 - ImGui's context for the editor, its style (from the theme) and its font atlas (the text font and the icons).
 - The editor's render device, the main window's screen and one screen per panel window; ImGui's renderer on the
   device (`Source/Backend/ImGuiDeviceRenderer`: DevOverlay's, with every viewport of a frame uploaded together into one
-  vertex and one index buffer, and panels' textures beside ImGui's own); its shader (`editor_ui.glsl`).
+  vertex and one index buffer, and panels' textures beside ImGui's own; since the Renderer's REN-6 step 3 on Godot's
+  device API: ImGui's vertex format, an index array per command freed at the next upload, a pipeline per framebuffer
+  format, a command whose panel texture was freed skipped); its shader (`editor_ui.glsl`).
 - The panels added to its registry, the layout store, the menu items a program adds.
 
 ## Does not own
@@ -122,7 +125,9 @@ The spec's window layer belongs to the program and outlives the shell.
   `Minimize`, `ToggleMaximized`, `IsMaximized`.
 - Renderer: `RenderDevice` (screens, the draw), `TextureId` for `ShowTexture`. The editor's two screens drawn from one
   uploaded buffer found a gap in the render graph's barriers, fixed in the Renderer in the same slice (its contract,
-  REN-1: every reader of a write carries the write's memory dependency).
+  REN-1: every reader of a write carries the write's memory dependency; Godot 4.8's graph has the same gap, and the
+  fix stays in the Renderer's 4.8 port, REN-6). `MainScreen()` is `kMainWindowId`, the screen `RenderDevice::Create`
+  makes for the main window.
 - The RunicEditor (`Engine/Programs/RunicEditor`): pushes the window layer, the shell above it, and its panels.
 
 ## Work packages

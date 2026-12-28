@@ -31,6 +31,7 @@
 #include "Storage/TextureStorage.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <vector>
@@ -51,6 +52,8 @@ constexpr std::size_t kRgba = 4;
 constexpr std::uint8_t kFull = 255;
 constexpr std::uint8_t kHalfValue = 128;
 constexpr std::uint8_t kNone = 0;
+// Godot's Math::make_half_float(1.0f), the value Godot writes into the default depth texture.
+constexpr std::uint16_t kHalfFloatOne = 0x3C00;
 
 struct DefaultColor {
     TextureStorage::DefaultTexture texture;
@@ -73,7 +76,12 @@ constexpr DefaultColor kDefaultColors[] = {
     {TextureStorage::DEFAULT_3D_WHITE, TextureType::Texture3D, kFull, kFull, kFull, kFull, "default 3D white"},
 };
 
-std::span<const std::byte> AsBytes(const std::vector<std::uint8_t> &data) { return std::as_bytes(std::span(data)); }
+constexpr std::uint32_t kFlatDepth = 1; // a 2D texture's depth
+
+std::vector<std::uint8_t> Bytes(std::span<const std::byte> data) {
+    const auto *bytes = reinterpret_cast<const std::uint8_t *>(data.data());
+    return {bytes, bytes + data.size()};
+}
 
 } // namespace
 
@@ -81,48 +89,59 @@ TextureStorage::TextureStorage(RenderDevice &device) : m_Device(device) {}
 
 TextureStorage::~TextureStorage() {
     m_RenderTargets.Drain([&](RenderTarget &target) {
-        m_Device.Free(target.framebuffer);
-        m_Device.Free(target.color);
+        m_Device.FreeRid(target.framebuffer);
+        m_Device.FreeRid(target.color);
     });
     m_Textures.Drain([&](Texture &texture) {
-        m_Device.Free(texture.srgb);
-        m_Device.Free(texture.texture);
+        m_Device.FreeRid(texture.srgb);
+        m_Device.FreeRid(texture.texture);
     });
     for (TextureId texture : m_Defaults) {
-        m_Device.Free(texture);
+        if (texture) {
+            m_Device.FreeRid(texture);
+        }
     }
 }
 
 bool TextureStorage::Initialize() {
     for (const DefaultColor &color : kDefaultColors) {
-        TextureSpec spec;
-        spec.format = DataFormat::R8G8B8A8Unorm;
-        spec.size = {kDefaultTextureSize, kDefaultTextureSize};
-        spec.usage = TextureUsage::Sampling | TextureUsage::CanUpdate;
-        spec.type = color.type;
-        spec.depth = color.type == TextureType::Texture3D ? kDefaultTextureSize : 1;
-        spec.name = color.name;
+        TextureFormat format;
+        format.format = DataFormat::R8G8B8A8Unorm;
+        format.width = kDefaultTextureSize;
+        format.height = kDefaultTextureSize;
+        format.depth = color.type == TextureType::Texture3D ? kDefaultTextureSize : kFlatDepth;
+        format.textureType = color.type;
+        format.usageBits = TextureUsageBits(TextureUsage::Sampling | TextureUsage::CanUpdate);
         std::vector<std::uint8_t> texels;
-        for (std::uint32_t i = 0; i < spec.size.width * spec.size.height * spec.depth; i++) {
+        for (std::uint32_t i = 0; i < format.width * format.height * format.depth; i++) {
             texels.insert(texels.end(), {color.r, color.g, color.b, color.a});
         }
-        spec.initialData = {AsBytes(texels)};
-        m_Defaults[color.texture] = m_Device.CreateTexture(spec);
+        m_Defaults[color.texture] = m_Device.TextureCreate(format, TextureView(), {texels});
         if (!m_Defaults[color.texture]) {
             return false;
         }
+        m_Device.SetResourceName(m_Defaults[color.texture], color.name);
     }
-    // DEFAULT_RD_TEXTURE_DEPTH: a 16-bit depth texture of zeros (what an unused shadow atlas reads).
-    TextureSpec depth;
+    // DEFAULT_RD_TEXTURE_DEPTH: Godot makes it empty (a depth attachment takes no initial data) and then writes
+    // make_half_float(1.0f) into each of its 16-bit unorm texels, as Godot 4.8 does.
+    TextureFormat depth;
     depth.format = DataFormat::D16Unorm;
-    depth.size = {kDefaultTextureSize, kDefaultTextureSize};
-    depth.usage = TextureUsage::Sampling | TextureUsage::DepthStencilAttachment | TextureUsage::CanUpdate;
-    depth.name = kDefaultDepthName;
-    const std::vector<std::uint8_t> zeros(kDefaultTextureSize * kDefaultTextureSize * FormatPixelSize(depth.format),
-                                          kNone);
-    depth.initialData = {AsBytes(zeros)};
-    m_Defaults[DEFAULT_DEPTH] = m_Device.CreateTexture(depth);
-    return static_cast<bool>(m_Defaults[DEFAULT_DEPTH]);
+    depth.width = kDefaultTextureSize;
+    depth.height = kDefaultTextureSize;
+    depth.usageBits =
+        TextureUsageBits(TextureUsage::Sampling | TextureUsage::CanUpdate | TextureUsage::DepthStencilAttachment);
+    depth.textureType = TextureType::Texture2D;
+    const std::vector<std::uint16_t> texels(kDefaultTextureSize * kDefaultTextureSize, kHalfFloatOne);
+    m_Defaults[DEFAULT_DEPTH] = m_Device.TextureCreate(depth, TextureView());
+    if (!m_Defaults[DEFAULT_DEPTH]) {
+        return false;
+    }
+    const std::span<const std::uint8_t> bytes = BytesOf(texels);
+    if (!m_Device.TextureUpdate(m_Defaults[DEFAULT_DEPTH], 0, std::vector<std::uint8_t>(bytes.begin(), bytes.end()))) {
+        return false;
+    }
+    m_Device.SetResourceName(m_Defaults[DEFAULT_DEPTH], kDefaultDepthName);
+    return true;
 }
 
 // texture_2d_create for an RGBA8 image: the texture, and its sRGB view (texture_get_rd_texture's srgb
@@ -132,34 +151,34 @@ Texture2DId TextureStorage::CreateTexture2D(const ImageData &image) {
         image.pixels.size() != std::size_t(image.size.width) * image.size.height * kRgba) {
         return {};
     }
-    TextureSpec spec;
-    spec.format = DataFormat::R8G8B8A8Unorm;
-    spec.size = image.size;
-    spec.usage = TextureUsage::Sampling | TextureUsage::CanUpdate | TextureUsage::CanCopyFrom;
-    spec.viewFormats = {DataFormat::R8G8B8A8Unorm, DataFormat::R8G8B8A8Srgb};
-    spec.name = kTexture2DName;
-    spec.initialData = {image.pixels};
+    TextureFormat format;
+    format.format = DataFormat::R8G8B8A8Unorm;
+    format.width = image.size.width;
+    format.height = image.size.height;
+    format.usageBits = TextureUsageBits(TextureUsage::Sampling | TextureUsage::CanUpdate | TextureUsage::CanCopyFrom);
+    format.shareableFormats = {DataFormat::R8G8B8A8Unorm, DataFormat::R8G8B8A8Srgb};
     Texture texture;
     texture.size = image.size;
-    texture.texture = m_Device.CreateTexture(spec);
+    texture.texture = m_Device.TextureCreate(format, TextureView(), {Bytes(image.pixels)});
     if (!texture.texture) {
         return {};
     }
-    TextureViewSpec srgb;
+    m_Device.SetResourceName(texture.texture, kTexture2DName);
+    TextureView srgb;
     srgb.format = DataFormat::R8G8B8A8Srgb;
-    srgb.name = kTexture2DSRGBName;
-    texture.srgb = m_Device.CreateTextureView(texture.texture, srgb);
+    texture.srgb = m_Device.TextureCreateShared(srgb, texture.texture);
     if (!texture.srgb) {
-        m_Device.Free(texture.texture);
+        m_Device.FreeRid(texture.texture);
         return {};
     }
+    m_Device.SetResourceName(texture.srgb, kTexture2DSRGBName);
     return Texture2DId{m_Textures.Insert(texture)};
 }
 
 void TextureStorage::Free(Texture2DId id) {
     if (std::optional<Texture> texture = m_Textures.Remove(id.value)) {
-        m_Device.Free(texture->srgb);
-        m_Device.Free(texture->texture);
+        m_Device.FreeRid(texture->srgb);
+        m_Device.FreeRid(texture->texture);
     }
 }
 
@@ -171,28 +190,30 @@ RenderTargetId TextureStorage::CreateRenderTarget(Extent size) {
     }
     RenderTarget target;
     target.size = size;
-    TextureSpec spec;
-    spec.format = DataFormat::R8G8B8A8Unorm;
-    spec.size = size;
-    spec.usage =
-        TextureUsage::Sampling | TextureUsage::ColorAttachment | TextureUsage::CanCopyFrom | TextureUsage::CanUpdate;
-    spec.name = kRenderTargetColorName;
-    target.color = m_Device.CreateTexture(spec);
+    TextureFormat format;
+    format.format = DataFormat::R8G8B8A8Unorm;
+    format.width = size.width;
+    format.height = size.height;
+    format.usageBits = TextureUsageBits(TextureUsage::Sampling | TextureUsage::ColorAttachment |
+                                        TextureUsage::CanCopyFrom | TextureUsage::CanUpdate);
+    target.color = m_Device.TextureCreate(format, TextureView());
     if (!target.color) {
         return {};
     }
-    target.framebuffer = m_Device.CreateFramebuffer({{target.color}, kRenderTargetName});
+    m_Device.SetResourceName(target.color, kRenderTargetColorName);
+    target.framebuffer = m_Device.FramebufferCreate({target.color});
     if (!target.framebuffer) {
-        m_Device.Free(target.color);
+        m_Device.FreeRid(target.color);
         return {};
     }
+    m_Device.SetResourceName(target.framebuffer, kRenderTargetName);
     return RenderTargetId{m_RenderTargets.Insert(target)};
 }
 
 void TextureStorage::Free(RenderTargetId id) {
     if (std::optional<RenderTarget> target = m_RenderTargets.Remove(id.value)) {
-        m_Device.Free(target->framebuffer);
-        m_Device.Free(target->color);
+        m_Device.FreeRid(target->framebuffer);
+        m_Device.FreeRid(target->color);
     }
 }
 

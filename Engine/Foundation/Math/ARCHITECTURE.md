@@ -28,6 +28,7 @@ A place in the world is not a vector here: it is Core's 64-bit `WorldPosition`, 
 | `Ray.hpp` | `Ray` (origin and unit direction) against boxes and planes |
 | `Frustum.hpp` | `Frustum` (six outward planes) from a view-projection matrix in either clip depth range (`ClipDepth`); points, boxes, corners |
 | `Rect.hpp` | `Rect` (2D corner and size), Godot's edge rules; `FromPoints`, `IntersectRay` (Godot 4.8) |
+| `Rect2i.hpp` | `Rect2i` (Godot's integer rectangle, whole: its edge rules, set operations, growth and hash) and `Side`; for the render device's regions and slices (REN-6) |
 | `Basis.hpp` | `Basis`: a 3×3 stored as rows (`kStorage == StorageOrder::Rows`), with `ToMat3`/`FromMat3`, quaternion and scale, inverse, transpose, orthonormalization |
 
 ### Conventions (pinned by `Tests/ConventionTests.cpp`)
@@ -96,6 +97,7 @@ an origin line.
 | `Public/Plane.hpp`, `Source/Geometry/Plane.cpp` | `core/math/plane.h`, `core/math/plane.cpp` |
 | `Public/Frustum.hpp`, `Source/Geometry/Frustum.cpp` | `core/math/projection.cpp` (plane extraction), `core/math/aabb.h` (`intersects_convex_shape`) |
 | `Public/Rect.hpp`, `Source/Geometry/Rect.cpp` | `core/math/rect2.h`, `core/math/rect2.cpp` (`intersects_ray`) |
+| `Public/Rect2i.hpp` | `core/math/rect2i.h`, `core/math/rect2i.cpp` (its conversion to `Rect2`), `core/math/math_defs.h` (`Side`), `core/templates/hashfuncs.h` (the hash) |
 | `Public/Basis.hpp`, `Source/Geometry/Basis.cpp` | `core/math/basis.h`, `core/math/basis.cpp` |
 | `Public/Approx.hpp` | `core/math/math_funcs.h` (`abs`, `is_equal_approx`, `is_zero_approx`) |
 

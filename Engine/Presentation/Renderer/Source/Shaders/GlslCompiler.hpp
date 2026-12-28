@@ -27,13 +27,13 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), modules/glslang/register_types.cpp;
-// rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), modules/glslang/register_types.cpp; rewritten in Runic types.
 #pragma once
 
-// GLSL to SPIR-V through glslang (REN-2), as Godot's glslang module does it: Vulkan semantics,
-// Vulkan 1.1 and SPIR-V 1.3, no optimizer. Used at run time (material shaders) and by the bake tool
-// at build time.
+// GLSL to SPIR-V through glslang, as Godot's glslang module does it: Vulkan semantics, no optimizer.
+// CompileGlsl (REN-2) targets Vulkan 1.1 and SPIR-V 1.3 and reports each error with its file and line, for material
+// shaders at run time and the bake tool at build time; CompileGlslangShader (REN-6) is Godot's function, with the
+// versions the device's driver names.
 
 #include "RenderDeviceTypes.hpp"
 #include "Shaders/ShaderCommon.hpp"
@@ -57,5 +57,13 @@ struct SpirvResult {
 // the file empty. Safe to call from any thread.
 SpirvResult CompileGlsl(ShaderStage stage, std::string_view code,
                         std::span<const std::string> sourceNames = {});
+
+// Godot's compile_glslang_shader: one stage to SPIR-V bytes, for the language and SPIR-V versions the driver's shader
+// container format names (the device's ShaderCompileSpirvFromSource). Empty on failure, with glslang's logs in *error
+// when error is given. Godot reads whether to emit debug info from its command line (--generate-spirv-debug-info);
+// the caller passes it. Safe to call from any thread.
+std::vector<std::uint8_t> CompileGlslangShader(ShaderStage stage, const std::string &sourceCode,
+                                               ShaderLanguageVersion languageVersion, ShaderSpirvVersion spirvVersion,
+                                               bool generateSpirvDebugInfo, std::string *error);
 
 } // namespace Runic::Renderer::Detail

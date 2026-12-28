@@ -1,6 +1,7 @@
 // REN-2's Done when, run time half: a material shader in Godot's shading language compiles at run
 // time through a template and draws (pixels read back on a GPU); a broken one reports its line.
 
+#include "Drivers/Vulkan/VulkanShaderContainer.hpp"
 #include "GpuTestSupport.hpp"
 #include "RenderDevice.hpp"
 #include "Shaders/MaterialShader.hpp"
@@ -149,49 +150,65 @@ void fragment() {
         << result.diagnostic.message;
     ASSERT_EQ(result.uniformTotalSize, 16u);
 
-    const ShaderId shader = device.CreateShader(result.Spec("engine:test_material"));
-    ASSERT_TRUE(shader);
-    const ShaderLayout layout = device.GetShaderLayout(shader);
+    // The layout Godot's reflection reads (the device's shader container).
+    Runic::Renderer::Detail::VulkanShaderContainerFormat containerFormat;
+    std::unique_ptr<Runic::Renderer::Detail::ShaderContainer> container = containerFormat.CreateContainer();
+    ASSERT_TRUE(container->SetCodeFromSpirv("engine:test_material", result.SpirvStages()));
+    const ShaderReflection layout = container->GetShaderReflection();
     ASSERT_EQ(layout.uniformSets.size(), 1u);
     ASSERT_EQ(layout.uniformSets[0].size(), 1u);
     EXPECT_EQ(layout.uniformSets[0][0].type, UniformType::UniformBuffer);
     EXPECT_TRUE(HasAll(layout.uniformSets[0][0].stages, ShaderStages::Fragment));
+    EXPECT_EQ(layout.vertexInputMask, 0u); // the template makes its triangle from the vertex index
 
-    constexpr Extent kSize{8, 8};
-    const TextureId target = device.CreateTexture(
-        {DataFormat::R8G8B8A8Unorm, kSize,
-         TextureUsage::ColorAttachment | TextureUsage::CanCopyFrom, "engine:test_material_target"});
-    const FramebufferId framebuffer =
-        device.CreateFramebuffer({{target}, "engine:test_material_fb"});
-    RenderPipelineSpec pipelineSpec;
-    pipelineSpec.shader = shader;
-    pipelineSpec.framebufferFormat = device.GetFramebufferFormat(framebuffer);
-    pipelineSpec.name = "engine:test_material";
-    const RenderPipelineId pipeline = device.CreateRenderPipeline(pipelineSpec);
+    ShaderId shader = device.ShaderCreateFromSpirv(result.SpirvStages(), "engine:test_material");
+    ASSERT_TRUE(shader);
+
+    constexpr std::uint32_t kSize = 8;
+    TextureFormat targetFormat;
+    targetFormat.format = DataFormat::R8G8B8A8Unorm;
+    targetFormat.width = kSize;
+    targetFormat.height = kSize;
+    targetFormat.usageBits = TextureUsageBits(TextureUsage::ColorAttachment | TextureUsage::CanCopyFrom);
+    TextureId target = device.TextureCreate(targetFormat, TextureView());
+    ASSERT_TRUE(target);
+    FramebufferId framebuffer = device.FramebufferCreate({target});
+    ASSERT_TRUE(framebuffer);
+    const RenderPipelineId pipeline = device.RenderPipelineCreate(
+        shader, device.FramebufferGetFormat(framebuffer), kInvalidId, PrimitiveTopology::Triangles,
+        PipelineRasterizationState(), PipelineMultisampleState(), PipelineDepthStencilState(),
+        PipelineColorBlendState::CreateDisabled());
     ASSERT_TRUE(pipeline);
 
     const Runic::Math::Vec4 tint{0.0f, 0.0f, 1.0f, 1.0f}; // the uniform's value: blue
-    const BufferId uniforms = device.CreateBuffer(
-        {sizeof(tint), BufferUsage::Uniform, "engine:test_material_uniforms", Bytes(tint)});
-    const Uniform uniform{0, UniformType::UniformBuffer, uniforms, {}};
-    const UniformSetId set = device.CreateUniformSet({&uniform, 1}, shader, 0);
+    BufferId uniforms = device.UniformBufferCreate(sizeof(tint), Bytes(tint));
+    ASSERT_TRUE(uniforms);
+    Uniform uniform;
+    uniform.binding = 0;
+    uniform.uniformType = UniformType::UniformBuffer;
+    uniform.AppendId(uniforms);
+    const UniformSetId set = device.UniformSetCreate(SpanOfOne(uniform), shader, 0);
     ASSERT_TRUE(set);
 
     const ClearColor black{0.0f, 0.0f, 0.0f, 1.0f};
-    const DrawListId list = device.DrawListBegin(framebuffer, AttachmentLoad::Clear, {&black, 1});
+    const DrawListId list = device.DrawListBegin(framebuffer, DrawFlags::ClearColorAll, SpanOfOne(black));
     device.DrawListBindRenderPipeline(list, pipeline);
     device.DrawListBindUniformSet(list, set, 0);
-    device.DrawListDraw(list, 3);
+    device.DrawListDraw(list, kNoIndices, kSingleInstance, 3);
     device.DrawListEnd();
 
-    const std::vector<std::byte> pixels = device.GetTextureData(target);
-    ASSERT_EQ(pixels.size(), static_cast<std::size_t>(kSize.width) * kSize.height * 4);
+    const std::vector<std::uint8_t> pixels = device.TextureGetData(target, 0); // flushes and waits
+    ASSERT_EQ(pixels.size(), static_cast<std::size_t>(kSize) * kSize * 4);
     std::uint8_t center[4];
-    std::memcpy(center, pixels.data() + ((kSize.height / 2) * kSize.width + kSize.width / 2) * 4,
-                4);
+    std::memcpy(center, pixels.data() + ((kSize / 2) * kSize + kSize / 2) * 4, 4);
     EXPECT_EQ(center[0], 0);
     EXPECT_EQ(center[1], 0);
     EXPECT_EQ(center[2], 255);
     EXPECT_EQ(center[3], 255);
+    // Dependents first: the set and the pipeline go with their uniforms' buffer and their shader anyway.
+    FreeRidIfValid(device, uniforms);
+    FreeRidIfValid(device, framebuffer);
+    FreeRidIfValid(device, target);
+    FreeRidIfValid(device, shader);
     ExpectValidationClean(device);
 }

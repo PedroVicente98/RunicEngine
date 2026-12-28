@@ -38,9 +38,7 @@
 #include "RenderDevice.hpp"
 
 #include <cstdint>
-#include <map>
 #include <unordered_map>
-#include <vector>
 
 namespace Runic::Renderer::Detail {
 
@@ -51,11 +49,11 @@ class ScreenBlit {
     ScreenBlit(const ScreenBlit &) = delete;
     ScreenBlit &operator=(const ScreenBlit &) = delete;
 
-    // The shader, the index buffer and the sampler (RendererCompositorRD's constructor).
+    // The shader, the index buffer and array, and the sampler (RendererCompositorRD's constructor).
     Core::Result<void> Initialize();
 
     // Draws texture over the whole of screen in list, an open screen draw list.
-    void Blit(DrawListId list, ScreenId screen, TextureId texture);
+    void Blit(DrawListId list, WindowId screen, TextureId texture);
 
     // Drops the uniform set made for a texture that is going away.
     void Forget(TextureId texture);
@@ -63,10 +61,11 @@ class ScreenBlit {
   private:
     RenderDevice &m_Device;
     ShaderId m_Shader;
-    BufferId m_Indices;
+    BufferId m_IndexBuffer;
+    IndexArrayId m_Array;
     SamplerId m_Sampler;
-    std::map<std::vector<DataFormat>, RenderPipelineId> m_Pipelines; // by the screen's color formats
-    std::unordered_map<std::uint64_t, UniformSetId> m_Sets;          // by texture
+    std::unordered_map<FramebufferFormatId, RenderPipelineId> m_PipelinesByFormat; // Godot's pipelines_by_format
+    std::unordered_map<TextureId, UniformSetId> m_RenderTargetDescriptors;         // Godot's, by texture
 };
 
 } // namespace Runic::Renderer::Detail

@@ -69,7 +69,7 @@ Math::AABB TransformedAABB(const Math::Mat4 &transform, const Math::AABB &box) {
 }
 
 // _get_directional_shadow_rect: the atlas split among the shadowed lights.
-Region DirectionalShadowRect(int size, int shadowCount, int shadowIndex) {
+Math::Rect2i DirectionalShadowRect(int size, int shadowCount, int shadowIndex) {
     int splitH = 1;
     int splitV = 1;
     while (splitH * splitV < shadowCount) {
@@ -79,10 +79,10 @@ Region DirectionalShadowRect(int size, int shadowCount, int shadowIndex) {
             splitV <<= 1;
         }
     }
-    Region rect;
-    rect.size = {std::uint32_t(size / splitH), std::uint32_t(size / splitV)};
-    rect.x = std::int32_t(rect.size.width) * (shadowIndex % splitH);
-    rect.y = std::int32_t(rect.size.height) * (shadowIndex / splitH);
+    Math::Rect2i rect;
+    rect.size = {size / splitH, size / splitV};
+    rect.position.x = rect.size.x * (shadowIndex % splitH);
+    rect.position.y = rect.size.y * (shadowIndex / splitH);
     return rect;
 }
 
@@ -247,17 +247,17 @@ RenderData SceneCull::Cull(const std::vector<Instance> &instances, const std::ve
     for (std::size_t i = 0; i < lights.size() && i < kMaxDirectionalLights; i++) {
         RenderLight light{lights[i].spec, lights[i].transform, std::nullopt};
         if (lights[i].spec.shadow) {
-            const Region rect = DirectionalShadowRect(int(kDirectionalShadowSize), shadowCount, shadowIndex);
+            const Math::Rect2i rect = DirectionalShadowRect(int(kDirectionalShadowSize), shadowCount, shadowIndex);
             // get_directional_light_shadow_size: the first rect's larger side.
-            const Region first = DirectionalShadowRect(int(kDirectionalShadowSize), shadowCount, 0);
-            const float textureSize = float(std::max(first.size.width, first.size.height));
+            const Math::Rect2i first = DirectionalShadowRect(int(kDirectionalShadowSize), shadowCount, 0);
+            const float textureSize = float(std::max(first.size.x, first.size.y));
             std::array<Math::Plane, Math::Frustum::kPlaneCount> planes;
             DirectionalShadow shadow =
                 SetupDirectionalShadow(lights[i], data.camTransform, data.camProjection, textureSize, planes);
             shadow.atlasRect = rect;
             const float atlasSize = float(kDirectionalShadowSize);
-            shadow.atlasRectNorm = {{float(rect.x) / atlasSize, float(rect.y) / atlasSize},
-                                    {float(rect.size.width) / atlasSize, float(rect.size.height) / atlasSize}};
+            shadow.atlasRectNorm = {{float(rect.position.x) / atlasSize, float(rect.position.y) / atlasSize},
+                                    {float(rect.size.x) / atlasSize, float(rect.size.y) / atlasSize}};
             for (const Instance &instance : instances) {
                 if (instance.mesh != nullptr &&
                     InsidePlanes(TransformedAABB(instance.transform, instance.mesh->aabb), planes)) {

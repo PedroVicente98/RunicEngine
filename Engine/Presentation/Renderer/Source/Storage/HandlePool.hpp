@@ -1,6 +1,7 @@
 #pragma once
-// Runic::Renderer's handle pool: the slots behind the device's handles (REN-1) and the scene
-// renderer's (REN-3). Godot's RID_Owner plays this part.
+// The scene renderer's handle pool (REN-3; it served the device until REN-6 step 3 moved it to Core's RidOwner):
+// the slots behind the storages' and the scene's handles. Godot's RID_Owner plays this part; the storages move to
+// it when REN-6 ports Godot's (steps 5 and 6).
 
 #include <cstddef>
 #include <cstdint>

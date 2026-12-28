@@ -20,9 +20,9 @@ Core::Result<VkSurfaceKHR> CreateWindowSurface(const Window::Window &window, VkI
     return reinterpret_cast<VkSurfaceKHR>(surface.Value());
 }
 
-Extent WindowDrawableSize(const Window::Window &window) {
+Math::IVec2 WindowDrawableSize(const Window::Window &window) {
     const Window::PixelSize size = window.DrawableSize();
-    return {size.width, size.height};
+    return {static_cast<int>(size.width), static_cast<int>(size.height)};
 }
 
 } // namespace Runic::Renderer::Detail

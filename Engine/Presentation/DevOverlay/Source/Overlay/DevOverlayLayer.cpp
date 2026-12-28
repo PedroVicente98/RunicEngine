@@ -162,10 +162,11 @@ struct DevOverlayLayer::Impl {
     };
 
     ImVec2 DisplaySize() const {
-        if (spec.device != nullptr && spec.screen) {
-            const Renderer::ScreenInfo info = spec.device->GetScreenInfo(spec.screen);
-            if (info.size.width > 0 && info.size.height > 0) {
-                return {float(info.size.width), float(info.size.height)};
+        if (spec.device != nullptr && spec.screen != Renderer::kInvalidWindowId) {
+            const int width = spec.device->ScreenGetWidth(spec.screen);
+            const int height = spec.device->ScreenGetHeight(spec.screen);
+            if (width > 0 && height > 0) {
+                return {float(width), float(height)};
             }
         }
         return {float(spec.size.width), float(spec.size.height)};
@@ -442,13 +443,13 @@ void DevOverlayLayer::OnUpdate(const Application::FrameTime &time) {
 
 void DevOverlayLayer::Record(Renderer::DrawListId list) {
     Impl &impl = *m_Impl;
-    if (impl.spec.device == nullptr || !impl.spec.screen) {
+    if (impl.spec.device == nullptr || impl.spec.screen == Renderer::kInvalidWindowId) {
         return;
     }
-    Record(list, impl.spec.device->GetScreenInfo(impl.spec.screen).format);
+    Record(list, impl.spec.device->ScreenGetFramebufferFormat(impl.spec.screen));
 }
 
-void DevOverlayLayer::Record(Renderer::DrawListId list, const Renderer::FramebufferFormat &format) {
+void DevOverlayLayer::Record(Renderer::DrawListId list, Renderer::FramebufferFormatId format) {
     Impl &impl = *m_Impl;
     if (!impl.frameReady) {
         return;
@@ -464,7 +465,7 @@ void DevOverlayLayer::Record(Renderer::DrawListId list, const Renderer::Framebuf
     impl.frameReady = false;
 }
 
-void DevOverlayLayer::SetScreen(Renderer::ScreenId screen) { m_Impl->spec.screen = screen; }
+void DevOverlayLayer::SetScreen(Renderer::WindowId screen) { m_Impl->spec.screen = screen; }
 
 void DevOverlayLayer::SetVisible(bool visible) {
     Impl &impl = *m_Impl;

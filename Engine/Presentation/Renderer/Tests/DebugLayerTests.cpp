@@ -88,8 +88,7 @@ class DebugLayerTest : public ::testing::Test {
 
     std::vector<std::byte> Draw() {
         renderer->Render(target, CameraSpec{});
-        test.device->Flush();
-        return test.device->GetTextureData(renderer->GetRenderTargetTexture(target));
+        return TextureBytes(*test.device, renderer->GetRenderTargetTexture(target));
     }
 
     static Pixel At(const std::vector<std::byte> &image, std::uint32_t x, std::uint32_t y) {

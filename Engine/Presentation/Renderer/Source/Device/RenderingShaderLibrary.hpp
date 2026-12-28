@@ -1,5 +1,6 @@
+#pragma once
 /**************************************************************************/
-/*  shader_include_db.h                                                   */
+/*  rendering_shader_library.h                                            */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -27,4 +28,40 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_shader_library.h; rewritten in Runic types.
 
+// Godot's RenderingShaderLibrary: what a renderer's shader library offers the shader baker (the editor's export step,
+// which bakes every shader of a project): the features to enable on all of them, and the library's name.
+
+#include "RenderDeviceTypes.hpp"
+
+#include <cstdint>
+#include <string>
+
+namespace Runic::Renderer::Detail {
+
+class RenderingShaderLibrary {
+  public:
+    enum class FeatureBits : std::uint32_t {
+        None = 0,
+        Advanced = 1U << 0U,
+        Multiview = 1U << 1U,
+        Vrs = 1U << 2U,
+        Fp16 = 1U << 3U,
+        Fp32 = 1U << 4U,
+    };
+
+    // Used by the shader baker to globally enable features on all the shaders that will be exported.
+    virtual void EnableFeatures(FeatureBits featureBits) = 0;
+
+    // Used by the shader baker to reference by name the library.
+    virtual std::string GetName() const = 0;
+
+    virtual ~RenderingShaderLibrary() {}
+};
+
+} // namespace Runic::Renderer::Detail
+
+namespace Runic::Renderer {
+RUNIC_RENDERER_FLAGS(Detail::RenderingShaderLibrary::FeatureBits);
+} // namespace Runic::Renderer

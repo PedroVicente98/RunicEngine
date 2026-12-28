@@ -28,19 +28,19 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp,
-// servers/rendering/rendering_server.cpp; rewritten in Runic types. Godot's MeshStorage for the scene renderer (REN-3),
-// with the surface packing of RenderingServer::mesh_create_surface_data_from_arrays (uncompressed format): positions as
-// three floats, the normal and tangent as octahedral 16-bit pairs in one RGBA16 attribute, uvs as two floats, indices
-// in 16 bits when the vertices fit. A missing normal, uv or color array reads a constant (stride 0) as Godot's default
-// vertex buffers do; a missing tangent is made from the normal as Godot makes it. Colors (REN-4, the debug layer's) are
-// RGBA8 UNORM as Godot packs ARRAY_COLOR; a surface may draw lines and may have no index array. Skins, blend shapes,
-// lods and uv2 arrive with what uses them.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp, servers/rendering/rendering_server.cpp; rewritten in Runic types.
+// Godot's MeshStorage for the scene renderer (REN-3), with the surface packing of
+// RenderingServer::mesh_create_surface_data_from_arrays (uncompressed format): positions as three floats, the normal
+// and tangent as octahedral 16-bit pairs in one RGBA16 attribute, uvs as two floats, indices in 16 bits when the
+// vertices fit. A missing normal, uv or color array reads a constant (stride 0) as Godot's default vertex buffers do; a
+// missing tangent is made from the normal as Godot makes it. Colors (REN-4, the debug layer's) are RGBA8 UNORM as Godot
+// packs ARRAY_COLOR; a surface may draw lines and may have no index array. Skins, blend shapes, lods and uv2 arrive
+// with what uses them.
 
 #include "AABB.hpp"
-#include "Device/HandlePool.hpp"
 #include "RenderDevice.hpp"
 #include "SceneTypes.hpp"
+#include "Storage/HandlePool.hpp"
 
 #include <cstdint>
 #include <span>
@@ -69,6 +69,7 @@ class MeshStorage {
         bool constantColor = true; // the default white
         PrimitiveTopology primitive = PrimitiveTopology::Triangles;
         BufferId indices; // none: the vertices in order
+        IndexArrayId indexArray; // the whole of indices (Godot's surface index_array)
         IndexFormat indexFormat = IndexFormat::Uint16;
         std::uint32_t indexCount = 0;
         std::uint32_t vertexCount = 0;
@@ -91,8 +92,9 @@ class MeshStorage {
     const Mesh *GetMesh(MeshId id) const { return m_Meshes.Get(id.value); }
     void Free(MeshId id);
 
-    // The vertex layout a surface binds (its four buffers, in this order).
-    static VertexLayout SurfaceLayout(const Surface &surface);
+    // The vertex attributes a surface's four buffers give, at bindings 0 to 3 in this order (Godot's
+    // _mesh_surface_generate_version_for_input_mask trims them to a shader's inputs).
+    static std::vector<VertexAttribute> SurfaceAttributes(const Surface &surface);
     // The primitives a surface draws (Godot's render info counts them).
     static std::uint32_t PrimitiveCount(const Surface &surface);
 
@@ -107,6 +109,7 @@ class MeshStorage {
 
   private:
     void FreeSurface(Surface &surface);
+    BufferId CreateVertexBuffer(std::span<const std::uint8_t> bytes, const char *name);
 
     RenderDevice &m_Device;
     HandlePool<Mesh> m_Meshes;

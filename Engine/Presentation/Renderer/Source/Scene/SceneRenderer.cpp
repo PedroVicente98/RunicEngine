@@ -3,7 +3,6 @@
 #include "SceneRenderer.hpp"
 
 #include "Assert.hpp"
-#include "Device/HandlePool.hpp"
 #include "Log.hpp"
 #include "Scene/CellOffsets.hpp"
 #include "Scene/DebugLayerRenderer.hpp"
@@ -12,6 +11,7 @@
 #include "Scene/SceneShaderForwardClustered.hpp"
 #include "Scene/ScreenBlit.hpp"
 #include "Scene/ShapeMeshes.hpp"
+#include "Storage/HandlePool.hpp"
 #include "Storage/MaterialStorage.hpp"
 #include "Storage/MeshStorage.hpp"
 #include "Storage/TextureStorage.hpp"
@@ -479,7 +479,7 @@ bool SceneRenderer::IsDebugLayerVisible(DebugLayer layer) const {
 void SceneRenderer::SetViewMode(ViewMode mode) { m_Impl->viewMode = mode; }
 ViewMode SceneRenderer::GetViewMode() const { return m_Impl->viewMode; }
 
-void SceneRenderer::BlitRenderTargetToScreen(DrawListId list, ScreenId screen, RenderTargetId target) {
+void SceneRenderer::BlitRenderTargetToScreen(DrawListId list, WindowId screen, RenderTargetId target) {
     const TextureId texture = GetRenderTargetTexture(target);
     if (texture) {
         m_Impl->blit.Blit(list, screen, texture);

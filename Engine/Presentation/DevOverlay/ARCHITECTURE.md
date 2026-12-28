@@ -60,6 +60,9 @@ it, `SceneRenderer::BlitRenderTargetToScreen`) and calls `Record`, which draws t
 - ImGui's renderer on the RenderDevice: ImGui's texture requests (create, update, destroy: ImGui 1.92's protocol), one
   vertex and one index buffer grown as needed and refilled each frame, a pipeline per screen format, a scissor per
   command; its shader (`dev_overlay.glsl`, ImGui's Vulkan backend's inputs and math in the Renderer's GLSL format).
+  Since the Renderer's REN-6 step 3 it calls Godot's device API: a vertex format of ImGui's vertex (three attributes of
+  one interleaved binding), and an index array per command (Godot draws an index array whole), freed at the next
+  upload; the screen is the main window's (`kMainWindowId`).
 - AppEvents into ImGui's input queue, keys by USB HID usage.
 
 ## Does not own

@@ -13,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Runic::Renderer {
 
@@ -27,15 +28,21 @@ struct BakedVariant {
     std::span<const BakedStage> stages;
 };
 
+// What RenderDevice::ShaderCreateFromSpirv takes: the stages' SPIR-V (copied out of the program's data) and a name.
+struct BakedShaderSource {
+    std::string name;
+    std::vector<ShaderStageSpirvData> stages;
+};
+
 struct BakedShader {
     std::string_view name; // the NAME given to runic_renderer_bake_shader
     std::span<const BakedVariant> variants;
 
     // The variant compiled with these defines (comma-separated, in the order the bake listed them).
     const BakedVariant *Find(std::string_view defines) const;
-    // A ShaderSpec for the variant, named "<name>[<defines>]"; nothing when there is no such
-    // variant. The SPIR-V is not copied here: CreateShader copies it.
-    std::optional<ShaderSpec> Spec(std::string_view defines = {}) const;
+    // The variant's stages as Godot's shader_create_from_spirv takes them, and the shader's name
+    // ("<name>[<defines>]"); nothing when there is no such variant.
+    std::optional<BakedShaderSource> Source(std::string_view defines = {}) const;
 };
 
 } // namespace Runic::Renderer

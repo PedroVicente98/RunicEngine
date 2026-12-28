@@ -89,13 +89,15 @@ ShaderStatus Fail(MaterialShaderResult &out, ShaderDiagnostic diagnostic) {
 
 } // namespace
 
-ShaderSpec MaterialShaderResult::Spec(std::string name) const {
-    ShaderSpec spec;
+std::vector<ShaderStageSpirvData> MaterialShaderResult::SpirvStages() const {
+    std::vector<ShaderStageSpirvData> stagesData;
     for (std::size_t i = 0; i < stages.size() && i < spirv.size(); i++) {
-        spec.stages.push_back({stages[i], spirv[i]});
+        ShaderStageSpirvData &data = stagesData.emplace_back();
+        data.shaderStage = stages[i];
+        const auto *bytes = reinterpret_cast<const std::uint8_t *>(spirv[i].data());
+        data.spirv.assign(bytes, bytes + spirv[i].size() * sizeof(std::uint32_t));
     }
-    spec.name = std::move(name);
-    return spec;
+    return stagesData;
 }
 
 ShaderStatus TranslateMaterialShader(const MaterialShaderSpec &spec, ShaderCompiler::IdentifierActions &actions,

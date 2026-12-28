@@ -30,7 +30,7 @@ struct DevOverlaySpec {
     // Where Record draws, and the screen whose size the UI takes. Without a device the overlay
     // still builds its UI each frame (tests), and Record draws nothing.
     Renderer::RenderDevice *device = nullptr;
-    Renderer::ScreenId screen;
+    Renderer::WindowId screen = Renderer::kInvalidWindowId; // the window whose screen Record draws on
     Renderer::Extent size{kDefaultWidth, kDefaultHeight}; // the UI's size in pixels without a screen
     // Whose debug layers, view mode and render info the page shows; none hides that part.
     Renderer::SceneRenderer *scene = nullptr;
@@ -69,9 +69,9 @@ class DevOverlayLayer final : public Application::Layer {
     void Record(Renderer::DrawListId list);
     // The same into a draw list on a framebuffer of that format (a texture: tests, captures), at
     // the spec's size.
-    void Record(Renderer::DrawListId list, const Renderer::FramebufferFormat &format);
+    void Record(Renderer::DrawListId list, Renderer::FramebufferFormatId format);
     // The screen to draw on, when it is created after the overlay (or rebuilt).
-    void SetScreen(Renderer::ScreenId screen);
+    void SetScreen(Renderer::WindowId screen);
 
     void SetVisible(bool visible);
     bool IsVisible() const;

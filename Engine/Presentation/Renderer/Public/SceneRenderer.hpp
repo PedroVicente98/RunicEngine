@@ -107,7 +107,7 @@ class SceneRenderer {
     // Draws the target's color over the whole of a draw list opened on screen this frame
     // (DrawListBeginForScreen), as Godot's blit_render_targets_to_screen does; the caller may draw
     // more into the list (an overlay) before ending it.
-    void BlitRenderTargetToScreen(DrawListId list, ScreenId screen, RenderTargetId target);
+    void BlitRenderTargetToScreen(DrawListId list, WindowId screen, RenderTargetId target);
 
     void Free(MaterialShaderId id);
     void Free(MaterialId id);

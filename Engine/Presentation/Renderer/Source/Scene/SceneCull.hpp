@@ -28,14 +28,15 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_scene_cull.cpp; rewritten in
-// Runic types. RendererSceneCull's part of a frame (REN-3): the camera's projection, the instances inside its frustum
-// (a frustum test per instance stands for Godot's BVH), each visible surface with the material it draws with, and for
-// each directional light with a shadow its orthogonal shadow camera (_light_instance_setup_directional_shadow) and the
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_scene_cull.cpp; rewritten in Runic types.
+// RendererSceneCull's part of a frame (REN-3): the camera's projection, the instances inside its frustum (a frustum
+// test per instance stands for Godot's BVH), each visible surface with the material it draws with, and for each
+// directional light with a shadow its orthogonal shadow camera (_light_instance_setup_directional_shadow) and the
 // casters inside the light's planes. Opaque surfaces go to the opaque list and the others to the alpha list (REN-4),
 // each with its sorting depth. What it returns is what RenderForwardClustered draws.
 
 #include "Rect.hpp"
+#include "Rect2i.hpp"
 #include "Scene/SceneShaderForwardClustered.hpp"
 #include "SceneTypes.hpp"
 #include "Storage/MeshStorage.hpp"
@@ -68,7 +69,7 @@ struct DirectionalShadow {
     float biasScale = 0.0f;
     float rangeBegin = 0.0f;
     Math::Vec2 uvScale{0.0f};
-    Region atlasRect;         // pixels of the directional shadow atlas
+    Math::Rect2i atlasRect;   // pixels of the directional shadow atlas
     Math::Rect atlasRectNorm; // the same rectangle in 0..1
     std::vector<RenderSurface> casters;
 };

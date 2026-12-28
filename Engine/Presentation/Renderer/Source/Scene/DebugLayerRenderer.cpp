@@ -150,8 +150,20 @@ PrimitiveTopology TopologyOf(std::size_t primitive) {
                                                                         : PrimitiveTopology::Triangles;
 }
 
-template <class T> std::span<const std::byte> Bytes(const std::vector<T> &values) {
-    return std::as_bytes(std::span(values));
+// vertex_buffer_create, named for the GPU tools.
+BufferId NamedVertexBuffer(RenderDevice &device, std::uint64_t bytes, std::span<const std::uint8_t> data,
+                           const char *name) {
+    const BufferId buffer = device.VertexBufferCreate(std::uint32_t(bytes), data);
+    if (buffer) {
+        device.SetResourceName(buffer, name);
+    }
+    return buffer;
+}
+
+// buffer_update of a whole stream from the buffer's start.
+template <class T> bool UpdateStream(RenderDevice &device, BufferId buffer, const std::vector<T> &values) {
+    return static_cast<bool>(
+        device.BufferUpdate(buffer, kBufferStart, std::uint32_t(values.size() * sizeof(T)), values.data()));
 }
 
 } // namespace
@@ -180,10 +192,10 @@ DebugLayerRenderer::~DebugLayerRenderer() {
 }
 
 void DebugLayerRenderer::FreeSurface(MeshStorage::Surface &surface) {
-    m_Device.Free(surface.positions);
-    m_Device.Free(surface.colors);
+    FreeRidIfValid(m_Device, surface.positions);
+    FreeRidIfValid(m_Device, surface.colors);
     if (!surface.constantUv) {
-        m_Device.Free(surface.uvs);
+        FreeRidIfValid(m_Device, surface.uvs);
     }
     surface = {};
 }
@@ -267,19 +279,11 @@ bool DebugLayerRenderer::Upload(GpuStream &gpu, const Stream &stream, bool withU
     if (gpu.capacity < count) {
         FreeSurface(surface);
         gpu.capacity = std::max(count, std::max(gpu.capacity * 2, kMinStreamVertices));
-        surface.positions = m_Device.CreateBuffer({gpu.capacity * MeshStorage::kPositionStride,
-                                                   BufferUsage::Vertex | BufferUsage::CopyTo,
-                                                   kDebugPositionsName,
-                                                   {}});
-        surface.colors = m_Device.CreateBuffer({gpu.capacity * MeshStorage::kColorStride,
-                                                BufferUsage::Vertex | BufferUsage::CopyTo,
-                                                kDebugColorsName,
-                                                {}});
+        surface.positions =
+            NamedVertexBuffer(m_Device, gpu.capacity * MeshStorage::kPositionStride, {}, kDebugPositionsName);
+        surface.colors = NamedVertexBuffer(m_Device, gpu.capacity * MeshStorage::kColorStride, {}, kDebugColorsName);
         surface.constantUv = !withUvs;
-        surface.uvs = withUvs ? m_Device.CreateBuffer({gpu.capacity * MeshStorage::kUvStride,
-                                                       BufferUsage::Vertex | BufferUsage::CopyTo,
-                                                       kDebugUvsName,
-                                                       {}})
+        surface.uvs = withUvs ? NamedVertexBuffer(m_Device, gpu.capacity * MeshStorage::kUvStride, {}, kDebugUvsName)
                               : m_Meshes.Defaults().uv;
     }
     surface.normalTangents = m_Meshes.Defaults().normalTangent;
@@ -291,9 +295,9 @@ bool DebugLayerRenderer::Upload(GpuStream &gpu, const Stream &stream, bool withU
         return false;
     }
     // Core's vertices go up as they are: three floats a position, 0xAABBGGRR (RGBA8 in memory) a color.
-    return m_Device.UpdateBuffer(surface.positions, 0, Bytes(stream.positions)) &&
-           m_Device.UpdateBuffer(surface.colors, 0, Bytes(stream.colors)) &&
-           (!withUvs || m_Device.UpdateBuffer(surface.uvs, 0, Bytes(stream.uvs)));
+    return UpdateStream(m_Device, surface.positions, stream.positions) &&
+           UpdateStream(m_Device, surface.colors, stream.colors) &&
+           (!withUvs || UpdateStream(m_Device, surface.uvs, stream.uvs));
 }
 
 void DebugLayerRenderer::BuildText(const CameraSpec &camera, Extent target) {
@@ -363,10 +367,10 @@ void DebugLayerRenderer::UpdateCachedMeshes() {
                 continue;
             }
             MeshStorage::Surface &surface = cached.surfaces[primitive];
-            surface.positions = m_Device.CreateBuffer({positions->size() * MeshStorage::kPositionStride,
-                                                       BufferUsage::Vertex, kDebugPositionsName, Bytes(*positions)});
-            surface.colors = m_Device.CreateBuffer(
-                {colors->size() * MeshStorage::kColorStride, BufferUsage::Vertex, kDebugColorsName, Bytes(*colors)});
+            surface.positions = NamedVertexBuffer(m_Device, positions->size() * MeshStorage::kPositionStride,
+                                                  BytesOf(*positions), kDebugPositionsName);
+            surface.colors = NamedVertexBuffer(m_Device, colors->size() * MeshStorage::kColorStride, BytesOf(*colors),
+                                               kDebugColorsName);
             surface.normalTangents = m_Meshes.Defaults().normalTangent;
             surface.uvs = m_Meshes.Defaults().uv;
             surface.constantNormal = true;
@@ -412,10 +416,12 @@ void DebugLayerRenderer::AppendElements(const CameraSpec &camera, Extent target,
         for (std::size_t primitive = 0; primitive < kPrimitiveCount; primitive++) {
             const Stream &stream = m_Streams[batch][primitive];
             GpuStream &gpu = m_GpuStreams[batch][primitive];
-            gpu.surface.primitive = TopologyOf(primitive);
             if (stream.positions.empty() || !Upload(gpu, stream, kWithoutUvs)) {
                 continue;
             }
+            // After Upload, which makes the surface again when its buffers grow (Phase A set it before, so a stream's
+            // first frame drew its lines as triangles; Godot's device refuses that draw).
+            gpu.surface.primitive = TopologyOf(primitive);
             append(gpu.surface, m_ShapeMaterials[batch].get(), DebugBatch(batch), identity, kBatchDepth);
         }
         const Stream &text = m_TextStreams[batch];

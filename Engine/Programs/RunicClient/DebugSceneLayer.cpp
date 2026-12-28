@@ -44,6 +44,8 @@ constexpr ClearColor kBackground{0.0f, 0.0f, 0.0f, 1.0f}; // under the blit, whi
 constexpr LabelColor kSceneLabelColor{0.3f, 0.7f, 0.9f, 1.0f};
 constexpr const char *kSceneLabel = "RunicClient debug scene";
 constexpr std::uint64_t kReportEveryFrames = 600; // how often the layer reports frames
+constexpr std::uint32_t kScreenshotLayer = 0;     // the render target's only layer
+constexpr std::uint64_t kNoFramesDrawn = 0;
 constexpr std::string_view kScreenshotFlag = "--screenshot";
 constexpr std::string_view kMainThreadName = "main"; // in the CPU timeline
 constexpr std::size_t kRgbaBytes = 4;
@@ -292,11 +294,7 @@ Runic::Core::Result<void> DebugSceneLayer::OnAttach(Runic::Application::LayerCon
 }
 
 Runic::Core::Result<void> DebugSceneLayer::CreateScene() {
-    auto screen = m_Device->CreateScreen(*m_Window.GetWindow());
-    if (!screen) {
-        return screen.GetError();
-    }
-    m_Screen = screen.Value();
+    m_Screen = kMainWindowId; // RenderDevice::Create made the window's screen
     auto scene = SceneRenderer::Create(*m_Device);
     if (!scene) {
         return scene.GetError();
@@ -381,13 +379,15 @@ Runic::Core::Result<void> DebugSceneLayer::CreateCookedMeshes() {
 }
 
 void DebugSceneLayer::EnsureTargetSize() {
-    const Extent size = m_Device->GetScreenInfo(m_Screen).size;
+    const Extent size{std::uint32_t(std::max(m_Device->ScreenGetWidth(m_Screen), 0)),
+                      std::uint32_t(std::max(m_Device->ScreenGetHeight(m_Screen), 0))};
     if (size.width == 0 || size.height == 0 ||
         (m_Target && size.width == m_TargetSize.width && size.height == m_TargetSize.height)) {
         return;
     }
     if (m_Target) {
         m_Scene->Free(m_Target);
+        m_TargetResizes++;
     }
     m_Target = m_Scene->CreateRenderTarget(size);
     m_TargetSize = size;
@@ -518,8 +518,9 @@ void DebugSceneLayer::PresentNewestFrame() {
 
 void DebugSceneLayer::WriteScreenshot() {
     m_Scene->Render(m_Target, Camera());
-    m_Device->Flush();
-    const std::vector<std::byte> rgba = m_Device->GetTextureData(m_Scene->GetRenderTargetTexture(m_Target));
+    // texture_get_data flushes and waits for the GPU itself.
+    const std::vector<std::uint8_t> rgba =
+        m_Device->TextureGetData(m_Scene->GetRenderTargetTexture(m_Target), kScreenshotLayer);
     const std::size_t pixels = std::size_t(m_TargetSize.width) * m_TargetSize.height;
     if (rgba.size() < pixels * kRgbaBytes) {
         RUNIC_LOG_WARNING("RUNIC: screenshot: the target could not be read");
@@ -542,7 +543,7 @@ void DebugSceneLayer::OnDetach() {
                        m_Scene->PresentedShapeCount(), m_ShapesCreated, m_ShapesUpdated);
     }
     if (m_Device) {
-        RUNIC_LOG_INFO("RUNIC: renderer: {} frames drawn", m_Device->FramesDrawn());
+        RUNIC_LOG_INFO("RUNIC: renderer: {} frames drawn", m_FramesDrawn);
         if (m_Cooked != nullptr) {
             RUNIC_LOG_INFO("RUNIC: cooked world: up to {} instances visible", m_MostVisibleInstances);
         }
@@ -659,12 +660,17 @@ void DebugSceneLayer::OnRender() {
     }
     RUNIC_ZONE("Client.DebugScene.Render");
     // A minimized window has no area: skip drawing until it has one again.
-    if (auto prepared = m_Device->PrepareScreen(m_Screen); prepared) {
+    if (auto prepared = m_Device->ScreenPrepareForDrawing(m_Screen); prepared) {
+        if (m_FramesDrawn == kNoFramesDrawn) {
+            // The first prepare made the swap chain: the screen's size is known from here on.
+            RUNIC_LOG_INFO("RUNIC: renderer: screen {}x{}", m_Device->ScreenGetWidth(m_Screen),
+                           m_Device->ScreenGetHeight(m_Screen));
+        }
         EnsureTargetSize();
         if (m_Frames != nullptr) {
             PresentNewestFrame();
         }
-        m_Device->BeginLabel(kSceneLabel, kSceneLabelColor);
+        m_Device->DrawCommandBeginLabel(kSceneLabel, kSceneLabelColor);
         m_Scene->Render(m_Target, Camera());
         m_MostVisibleInstances = std::max(m_MostVisibleInstances, m_Scene->LastRenderStats().visibleInstances);
         const DrawListId list = m_Device->DrawListBeginForScreen(m_Screen, kBackground);
@@ -675,15 +681,15 @@ void DebugSceneLayer::OnRender() {
         }
 #endif
         m_Device->DrawListEnd();
-        m_Device->EndLabel();
+        m_Device->DrawCommandEndLabel();
     }
-    m_Device->SwapBuffers();
-    const std::uint64_t frames = m_Device->FramesDrawn();
+    m_Device->SwapBuffers(kPresentScreens);
+    const std::uint64_t frames = ++m_FramesDrawn;
     if (frames % kReportEveryFrames == 0) {
-        const ScreenInfo info = m_Device->GetScreenInfo(m_Screen);
         const RenderStats &stats = m_Scene->LastRenderStats();
-        RUNIC_LOG_INFO("RUNIC: renderer: {} frames, screen {}x{}, {} resizes; {} objects, {} draw calls", frames,
-                       info.size.width, info.size.height, info.resizes, stats.visible.objects, stats.visible.drawCalls);
+        RUNIC_LOG_INFO("RUNIC: renderer: {} frames, screen {}x{}, {} target resizes; {} objects, {} draw calls", frames,
+                       m_Device->ScreenGetWidth(m_Screen), m_Device->ScreenGetHeight(m_Screen), m_TargetResizes,
+                       stats.visible.objects, stats.visible.drawCalls);
     }
 }
 

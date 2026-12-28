@@ -21,10 +21,9 @@ timeline, decisions, problems, metrics, commits). Work that does not build yet i
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 3 below (steps 1 and 2 are done).
-Step 3's work so far is in `phase-b/wip-ren6-step3/` (its README says what is done and what is left): Godot's whole
-`rendering_device.cpp`, the graph and the uniform set cache are written and compile; next are the driver's resource
-pool (D63), `multi_uma_buffer`, `rendering_shader_library`, the public facade and the callers, then the build.
+**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 4 below (steps 1 to 3 are done):
+the shader side, `shader_rd` whole and what the shader language, compiler, preprocessor and types still miss
+(`shader_include_db` came with step 3).
 RunicDocs › Godot port map › "REN-6 · checkpoint 1" lists its Godot files (about 50,000 lines not yet ported), so
 the checkpoint goes in seven steps, each read whole, built and checked on the three presets and committed on its own
 (provisional split, Open items); the checkpoint's reference scenes and the comparison close it:
@@ -62,7 +61,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 and 2 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included, with the device and the graph on Godot's driver); step 3 (the device whole) in progress: Godot's rendering_device.cpp ported whole, not yet built (`phase-b/wip-ren6-step3/`) | step 1: c77dc3e; step 2: 0d57f3b |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 3 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it); step 4 (the shader side) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: (this commit) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -193,7 +192,8 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   excludes that, and a commit that does not build would break the rule that every commit builds and passes. So the
   unfinished step is committed under `phase-b/wip-<package>/` (its new parts as files, its changes to existing files as
   one patch), which no build reads, and the step's own commit applies it and removes the folder.
-- **REN-6 step 3's decisions (provisional; each in `phase-b/wip-ren6-step3/PLAN.md` with its alternative):** Godot's
+- **REN-6 step 3's decisions (provisional; each in RunicDocs › Active development decisions, D50 to D78, with its
+  alternatives and the cost of changing it):** Godot's
   grouped profiler zones run on Core's zones through a Renderer header (D60; Core's own macro is the other way, ten
   lines to move); the frame number Godot reads from its Engine singleton is given by the caller (D61; the device's own
   count is the other way, one line); Godot's uniform set cache, which the device's texture replacement calls, comes
@@ -202,7 +202,12 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   window is Godot's main instance (it logs the header, keeps the pipeline cache, cannot Submit), and the spec's
   `pipelineCachePath` is the folder Godot calls `user://vulkan/`, the file named as Godot names it (D64: Godot also
   requires the first device made; Runic has no singleton). Step 2's driver allocated its bookkeeping with new and
-  delete where Godot uses a paged pool: step 3 puts Godot's pool back (D63).
+  delete where Godot uses a paged pool: step 3 puts Godot's pool back (D63). The callers outside the Renderer
+  (DevOverlay, EditorUI, RunicClient, the RunicEditor) moved to Godot's API in the same step, so every commit builds
+  (D65); the ImGui renderers draw an index array per command, freed at the next upload (D66); Phase A's handle pool
+  stays in `Source/Storage/` for the storage's own records until steps 5 and 6 (D73); the default depth texture's
+  value is Godot's `make_half_float(1.0f)` written as a constant until a port needs the conversion itself (D78); the
+  graph keeps Runic's EDT-1 fix, since Godot 4.8 has the same gap and a test fails without it (D69).
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
@@ -215,6 +220,7 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 | Importing the test project again (IMP-3; its glTF and the Importer's three test images) | 4 imported | 4 imported (the cache's format 2); the mesh and the DXT5 texture the same bytes, the two DXT1 textures changed (no dithering) | — | 28 December 2026 |
 | Mesh LODs at import (IMP-4), against Godot 4.8's `generate_lods` and its scene import | none | eleven reference meshes: every level bit for bit (4 to 7 each); a glb's import: vertices, indices, LODs and shadow mesh equal to Godot's (WobblySphere 4 levels, HardBox 3) | the reference | 28 December 2026 |
 | Device common types (REN-6 checkpoint 1, step 1): formats and their size queries | 23 formats | Godot's 232, every size, block, mipmap, depth and plane query equal to Godot's table; 781 tests on debug, ci-gcc and ci-clang | the reference (its source tables) | 28 December 2026 |
+| The device and the graph whole (REN-6 checkpoint 1, step 3) | Phase A's device and graph: 3,907 lines from parts of Godot 4.7.2 | Godot 4.8's `rendering_device` (12,650 lines) and `rendering_device_graph` (3,853) ported whole: 18,278 lines with the public API and its forwards; 803 tests on debug, ci-gcc and ci-clang, the GPU and the validation layer required; the first lit scene 99.997% within 8/255 | the reference | Intel (Mesa), 28 December 2026 |
 | Culling, 10,000 and 50,000 instances | | | | |
 
 ## Hours

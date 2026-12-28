@@ -547,10 +547,10 @@ class VulkanDriver final : public DeviceDriver {
     TextureUsage TextureGetUsagesSupportedByFormat(DataFormat format, bool cpuReadable) override final;
     bool TextureCanMakeSharedWithFormat(DriverTextureId texture, DataFormat format,
                                         bool &rawReinterpretation) override final;
-    DriverSamplerId SamplerCreate(const SamplerSpec &state) override final;
+    DriverSamplerId SamplerCreate(const SamplerState &state) override final;
     void SamplerFree(DriverSamplerId sampler) override final;
     bool SamplerIsFormatSupportedForFilter(DataFormat format, SamplerFilter filter) override final;
-    DriverVertexFormatId VertexFormatCreate(std::span<const DriverVertexAttribute> vertexAttribs,
+    DriverVertexFormatId VertexFormatCreate(std::span<const VertexAttribute> vertexAttribs,
                                             const VertexAttributeBindingsMap &vertexBindings) override final;
     void VertexFormatFree(DriverVertexFormatId vertexFormat) override final;
     void
@@ -651,18 +651,18 @@ class VulkanDriver final : public DeviceDriver {
     void RenderPassFree(DriverRenderPassId renderPass) override final;
     void CommandBeginRenderPass(DriverCommandBufferId commandBuffer, DriverRenderPassId renderPass,
                                 DriverFramebufferId framebuffer, CommandBufferType commandBufferType,
-                                const PixelRect &rect,
+                                const Math::Rect2i &rect,
                                 std::span<const RenderPassClearValue> clearValues) override final;
     void CommandEndRenderPass(DriverCommandBufferId commandBuffer) override final;
     void CommandNextRenderSubpass(DriverCommandBufferId commandBuffer,
                                   CommandBufferType commandBufferType) override final;
     void CommandRenderSetViewport(DriverCommandBufferId commandBuffer,
-                                  std::span<const PixelRect> viewports) override final;
+                                  std::span<const Math::Rect2i> viewports) override final;
     void CommandRenderSetScissor(DriverCommandBufferId commandBuffer,
-                                 std::span<const PixelRect> scissors) override final;
+                                 std::span<const Math::Rect2i> scissors) override final;
     void CommandRenderClearAttachments(DriverCommandBufferId commandBuffer,
                                        std::span<const AttachmentClear> attachmentClears,
-                                       std::span<const PixelRect> rects) override final;
+                                       std::span<const Math::Rect2i> rects) override final;
     void CommandBindRenderPipeline(DriverCommandBufferId commandBuffer, DriverPipelineId pipeline) override final;
     void CommandBindRenderUniformSets(DriverCommandBufferId commandBuffer,
                                       std::span<const DriverUniformSetId> uniformSets, DriverShaderId shader,
@@ -777,6 +777,18 @@ class VulkanDriver final : public DeviceDriver {
     bool IsCompositeAlphaSupported(DriverCommandQueueId) const override final;
     DriverWorkarounds GetDriverWorkarounds() const override final;
 
+  private:
+    /*********************/
+    /**** BOOKKEEPING ****/
+    /*********************/
+
+    using VersatileResource = VersatileResourceTemplate<BufferInfo, TextureInfo, VertexFormatInfo, ShaderInfo,
+                                                        UniformSetInfo, RenderPassInfo, CommandBufferInfo>;
+    Core::PagedAllocator<VersatileResource, true> m_ResourcesAllocator;
+
+    /******************/
+
+  public:
     explicit VulkanDriver(VulkanContext *contextDriver);
     ~VulkanDriver() override;
 };

@@ -15,7 +15,7 @@ The shader code (REN-2), derived from Godot's `servers/rendering` (the shading l
 | `ShaderCompiler.hpp`, `.cpp` | Godot's compiler: the syntax tree to GLSL, with a template's identifier actions. |
 | `ShaderTemplate.hpp`, `.cpp` | GLSL templates in Godot's `.glsl` format: sections, includes, markers, variants, `#line`s. |
 | `GlslCompiler.hpp`, `.cpp` | GLSL to SPIR-V through glslang, errors with their file and line. |
-| `ShaderReflection.hpp`, `.cpp` | A shader's layout from its SPIR-V through SPIRV-Reflect. |
+| `ShaderIncludeDb.hpp`, `.cpp` | Godot's `ShaderIncludeDB` (REN-6): the built-in include files a shader's `#include` names, one registry per process. |
 | `MaterialShader.hpp`, `.cpp` | A material compiled at run time: preprocess, parse and translate, fill a template, compile. |
 | `BakedShader.cpp` | `BakedShader::Find` and `Spec` (Public/BakedShader.hpp). |
 | [`BuiltIn/`](BuiltIn/README.md) | The built-in GLSL, baked at build time. |

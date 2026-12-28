@@ -93,10 +93,10 @@ struct PendingFloat {
     ImVec2 size;
 };
 
-// A viewport's OS window as the renderer sees it, and its screen.
+// A viewport's OS window as the renderer sees it, and its screen (the window id the editor gave it).
 struct ViewportScreen {
     std::unique_ptr<Window::Window> window;
-    Renderer::ScreenId screen;
+    Renderer::WindowId screen = Renderer::kInvalidWindowId;
 };
 
 } // namespace
@@ -112,7 +112,11 @@ struct EditorUILayer::Impl {
     Application::LayerContext *layers = nullptr;
     Window::Window *window = nullptr;
     std::unique_ptr<Renderer::RenderDevice> device;
-    Renderer::ScreenId mainScreen;
+    Renderer::WindowId mainScreen = Renderer::kInvalidWindowId;
+    // The frames the shell drew and swapped (the device's GetFramesDrawn is Godot's count, which also counts the frames
+    // a swap chain's creation or resize flushes).
+    std::uint64_t framesDrawn = 0;
+    Renderer::WindowId nextViewportWindow = Renderer::kMainWindowId + 1; // the next ImGui window's id
     std::optional<Detail::ImGuiDeviceRenderer> renderer;
     std::map<ImGuiID, ViewportScreen> viewportScreens;
     bool platformBackend = false;
@@ -238,19 +242,19 @@ struct EditorUILayer::Impl {
         }
         ViewportScreen entry;
         entry.window = Window::Window::Adopt(native);
-        Core::Result<Renderer::ScreenId> screen = impl.device->CreateScreen(*entry.window);
-        if (!screen) {
-            RUNIC_LOG_WARNING("RUNIC: editor: a panel's window has no screen: {}", screen.GetError().message);
+        const Renderer::WindowId id = impl.nextViewportWindow++;
+        if (Core::Result<void> created = impl.device->WindowCreate(id, *entry.window); !created) {
+            RUNIC_LOG_WARNING("RUNIC: editor: a panel's window has no screen: {}", created.GetError().message);
             return;
         }
-        entry.screen = screen.Value();
+        entry.screen = id;
         impl.viewportScreens.emplace(viewport->ID, std::move(entry));
     }
 
     static void DestroyViewportScreen(ImGuiViewport *viewport) {
         Impl &impl = From(viewport);
         if (const auto found = impl.viewportScreens.find(viewport->ID); found != impl.viewportScreens.end()) {
-            impl.device->FreeScreen(found->second.screen);
+            impl.device->WindowDestroy(found->second.screen);
             impl.viewportScreens.erase(found);
         }
     }
@@ -547,7 +551,7 @@ void EditorUILayer::SetTheme(const Theme &theme) {
 }
 
 Renderer::RenderDevice *EditorUILayer::Device() noexcept { return m_Impl->device.get(); }
-Renderer::ScreenId EditorUILayer::MainScreen() const noexcept { return m_Impl->mainScreen; }
+Renderer::WindowId EditorUILayer::MainScreen() const noexcept { return m_Impl->mainScreen; }
 
 std::uint64_t EditorUILayer::ShowTexture(Renderer::TextureId texture) {
     return m_Impl->renderer ? m_Impl->renderer->Show(texture) : ImTextureID_Invalid;
@@ -652,18 +656,11 @@ Core::Result<void> EditorUILayer::OnAttach(Application::LayerContext &context) {
             return Core::Fail("the editor needs a Vulkan GPU: " + device.GetError().message);
         }
         impl.device = std::move(device).Value();
-        Core::Result<Renderer::ScreenId> screen = impl.device->CreateScreen(*impl.window);
-        if (!screen) {
-            impl.device.reset();
-            ImGui::DestroyContext(impl.context);
-            impl.context = nullptr;
-            return Core::Fail(screen.GetError().message);
-        }
-        impl.mainScreen = screen.Value();
+        impl.mainScreen = Renderer::kMainWindowId; // Create made the window's screen
         impl.renderer.emplace(*impl.device);
         if (Core::Result<void> ready = impl.renderer->Initialize(); !ready) {
             impl.renderer.reset();
-            impl.device->FreeScreen(impl.mainScreen);
+            impl.mainScreen = Renderer::kInvalidWindowId;
             impl.device.reset();
             ImGui::DestroyContext(impl.context);
             impl.context = nullptr;
@@ -734,14 +731,14 @@ void EditorUILayer::OnDetach() {
             impl.platformBackend = false;
         }
         if (impl.device) {
-            RUNIC_LOG_INFO("RUNIC: renderer: {} frames drawn", impl.device->FramesDrawn());
+            RUNIC_LOG_INFO("RUNIC: renderer: {} frames drawn", impl.framesDrawn);
             const Renderer::ValidationReport report = impl.device->ValidationMessages();
             if (report.errors > 0 || report.warnings > 0) {
                 RUNIC_LOG_WARNING("RUNIC: renderer: validation reported {} errors and {} warnings", report.errors,
                                   report.warnings);
             }
-            impl.device->FreeScreen(impl.mainScreen);
-            impl.device.reset();
+            impl.mainScreen = Renderer::kInvalidWindowId;
+            impl.device.reset(); // frees every window's screen and surface
         }
         ImGuiIO &io = ImGui::GetIO();
         io.BackendRendererUserData = nullptr;
@@ -857,14 +854,14 @@ void EditorUILayer::OnRender() {
     }
     Impl::Current current(impl.context);
     const Renderer::ClearColor clear = impl.theme.colors[static_cast<std::size_t>(ThemeColor::WindowBackground)];
-    const auto draw = [&](Renderer::ScreenId screen, const ImDrawData *data) {
-        if (!impl.device->PrepareScreen(screen)) {
+    const auto draw = [&](Renderer::WindowId screen, const ImDrawData *data) {
+        if (!impl.device->ScreenPrepareForDrawing(screen)) {
             return; // minimized, or the swapchain is being rebuilt
         }
         const Renderer::DrawListId list = impl.device->DrawListBeginForScreen(screen, clear);
         if (impl.frameUploaded && data != nullptr) {
             const Detail::ImGuiDeviceRenderer::Drawn drawn =
-                impl.renderer->Render(*data, list, impl.device->GetScreenInfo(screen).format);
+                impl.renderer->Render(*data, list, impl.device->ScreenGetFramebufferFormat(screen));
             impl.stats.drawCommands += drawn.commands;
         }
         impl.device->DrawListEnd();
@@ -876,7 +873,8 @@ void EditorUILayer::OnRender() {
             draw(found->second.screen, viewport->DrawData);
         }
     }
-    impl.device->SwapBuffers();
+    impl.device->SwapBuffers(Renderer::kPresentScreens);
+    impl.framesDrawn++;
 }
 
 } // namespace Runic::EditorUI

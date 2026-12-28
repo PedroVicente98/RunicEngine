@@ -465,7 +465,7 @@ static_assert(Raw(CompareOp::NotEqual) == VK_COMPARE_OP_NOT_EQUAL);
 static_assert(Raw(CompareOp::GreaterOrEqual) == VK_COMPARE_OP_GREATER_OR_EQUAL);
 static_assert(Raw(CompareOp::Always) == VK_COMPARE_OP_ALWAYS);
 
-static_assert(sizeof(PixelRect) == sizeof(VkRect2D));
+static_assert(sizeof(Math::Rect2i) == sizeof(VkRect2D));
 
 } // namespace
 
@@ -2325,13 +2325,13 @@ DriverBufferId VulkanDriver::BufferCreate(std::uint64_t size, DriverBufferUsage 
             return DriverBufferId();
         }
 
-        auto *dynBuffer = new BufferDynamicInfo();
+        BufferDynamicInfo *dynBuffer = VersatileResource::Allocate<BufferDynamicInfo>(m_ResourcesAllocator);
         bufInfo = dynBuffer;
         dynBuffer->lastFrameMapped = framesDrawn - kPreviousFrame;
         dynBuffer->frameIdx = 0u;
         dynBuffer->persistentPtr = static_cast<std::uint8_t *>(persistentPtr);
     } else {
-        bufInfo = new BufferInfo();
+        bufInfo = VersatileResource::Allocate<BufferInfo>(m_ResourcesAllocator);
     }
     bufInfo->vkBuffer = vkBuffer;
     bufInfo->allocation.handle = allocation;
@@ -2382,9 +2382,9 @@ void VulkanDriver::BufferFree(DriverBufferId buffer) {
     }
 
     if (bufInfo->IsDynamic()) {
-        delete static_cast<BufferDynamicInfo *>(bufInfo);
+        VersatileResource::Free(m_ResourcesAllocator, static_cast<BufferDynamicInfo *>(bufInfo));
     } else {
-        delete bufInfo;
+        VersatileResource::Free(m_ResourcesAllocator, bufInfo);
     }
 }
 
@@ -2787,7 +2787,7 @@ DriverTextureId VulkanDriver::TextureCreate(const TextureFormat &format, const T
 
     // Bookkeep.
 
-    auto *texInfo = new TextureInfo();
+    TextureInfo *texInfo = VersatileResource::Allocate<TextureInfo>(m_ResourcesAllocator);
     texInfo->vkImage = vkImage;
     texInfo->vkView = vkImageView;
     texInfo->rdFormat = format.format;
@@ -2841,7 +2841,7 @@ DriverTextureId VulkanDriver::TextureCreateFromExtension(std::uint64_t nativeTex
 
     // Bookkeep.
 
-    auto *texInfo = new TextureInfo();
+    TextureInfo *texInfo = VersatileResource::Allocate<TextureInfo>(m_ResourcesAllocator);
     texInfo->vkView = vkImageView;
     texInfo->rdFormat = format;
     texInfo->vkViewCreateInfo = imageViewCreateInfo;
@@ -2900,7 +2900,8 @@ DriverTextureId VulkanDriver::TextureCreateShared(DriverTextureId originalTextur
 
     // Bookkeep.
 
-    auto *texInfo = new TextureInfo(*ownerTexInfo);
+    TextureInfo *texInfo = VersatileResource::Allocate<TextureInfo>(m_ResourcesAllocator);
+    *texInfo = *ownerTexInfo;
     texInfo->vkView = newVkImageView;
     texInfo->vkViewCreateInfo = imageViewCreateInfo;
     texInfo->vkViewCreateInfo.pNext = nullptr; // the usage info lived on this call's stack
@@ -2962,7 +2963,8 @@ DriverTextureId VulkanDriver::TextureCreateSharedFromSlice(DriverTextureId origi
 
     // Bookkeep.
 
-    auto *texInfo = new TextureInfo(*ownerTexInfo);
+    TextureInfo *texInfo = VersatileResource::Allocate<TextureInfo>(m_ResourcesAllocator);
+    *texInfo = *ownerTexInfo;
     texInfo->vkView = newVkImageView;
     texInfo->vkViewCreateInfo = imageViewCreateInfo;
     texInfo->allocation = {};
@@ -2986,7 +2988,7 @@ void VulkanDriver::TextureFree(DriverTextureId texture) {
             vmaFreeMemory(m_Allocator, texInfo->allocation.handle);
         }
     }
-    delete texInfo;
+    VersatileResource::Free(m_ResourcesAllocator, texInfo);
 }
 
 std::uint64_t VulkanDriver::TextureGetAllocationSize(DriverTextureId texture) {
@@ -3158,7 +3160,7 @@ static_assert(Raw(SamplerBorderColor::IntOpaqueBlack) == VK_BORDER_COLOR_INT_OPA
 static_assert(Raw(SamplerBorderColor::FloatOpaqueWhite) == VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE);
 static_assert(Raw(SamplerBorderColor::IntOpaqueWhite) == VK_BORDER_COLOR_INT_OPAQUE_WHITE);
 
-DriverSamplerId VulkanDriver::SamplerCreate(const SamplerSpec &state) {
+DriverSamplerId VulkanDriver::SamplerCreate(const SamplerState &state) {
     VkSamplerCreateInfo samplerCreateInfo = {};
     samplerCreateInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     samplerCreateInfo.pNext = nullptr;
@@ -3214,10 +3216,10 @@ bool VulkanDriver::SamplerIsFormatSupportedForFilter(DataFormat format, SamplerF
 /**** VERTEX ARRAY ****/
 /**********************/
 
-DriverVertexFormatId VulkanDriver::VertexFormatCreate(std::span<const DriverVertexAttribute> vertexAttribs,
+DriverVertexFormatId VulkanDriver::VertexFormatCreate(std::span<const VertexAttribute> vertexAttribs,
                                                       const VertexAttributeBindingsMap &vertexBindings) {
     // Pre-bookkeep.
-    auto *vfInfo = new VertexFormatInfo();
+    VertexFormatInfo *vfInfo = VersatileResource::Allocate<VertexFormatInfo>(m_ResourcesAllocator);
 
     vfInfo->vkBindings.reserve(vertexBindings.size());
     for (const auto &[bindingIndex, binding] : vertexBindings) {
@@ -3249,7 +3251,7 @@ DriverVertexFormatId VulkanDriver::VertexFormatCreate(std::span<const DriverVert
 
 void VulkanDriver::VertexFormatFree(DriverVertexFormatId vertexFormat) {
     VertexFormatInfo *vfInfo = As<VertexFormatInfo>(vertexFormat.id);
-    delete vfInfo;
+    VersatileResource::Free(m_ResourcesAllocator, vfInfo);
 }
 /******************/
 /**** BARRIERS ****/
@@ -3884,7 +3886,7 @@ void VulkanDriver::CommandPoolFree(DriverCommandPoolId commandPoolId) {
 
     CommandPool *commandPool = As<CommandPool>(commandPoolId.id);
     for (CommandBufferInfo *commandBuffer : commandPool->commandBuffersCreated) {
-        delete commandBuffer;
+        VersatileResource::Free(m_ResourcesAllocator, commandBuffer);
     }
 
     vkDestroyCommandPool(m_VkDevice, commandPool->vkCommandPool,
@@ -3916,7 +3918,7 @@ DriverCommandBufferId VulkanDriver::CommandBufferCreate(DriverCommandPoolId comm
         return DriverCommandBufferId();
     }
 
-    auto *commandBuffer = new CommandBufferInfo();
+    CommandBufferInfo *commandBuffer = VersatileResource::Allocate<CommandBufferInfo>(m_ResourcesAllocator);
     commandBuffer->vkCommandBuffer = vkCommandBuffer;
     commandPool->commandBuffersCreated.push_back(commandBuffer);
     return DriverCommandBufferId{IdOf(commandBuffer)};
@@ -4450,7 +4452,7 @@ Core::Result<void> VulkanDriver::SwapChainResize(DriverCommandQueueId commandQue
             std::format("Couldn't create Vulkan render pass for swapchain (VkResult error {}).", Raw(err)));
     }
 
-    auto *renderPassInfo = new RenderPassInfo();
+    RenderPassInfo *renderPassInfo = VersatileResource::Allocate<RenderPassInfo>(m_ResourcesAllocator);
     renderPassInfo->vkRenderPass = vkRenderPass;
 
     RUNIC_ASSERT(swapChain->renderPass.id == 0);
@@ -5055,7 +5057,8 @@ DriverShaderId VulkanDriver::ShaderCreateFromContainer(const ShaderContainer &sh
     }
 
     // Bookkeep.
-    auto *shaderInfoPtr = new ShaderInfo(std::move(shaderInfo));
+    ShaderInfo *shaderInfoPtr = VersatileResource::Allocate<ShaderInfo>(m_ResourcesAllocator);
+    *shaderInfoPtr = std::move(shaderInfo);
     return DriverShaderId{IdOf(shaderInfoPtr)};
 }
 
@@ -5072,7 +5075,7 @@ void VulkanDriver::ShaderFree(DriverShaderId shader) {
 
     ShaderDestroyModules(shader);
 
-    delete shaderInfo;
+    VersatileResource::Free(m_ResourcesAllocator, shaderInfo);
 }
 
 void VulkanDriver::ShaderDestroyModules(DriverShaderId shader) {
@@ -5544,7 +5547,7 @@ DriverUniformSetId VulkanDriver::UniformSetCreate(std::span<const BoundUniform> 
 
     // Bookkeep.
 
-    auto *usi = new UniformSetInfo();
+    UniformSetInfo *usi = VersatileResource::Allocate<UniformSetInfo>(m_ResourcesAllocator);
     usi->vkDescriptorSet = vkDescriptorSet;
     if (linearPoolIndex >= 0) {
         usi->vkLinearDescriptorPool = descriptorSetAllocateInfo.descriptorPool;
@@ -5572,7 +5575,7 @@ void VulkanDriver::UniformSetFree(DriverUniformSetId uniformSet) {
         DescriptorSetPoolUnreference(usi->poolSetsIt, usi->vkDescriptorPool, kNoLinearPool);
     }
 
-    delete usi;
+    VersatileResource::Free(m_ResourcesAllocator, usi);
 }
 
 bool VulkanDriver::UniformSetsHaveLinearPools() const { return true; }
@@ -6298,7 +6301,7 @@ DriverRenderPassId VulkanDriver::RenderPassCreate(std::span<const Attachment> at
         return DriverRenderPassId();
     }
 
-    auto *renderPass = new RenderPassInfo();
+    RenderPassInfo *renderPass = VersatileResource::Allocate<RenderPassInfo>(m_ResourcesAllocator);
     renderPass->vkRenderPass = vkRenderPass;
     renderPass->usesFragmentDensityMap = usesFragmentDensityMap;
     return DriverRenderPassId{IdOf(renderPass)};
@@ -6308,7 +6311,7 @@ void VulkanDriver::RenderPassFree(DriverRenderPassId renderPassId) {
     RenderPassInfo *renderPass = As<RenderPassInfo>(renderPassId.id);
     vkDestroyRenderPass(m_VkDevice, renderPass->vkRenderPass,
                         VulkanContext::GetAllocationCallbacks(VK_OBJECT_TYPE_RENDER_PASS));
-    delete renderPass;
+    VersatileResource::Free(m_ResourcesAllocator, renderPass);
 }
 
 // ----- COMMANDS -----
@@ -6319,7 +6322,7 @@ static_assert(sizeof(RenderPassClearValue) == sizeof(VkClearValue) &&
 
 void VulkanDriver::CommandBeginRenderPass(DriverCommandBufferId commandBufferId, DriverRenderPassId renderPassId,
                                           DriverFramebufferId framebufferId, CommandBufferType commandBufferType,
-                                          const PixelRect &rect, std::span<const RenderPassClearValue> clearValues) {
+                                          const Math::Rect2i &rect, std::span<const RenderPassClearValue> clearValues) {
     CommandBufferInfo *commandBuffer = As<CommandBufferInfo>(commandBufferId.id);
     RenderPassInfo *renderPass = As<RenderPassInfo>(renderPassId.id);
     Framebuffer *framebuffer = As<Framebuffer>(framebufferId.id);
@@ -6345,10 +6348,10 @@ void VulkanDriver::CommandBeginRenderPass(DriverCommandBufferId commandBufferId,
     renderPassBegin.renderPass = renderPass->vkRenderPass;
     renderPassBegin.framebuffer = framebuffer->vkFramebuffer;
 
-    renderPassBegin.renderArea.offset.x = rect.x;
-    renderPassBegin.renderArea.offset.y = rect.y;
-    renderPassBegin.renderArea.extent.width = rect.size.width;
-    renderPassBegin.renderArea.extent.height = rect.size.height;
+    renderPassBegin.renderArea.offset.x = rect.position.x;
+    renderPassBegin.renderArea.offset.y = rect.position.y;
+    renderPassBegin.renderArea.extent.width = static_cast<std::uint32_t>(rect.size.x);
+    renderPassBegin.renderArea.extent.height = static_cast<std::uint32_t>(rect.size.y);
 
     renderPassBegin.clearValueCount = static_cast<std::uint32_t>(clearValues.size());
     renderPassBegin.pClearValues = reinterpret_cast<const VkClearValue *>(clearValues.data());
@@ -6409,15 +6412,15 @@ void VulkanDriver::CommandNextRenderSubpass(DriverCommandBufferId commandBufferI
 }
 
 void VulkanDriver::CommandRenderSetViewport(DriverCommandBufferId commandBufferId,
-                                            std::span<const PixelRect> viewports) {
+                                            std::span<const Math::Rect2i> viewports) {
     const CommandBufferInfo *commandBuffer = As<const CommandBufferInfo>(commandBufferId.id);
     std::vector<VkViewport> vkViewports(viewports.size());
     for (std::uint32_t i = 0; i < viewports.size(); i++) {
         vkViewports[i] = {};
-        vkViewports[i].x = static_cast<float>(viewports[i].x);
-        vkViewports[i].y = static_cast<float>(viewports[i].y);
-        vkViewports[i].width = static_cast<float>(viewports[i].size.width);
-        vkViewports[i].height = static_cast<float>(viewports[i].size.height);
+        vkViewports[i].x = static_cast<float>(viewports[i].position.x);
+        vkViewports[i].y = static_cast<float>(viewports[i].position.y);
+        vkViewports[i].width = static_cast<float>(viewports[i].size.x);
+        vkViewports[i].height = static_cast<float>(viewports[i].size.y);
         vkViewports[i].minDepth = kViewportMinDepth;
         vkViewports[i].maxDepth = kViewportMaxDepth;
     }
@@ -6425,7 +6428,8 @@ void VulkanDriver::CommandRenderSetViewport(DriverCommandBufferId commandBufferI
                      PtrOrNull(vkViewports));
 }
 
-void VulkanDriver::CommandRenderSetScissor(DriverCommandBufferId commandBufferId, std::span<const PixelRect> scissors) {
+void VulkanDriver::CommandRenderSetScissor(DriverCommandBufferId commandBufferId,
+                                           std::span<const Math::Rect2i> scissors) {
     const CommandBufferInfo *commandBuffer = As<const CommandBufferInfo>(commandBufferId.id);
     vkCmdSetScissor(commandBuffer->vkCommandBuffer, kFirstScissor, static_cast<std::uint32_t>(scissors.size()),
                     reinterpret_cast<const VkRect2D *>(scissors.data()));
@@ -6433,7 +6437,7 @@ void VulkanDriver::CommandRenderSetScissor(DriverCommandBufferId commandBufferId
 
 void VulkanDriver::CommandRenderClearAttachments(DriverCommandBufferId commandBufferId,
                                                  std::span<const AttachmentClear> attachmentClears,
-                                                 std::span<const PixelRect> rects) {
+                                                 std::span<const Math::Rect2i> rects) {
     const CommandBufferInfo *commandBuffer = As<const CommandBufferInfo>(commandBufferId.id);
 
     std::vector<VkClearAttachment> vkClears(attachmentClears.size());
@@ -6447,10 +6451,10 @@ void VulkanDriver::CommandRenderClearAttachments(DriverCommandBufferId commandBu
     std::vector<VkClearRect> vkRects(rects.size());
     for (std::uint32_t i = 0; i < rects.size(); i++) {
         vkRects[i] = {};
-        vkRects[i].rect.offset.x = rects[i].x;
-        vkRects[i].rect.offset.y = rects[i].y;
-        vkRects[i].rect.extent.width = rects[i].size.width;
-        vkRects[i].rect.extent.height = rects[i].size.height;
+        vkRects[i].rect.offset.x = rects[i].position.x;
+        vkRects[i].rect.offset.y = rects[i].position.y;
+        vkRects[i].rect.extent.width = static_cast<std::uint32_t>(rects[i].size.x);
+        vkRects[i].rect.extent.height = static_cast<std::uint32_t>(rects[i].size.y);
         vkRects[i].baseArrayLayer = kClearBaseLayer;
         vkRects[i].layerCount = kOneLayer;
     }
@@ -7149,7 +7153,7 @@ DriverAccelerationStructureId VulkanDriver::BlasCreate(std::span<const Accelerat
         return DriverAccelerationStructureId();
     }
 
-    AccelerationStructureInfo *accelInfo = new AccelerationStructureInfo();
+    AccelerationStructureInfo *accelInfo = VersatileResource::Allocate<AccelerationStructureInfo>(m_ResourcesAllocator);
 
     accelInfo->geometries.resize(geometries.size());
     accelInfo->rangeInfos.resize(geometries.size());
@@ -7236,7 +7240,7 @@ DriverAccelerationStructureId VulkanDriver::TlasCreate(std::uint32_t maxInstance
         return DriverAccelerationStructureId();
     }
 
-    AccelerationStructureInfo *accelInfo = new AccelerationStructureInfo();
+    AccelerationStructureInfo *accelInfo = VersatileResource::Allocate<AccelerationStructureInfo>(m_ResourcesAllocator);
 
     accelInfo->geometries.resize(kOneInstanceGeometry);
     accelInfo->geometries[0].sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
@@ -7343,7 +7347,7 @@ void VulkanDriver::AccelerationStructureFree(DriverAccelerationStructureId accel
     if (accelInfo->vkAccelerationStructure) {
         m_DeviceFunctions.DestroyAccelerationStructureKHR(m_VkDevice, accelInfo->vkAccelerationStructure, nullptr);
     }
-    delete accelInfo;
+    VersatileResource::Free(m_ResourcesAllocator, accelInfo);
 }
 
 std::uint32_t
