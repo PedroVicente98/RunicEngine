@@ -23,9 +23,12 @@ timeline, decisions, problems, metrics, commits). Work that does not build yet i
 
 **Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 4 below (steps 1 to 3 are done):
 the shader side, in three commits. 1 of 3 is done (61ced99): Godot's CryptoCore in Core on Mbed TLS 4.1.2, which
-the shader cache names its files with (D79, D80). Next, 2 of 3: `shader_rd` whole (`Source/Shaders/ShaderRd`, with
-Phase A's `ShaderTemplate` kept as its build-time half, which the bake tool shares) and its users on it; then 3 of 3:
-the shader language's code completion and the preprocessor's editor entry. The language's three Variant helpers
+the shader cache names its files with (D79, D80). 2 of 3 is done (f653f78): `shader_rd` whole
+(`Source/Shaders/ShaderRd`, its device-free half `ShaderTemplate` shared with the bake tool, Godot's build script run
+when a shader is made, the scene shader on ShaderRD versions; D81 to D83). Next, 3 of 3: the shader language's code
+completion (`ShaderLanguage::complete`, `get_warnings_ptr`, Godot's `EditorLanguage` completion types) and the
+preprocessor's editor entry (`preprocess_for_editor`, `create_define`, `_prepare_state`), with the Renderer's wrapped
+origin lines joined (P14). The language's three Variant helpers
 (`constant_value_to_variant`, `get_default_datatype_value`, `uniform_to_property_info`) and the compiler's global
 shader uniform type read the material storage, so they come with it in step 5 (Open items).
 RunicDocs › Godot port map › "REN-6 · checkpoint 1" lists its Godot files (about 50,000 lines not yet ported), so
@@ -65,7 +68,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 3 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it); step 4 (the shader side) in progress: 1 of 3 done (Godot's CryptoCore in Core, on Mbed TLS 4.1.2) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99 (1 of 3) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 3 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it); step 4 (the shader side) in progress: 2 of 3 done (Godot's CryptoCore in Core, on Mbed TLS 4.1.2; Godot's ShaderRD whole) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99 (1 of 3), f653f78 (2 of 3) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -218,6 +221,18 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   now fails on a derived file whose header or line of origin is missing or changed. It accepts an origin line the
   formatter wrapped (P14: those are joined when their package next touches them). Removing it costs one script and
   two tests.
+- **REN-6 step 4's decisions (provisional; each in RunicDocs › Active development decisions, D79 to D83, with its
+  alternatives and the cost of changing it):** Godot's CryptoCore comes whole into Core on Mbed TLS 4.1.2, Godot 4.8's
+  version (D79; Runic's own hash code is the other way, and the cache's names would rest on code no Godot test checks),
+  initialized once by the entry point (D80; one class in `EntryPoint.cpp`); the engine's version and commit come from
+  Core, written at every build (D81; Godot's own version as constants is the other way, one header and one target);
+  ShaderRD is ported whole, with Godot's build script (`glsl_builders.py`) run when a shader is made and
+  `GeneratedShaderRd` standing for the classes Godot's build generates, the device-free half (`ShaderTemplate`) shared
+  with the bake tool, the groups compiled on the device's worker pool (D82; generated classes are the other way); Phase
+  A's material compile is removed and the scene shader compiles through ShaderRD versions, with Runic's `#line`
+  directives kept so GLSL errors name their file and line (D83). The shader language's three Variant helpers
+  (`constant_value_to_variant`, `get_default_datatype_value`, `uniform_to_property_info`) and the compiler's global
+  shader uniform type read the material storage, so they come with it in step 5.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
