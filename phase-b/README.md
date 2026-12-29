@@ -22,13 +22,36 @@ timeline, decisions, problems, metrics, commits). Work that does not build yet i
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
 **Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 5 below (steps 1 to 4 are done):
-storage, with the shading language's three Variant helpers (`constant_value_to_variant`, `get_default_datatype_value`,
-`uniform_to_property_info`) and the compiler's global shader uniform type, which read the material storage. Step 5 is
-about 18,700 lines of Godot, so it goes in parts, each read whole, built, checked and committed on its own, as step 4
-did (provisional split, Open items); the split is written here when the step starts. Step 4 (the shader side) is done
-in three commits: 61ced99 (Godot's CryptoCore in Core on Mbed TLS 4.1.2; D79, D80), f653f78 (`shader_rd` whole; D81
-to D83) and e7b4661 (the shading language's editor side in development builds: the preprocessor's two entry points,
-`ShaderLanguage::Complete`, Godot's `EditorLanguage` types, Godot's nine preprocessor tests; D84 to D86, P38, P39).
+storage, in seven parts (provisional split, D90 in Open items), each read whole, built, checked on the three presets
+and committed on its own:
+
+   1. The foundations: `rendering_server_enums`, `storage/utilities`, `framebuffer_cache_rd`, `pipeline_cache_rd`,
+      `forward_id_storage`. **Done** (193e632).
+   2. Godot's `Image` where the runtime reaches it. **Next.** The texture storage reads, converts and decompresses
+      images (as do the compositor, the scene renderer, GI, sky and the effects later), and Godot keeps `Image` in its
+      core; Runic keeps it in the Importer, a tool the Renderer may not link. Godot's place, Core, as for RID and
+      CryptoCore (D59, D79): `Image.hpp` and its code move from the Importer, with what the texture storage calls
+      (`create_empty`, `fill`, `duplicate`, the 3D validation, `decompress`, `get_image_mipmap_offset*`,
+      `convert_ra_rgba8_to_rg`), Godot's codec hooks (the Importer sets its compressors, as Godot's modules do in
+      editor builds), and Godot's decompressors (`modules/bcdec`, `modules/etcpak/image_decompress_etcpak`,
+      `modules/astcenc`'s `_decompress_astc`), which Godot links in every build: bcdec comes pinned at Godot's commit
+      (80859ed), and etcpak and astc-encoder stop being development-only. The port map gets their rows.
+   3. `texture_storage`: textures, with `storage/texture_storage`.
+   4. `texture_storage`: render targets.
+   5. `material_storage` with `storage/material_storage`: shaders, materials, samplers, the global and instance shader
+      uniforms (`instance_uniforms`), the shading language's three Variant helpers and the compiler's global shader
+      uniform type on Runic's typed shader value, `variant_converters`.
+   6. `mesh_storage` with `storage/mesh_storage` (the multimesh interpolation) and `rendering_server.cpp`'s surface
+      packing; `storage_rd/utilities`.
+   7. `render_scene_buffers_rd`, `render_scene_data_rd`, `render_data_rd`, `render_buffer_custom_data_rd` and their
+      bases.
+
+A function of these files that calls a later checkpoint's module comes with that checkpoint (copy effects: 5; lights
+and the area light atlas: 3; fog and GI: 4; decals, particles, skeletons and texture streaming: 6; the canvas: REN-7),
+as RunicDocs › Godot port map says of the shared files; the Renderer's `ARCHITECTURE.md` names each. Step 4 (the
+shader side) is done in three commits: 61ced99 (Godot's CryptoCore in Core on Mbed TLS 4.1.2; D79, D80), f653f78
+(`shader_rd` whole; D81 to D83) and e7b4661 (the shading language's editor side in development builds; D84 to D86,
+P38, P39).
 RunicDocs › Godot port map › "REN-6 · checkpoint 1" lists its Godot files (about 50,000 lines not yet ported), so
 the checkpoint goes in seven steps, each read whole, built and checked on the three presets and committed on its own
 (provisional split, Open items); the checkpoint's reference scenes and the comparison close it:
@@ -66,7 +89,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661 |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) in progress: 1 of 7 done (the foundations) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -237,6 +260,13 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   language's three Variant helpers (`constant_value_to_variant`, `get_default_datatype_value`,
   `uniform_to_property_info`) and the compiler's global shader uniform type read the material storage, so they come
   with it in step 5.
+- **REN-6 step 5's decisions (provisional; each in RunicDocs › Active development decisions, D87 to D90, with its
+  alternatives and the cost of changing it):** Godot's RenderingServer enums are public, with Godot's `RSE` macro as a
+  namespace alias (D87; private in `Source/Storage/` is the other way, one include path in each user); Godot's storage
+  bases stay interfaces the RD classes implement, filled as their parts come (D88; the RD classes alone is the other
+  way, mechanical); the storage's singletons become the renderer context, a framebuffer cache entry names its cache,
+  `PipelineCacheRd::Setup` takes the device (D89, RunicDocs' rule: no globals); step 5 goes in seven parts (D90; one
+  commit is the other way, no cost).
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
