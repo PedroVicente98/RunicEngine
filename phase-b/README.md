@@ -31,8 +31,12 @@ and committed on its own:
       (D91) with what the texture storage calls; its codec hooks are a table the caller passes (D93); Godot's bcdec,
       etcpak and astcenc decompressors are the Renderer's (D92), with bcdec pinned at Godot's commit and Godot's etcpak
       block decoders as pinned files (D94); third-party code compiles with warnings off, as Godot's (D95).
-   3. `texture_storage`: textures, with `storage/texture_storage`. **Next.**
-   4. `texture_storage`: render targets.
+   3. `texture_storage`: textures, with `storage/texture_storage`. **Done** (03e0a72): Godot's texture storage and its
+      base, the textures whole with every default texture and Godot's format tables; Godot's `Ref<Image>` is a
+      `Core::Image` value (D96); what calls a later part or checkpoint waits for it, named in place (D97); Godot's half
+      floats and `rotate_90` come into Core (D98); the singleton is a storage over the device, the editor hint a setter
+      (D99); a Godot bug the validation layer reports on wrapped native images is kept (D100).
+   4. `texture_storage`: render targets. **Next.**
    5. `material_storage` with `storage/material_storage`: shaders, materials, samplers, the global and instance shader
       uniforms (`instance_uniforms`), the shading language's three Variant helpers and the compiler's global shader
       uniform type on Runic's typed shader value, `variant_converters`.
@@ -271,6 +275,16 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   etcpak's own decoders are not Godot's code; changing costs one recipe); third-party code compiles with warnings off,
   as Godot builds its thirdparty folder (D95; the flag on etcpak alone, or counting only Runic's warnings, are the
   other ways; changing costs one `if`).
+- **REN-6 step 5, part 3's decisions (provisional; D96 to D100 in RunicDocs › Active development decisions):** Godot's
+  `Ref<Image>` is a `Core::Image` value, a null one an empty image, and `_validate_texture_format` returns the image or
+  the converted copy its caller holds (D96; `std::shared_ptr<Image>` is the other way, costing every signature of the
+  storage); Godot's shared files are split by part, each deferred function named in place (D97; stubs that fail are
+  the other way, one commit each later); Godot's half floats and `rotate_90` come into Core, replacing Core's rounding
+  half floats (D98; private copies in the Renderer are the other way, two files); the singleton is a storage built over
+  the device, `Engine::is_editor_hint()` its `SetEditorHint`, and the facade makes textures as Godot's RenderingServer
+  does (D99; a process-wide editor flag in Core is the other way, one setter); Godot's Vulkan driver hands an sRGB view
+  over a wrapped native image an image view usage of 0, a validation error, kept as Godot's bug (D100; recording the
+  RD usage in `texture_create_from_extension` is the fix, one function and a test).
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
