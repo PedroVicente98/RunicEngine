@@ -8,15 +8,19 @@ The branch `phase/b` was cut on 26 December 2026 from `stage-a-part-2` (225572a)
 is not in `main` yet. RunicDocs' changes go to its own branch `phase/b`.
 
 **The owner's directive of 28 December 2026** replaces the run's stops and adds to its rules: the run goes on until the
-owner says stop, through the whole Godot port (ray tracing included), and then cuts a new branch from `phase/b` for the
-rest of the Engine (its APIs and foundation, in the roadmap's order, starting with a 500-player battle benchmark on
-Flecs and Jolt); it takes every decision alone and records each with the alternatives it left out; each repository
+owner says stop, through the whole Godot port (ray tracing included), then the rest of the Engine (its APIs and
+foundation, in the roadmap's order, starting with a 500-player battle benchmark on Flecs and Jolt), which the directive
+put on a new branch and the owner's word of 29 December keeps on `phase/b` (D122); it takes every decision alone and records each with the alternatives it left out; each repository
 keeps only `main`, `phase/a` and `phase/b`; and RunicDocs' `main` › Active development shows the run live (state,
 timeline, decisions, problems, metrics, commits). Work that does not build yet is committed as a patch under
 `phase-b/wip-<package>/`, which no build reads, instead of on a package branch.
 
-**The owner's stop point of 29 December 2026** ("continue up to material editor"): the run goes on through the port and
-the slices after it up to slice 18 · Material editor (EDT-25, RunicEngine#298), and stops there with its report.
+**The owner's word of 29 December 2026:** at 09:12, "continue up to material editor" (slice 18); at 15:19, up to
+slice 20 · World UI instead, all on `phase/b` (D122). The run goes on through the port, the 500-player battle benchmark
+and slices 15 to 20, and stops there with its report. The owner then reviews everything (the port and slices 17 to 20
+above all), adjusts case by case and merges `phase/b` into `main`; until then every decision stays provisional. Two
+things wait for that end, with the owner at the computer: `programs.runic_editor_viewports` with the session unlocked
+(P1), and the untracked `first_lit_scene_runic.ppm` at the repository's root, which the owner deletes.
 
 ## Start here
 
@@ -378,6 +382,10 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   device's worker pool, Godot's task priorities dropped (Core's pool has none) and a finished task waited for before it
   is freed (D121, P68; keeping Phase A's map of pipelines until checkpoint 7 is the other way, two caches and part 1
   not Godot's whole file; changing costs moving one file).
+- **Slices 15 and 16 before slice 17 (provisional, D122):** the owner's word of 29 December named the port and slices 17
+  to 20 for the review; the run does slices 15 and 16 in their place, since "up to World UI" from where it stands
+  includes them and the state table orders them so. Skipping them is the other way; changing costs only their order,
+  until they start.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
