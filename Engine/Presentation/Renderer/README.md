@@ -21,12 +21,13 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
    `CMakeLists.txt` the build-time path.
 7. `Public/SceneRenderer.hpp` and `Public/SceneTypes.hpp`, then `Source/Scene/SceneRenderer.cpp` — the scene renderer
    (REN-3): the handles and what a frame does with them; its debug layers and view modes (REN-4).
-8. `Source/Storage/` — textures, materials and meshes on the device (`MaterialStorage.cpp` keeps the shaders,
-   materials, samplers and the global and instance shader uniforms, as Godot's does); then `Source/Scene/`: `SceneCull.cpp` (what is
-   visible, the sun's shadow camera), `SceneShaderForwardClustered.cpp` (the scene shader, its variants and pipelines,
-   on `Source/Shaders/PipelineHashMapRd.hpp`)
-   and `RenderForwardClustered.cpp` (the passes, in the order a frame records them); `Source/Shaders/Scene/` is the
-   GLSL they compile.
+8. `Source/Storage/` — textures, materials and meshes on the device (`MaterialStorage.cpp` keeps the shaders, materials,
+   samplers and the global and instance shader uniforms, as Godot's does), and the environments, camera attributes and
+   compositor effects the scene renderer holds; then `Source/Scene/`: `RendererSceneRender.hpp` (the interface a scene
+   renderer implements, the camera data) and `RenderGeometryInstance.hpp` (an instance as the cull drives it),
+   `SceneCull.cpp` (what is visible, the sun's shadow camera), `SceneShaderForwardClustered.cpp` (the scene shader, its
+   variants and pipelines, on `Source/Shaders/PipelineHashMapRd.hpp`) and `RenderForwardClustered.cpp` (the passes, in
+   the order a frame records them); `Source/Shaders/Scene/` is the GLSL they compile.
 9. `Source/Scene/DebugLayerRenderer.cpp` (Core's debug geometry as alpha elements) and `ScreenBlit.cpp` (a target on
    a screen) — REN-4.
 10. `Source/Scene/CellOffsets.cpp` (one camera-relative offset per cell), `ShapeMeshes.cpp` (the presenter's meshes)
@@ -117,10 +118,17 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Storage/RendererMeshStorage.hpp`, `.cpp` | `servers/rendering/storage/mesh_storage.h`, `.cpp` (the multimesh physics interpolation), `core/error/error_macros.cpp` (its warning) |
 | `Source/Storage/SurfaceArrays.hpp`, `.cpp` | `servers/rendering/rendering_server.cpp` (the surface packing), `servers/rendering/rendering_server_types.h` (`SurfaceData`, `MeshInfo`) |
 | `Source/Storage/Utilities.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/utilities.h`, `.cpp` |
+| `Source/Storage/RendererEnvironmentStorage.hpp`, `.cpp` | `servers/rendering/storage/environment_storage.h`, `.cpp` (since REN-6 checkpoint 1, step 6, part 2, D126) |
+| `Source/Storage/RendererCameraAttributes.hpp`, `.cpp` | `servers/rendering/storage/camera_attributes_storage.h`, `.cpp` (since REN-6 checkpoint 1, step 6, part 2, D126) |
+| `Source/Storage/RendererCompositorStorage.hpp`, `.cpp` | `servers/rendering/storage/compositor_storage.h`, `.cpp` (since REN-6 checkpoint 1, step 6, part 2, D126) |
+| `Source/Storage/RenderData.hpp` | `servers/rendering/storage/render_data.h` (`render_data.cpp` holds only the script bindings and is not taken) |
+| `Source/Storage/RenderDataRd.hpp` | `servers/rendering/renderer_rd/storage_rd/render_data_rd.h` |
 | `Source/Scene/TransformInterpolator.hpp`, `.cpp` | `core/math/transform_interpolator.h`, `.cpp` |
 | `Source/Scene/SceneMath.hpp` | `core/math/projection.cpp`, `core/math/vector3.cpp` (the octahedral decoders too), `core/math/basis.cpp` (the axis and angle), `core/math/transform_3d.h` (`xform(AABB)`), `core/math/math_funcs.h` (`lerp`), `core/math/color.h` (`srgb_to_linear`), `servers/rendering/renderer_rd/storage_rd/material_storage.h` |
 | `Source/Scene/SceneCull.hpp`, `.cpp` | `servers/rendering/renderer_scene_cull.cpp`, `servers/rendering/renderer_rd/storage_rd/light_storage.cpp` |
 | `Source/Scene/SceneShaderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h`, `.cpp` (whole since REN-6 checkpoint 1, step 6, part 1) |
+| `Source/Scene/RendererSceneRender.hpp`, `.cpp` | `servers/rendering/renderer_scene_render.h`, `.cpp` (whole but `set_multiview_camera`, XR's, excluded: desktop only), `servers/rendering/rendering_server_types.h` (`RenderInfo`) |
+| `Source/Scene/RenderGeometryInstance.hpp`, `.cpp` | `servers/rendering/renderer_geometry_instance.h`, `.cpp`, `core/math/basis.cpp` (`get_scale_abs`) |
 | `Source/Scene/DebugLayerRenderer.hpp`, `.cpp` | `scene/resources/material.cpp` (the code BaseMaterial3D writes for the gizmo and label materials), `scene/resources/immediate_mesh.cpp` (`surface_end`'s packing of a stream); the streams from Core's DebugGeometry are Runic's |
 | `Source/Scene/ScreenBlit.hpp`, `.cpp` | `servers/rendering/renderer_rd/renderer_compositor_rd.cpp` |
 | `Source/Scene/RenderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp`, `storage_rd/render_scene_data_rd.cpp`, `storage_rd/light_storage.cpp`, `effects/tone_mapper.cpp`, `renderer_scene_render_rd.cpp` (`render_buffers_create`) (under `servers/rendering/renderer_rd/`), `servers/rendering/renderer_viewport.cpp` (`_configure_3d_render_buffers`) |

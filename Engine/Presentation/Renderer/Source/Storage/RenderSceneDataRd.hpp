@@ -37,13 +37,14 @@
 // scene renderer (its shadow kernels and roughness limiter), the environment, the sky, the reflection probes and the
 // camera attributes: it comes with the scene renderer in step 6, and its branches that read checkpoints 3 to 5 are
 // named in place there (D117); until then the forward renderer fills the buffer as Phase A did. A Transform3D and a
-// Projection are Math::Mat4s; Godot's MAX_RENDER_VIEWS (RendererSceneRender, step 6) is kMaxRenderViews here; Runic
+// Projection are Math::Mat4s; Godot's RendererSceneRender::MAX_RENDER_VIEWS is kMaxRenderViews here; Runic
 // builds Godot's single-precision math, so the REAL_T_IS_DOUBLE fields are not taken. The fields Godot leaves
 // uninitialized (camera_visible_layers, the radiance sizes, the time and its step) start at zero. Contract:
 // ARCHITECTURE.md.
 
 #include "Math.hpp"
 #include "RenderDevice.hpp"
+#include "Scene/RendererSceneRender.hpp"
 #include "Storage/RenderSceneData.hpp"
 
 #include <cstddef>
@@ -57,7 +58,7 @@ class RenderingDevice;
 // that can be used by the main scene shader but also by various effects.
 class RenderSceneDataRd : public RenderSceneData {
   public:
-    static constexpr std::uint32_t kMaxRenderViews = 2; // RendererSceneRender::MAX_RENDER_VIEWS
+    static constexpr std::uint32_t kMaxRenderViews = RendererSceneRender::MAX_RENDER_VIEWS;
 
     bool calculateMotionVectors = false;
 

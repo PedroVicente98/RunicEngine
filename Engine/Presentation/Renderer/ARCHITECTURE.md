@@ -863,8 +863,9 @@ Part 7, the render scene buffers and data:
 
 ## The scene renderer (REN-6 checkpoint 1, step 6)
 
-Step 6 ports Godot's clustered forward scene renderer whole, in four parts from the bottom up, as step 5 did (D120):
-the scene shader, the scene renderer, the compositor and the viewport, the material resources.
+Step 6 ports Godot's clustered forward scene renderer whole, in six parts from the bottom up, as step 5 did (D120,
+D125): the scene shader; the scene renderer's interface and data; the forward renderer's instances, pipelines and
+lists; the frame; the compositor and the viewport; the material resources.
 
 Part 1, the scene shader and its pipelines:
 
@@ -883,17 +884,17 @@ Part 1, the scene shader and its pipelines:
   checkpoint 7 with the shader that holds its pipelines in one, D121): a shader's pipelines by the hash of their key,
   each compiled once, as a job on the device's worker pool (on the calling thread without one) or waited for; Godot's
   task priorities are dropped (Core's pool has none), and a finished task is waited for before it is freed (P68).
-- **The forward renderer's side of it** (`Scene/RenderForwardClustered`, whole in part 2): Godot's uniform set numbers
-  (the scene shader is its friend, as in Godot); the scene shader's defines, as Godot's constructor writes them, with the
-  project settings at their defaults (`USE_DOUBLE_PRECISION` is not written: Runic's math is single precision);
+- **The forward renderer's side of it** (`Scene/RenderForwardClustered`, whole in parts 3 and 4): Godot's uniform set
+  numbers (the scene shader is its friend, as in Godot); the scene shader's defines, as Godot's constructor writes them,
+  with the project settings at their defaults (`USE_DOUBLE_PRECISION` is not written: Runic's math is single precision);
   `_update_shader_quality_settings`' default specialization (decals and projectors with mipmaps, the shadow sample
   counts, bicubic lightmaps, fog without the legacy blending); `_render_list_template`'s pipeline choice (the version,
   the transparent color pass flag, the cull mode of the element's cull variant, the primitive, the vertex format the
   shader's input mask asks for, the framebuffer format, the default specialization), the specialized pipeline waited
-  for, where Godot draws with the ubershader until it is ready (part 2, with the per-element specialization bits). A
+  for, where Godot draws with the ubershader until it is ready (part 3, with the per-element specialization bits). A
   pass's instances are in Godot's `SceneState::instance_buffer`, a `MultiUmaBuffer` bound as the dynamic storage buffer
-  the scene shader declares, grown as `grow_instance_buffer` grows it (D123): a pass written twice in a frame writes
-  its next buffer.
+  the scene shader declares, grown as `grow_instance_buffer` grows it (D123): a pass written twice in a frame writes its
+  next buffer.
 - **Phase A's slips fixed by the rewrite:** the compiler's actions rename `PI`, `TAU` and `E` to their values, as
   Godot's do (P69); the default shader's code is Godot's to the line; the material data has no field Godot lacks; the
   pipelines carry no debug name Godot does not give them.
@@ -911,6 +912,51 @@ Part 1, the scene shader and its pipelines:
   until the default specialization changes; on a four-thread pool, a pipeline compiled in the background, taken into
   the map, and one still compiling when the map is cleared); the scene renderer's tests and the first lit scene
   unchanged.
+
+Part 2, the scene renderer's interface and data (no GPU code):
+
+- **Godot's scene render interface, whole** (`Scene/RendererSceneRender`, from `renderer_scene_render.h` and `.cpp`):
+  every call a renderer implements (geometry instances, the pipelines per mesh, SDFGI, skies, the environment's quality
+  settings, the soft shadow filters, fog volumes, VoxelGI, `render_scene` and `render_material`, the bakes, freeing,
+  the filters, the update); Godot's limits (8 directional lights, 4 cascades, 2 render views); the shadow, SDFGI and
+  SDFGI update data `render_scene` takes; the camera data and `set_camera`; and the environment and compositor calls
+  Godot's interface implements itself, by forwarding them to the storages it holds. Godot's
+  `RenderingServerTypes::RenderInfo` is declared there, in its namespace (Phase A's public `RenderInfo` keeps its
+  name).
+- **Godot's environment, camera attributes and compositor storages, whole** (`Storage/RendererEnvironmentStorage`,
+  `Storage/RendererCameraAttributes`, `Storage/RendererCompositorStorage`, from `storage/environment_storage`,
+  `storage/camera_attributes_storage` and `storage/compositor_storage`; brought forward from checkpoint 5, D126): an
+  environment's every setting with Godot's defaults, and Godot's fallbacks for a missing one (where they differ from
+  the defaults too); the white and the tonemapper's parameters (Reinhard, Filmic, ACES, AgX; the AgX toe and slope in
+  double, as Godot's unqualified `pow` computes them); the brightness through the sRGB transfer function; the glow's
+  seven levels; the warnings Godot prints when the rendering method lacks an effect, once each and in every build
+  (D27), the method being the device's (D58). The camera attributes: the depth of field and its global quality, bokeh
+  shape and jitter, the exposure, the auto exposure with its version (Godot's static counter is a member). The
+  compositor effects with their callbacks and flags, the count of enabled effects that need motion vectors, and the
+  compositors listing their effects by callback type.
+- **Godot's geometry instance** (`Scene/RenderGeometryInstance`, from `renderer_geometry_instance.h` and `.cpp`): the
+  interface the cull drives and the base every renderer's instance builds on: the transform's mirror, non-uniform
+  scale and LOD scale, the fade, the transparency's forced alpha, the setters that mark the instance (and its
+  dependencies) dirty, and Godot's data with its dependency tracker.
+- **Godot's render data** (`Storage/RenderData.hpp` and `Storage/RenderDataRd.hpp`, from `storage/render_data.h` and
+  `render_data_rd.h`): what a compositor effect reads of a frame, and what the RD renderer hands between its passes.
+  `render_data.cpp` holds only the script bindings and is not taken.
+- **Nothing but the tests uses them yet:** Phase A's cull hands the forward renderer a `CulledScene` (Phase A's
+  `RenderData`, renamed for Godot's) until part 4 puts the frame on Godot's `render_scene`; Phase A's frame takes its
+  environment from the storage in part 4, when `RenderSceneDataRD::update_ubo` reads it (D117), and the mesh storage's
+  count of compositor effects with motion vectors is wired to the compositor storage then. Phase A's
+  `kMaxDirectionalLights` and `kMaxRenderViews` now take their values from Godot's interface.
+- **Runic's differences:** RIDs and their owners are Core's; `Transform3D` and `Projection` are `Math::Mat4`;
+  `PagedArray`, `TypedArray` and `Vector` are `std::vector`; a compositor effect's `Callable` is a `std::function`
+  taking the callback type and the render data; images are Core's `Image` (D96); Godot's singletons are the members
+  the interface holds (D58). `set_multiview_camera` is XR's and is not taken (XR is excluded: desktop only).
+- **Tests:** `EnvironmentStorage.*` (8: the defaults; the setters; the fallbacks of a missing environment; the white
+  per tonemapper; the tonemapper's parameters against Godot's formulas computed apart; the brightness; the seven glow
+  levels; a setting another method lacks, still stored), `CameraAttributes.*` (3: the exposure; the depth of field;
+  the auto exposure's version), `CompositorStorage.*` (2: the count of effects with motion vectors through flags,
+  enabling and freeing; a compositor's effects by type and state, the callback, a freed effect leaving it),
+  `SceneRenderInterface.*` (2: the forwarding; the camera data), `GeometryInstance.*` (3: the transform; what marks
+  the instance dirty; the transparency) and `RenderData.*` (1), none on a GPU.
 
 ## The 4.7.2 to 4.8 changes (REN-14)
 

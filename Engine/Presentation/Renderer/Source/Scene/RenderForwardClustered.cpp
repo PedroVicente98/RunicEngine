@@ -837,7 +837,7 @@ void RenderForwardClustered::ForgetRenderTarget(Core::Rid renderTarget) {
 }
 
 // LightStorage::update_light_buffers, the directional lights.
-bool RenderForwardClustered::UpdateLights(const RenderData &data) {
+bool RenderForwardClustered::UpdateLights(const CulledScene &data) {
     std::vector<DirectionalLightData> lights(SceneCull::kMaxDirectionalLights);
     std::memset(lights.data(), 0, lights.size() * sizeof(DirectionalLightData));
     const Math::Mat4 inverseTransform = AffineInverse(data.camTransform);
@@ -1131,7 +1131,7 @@ void RenderForwardClustered::DrawList(const Pass &pass, const std::vector<Render
         SceneShader::ShaderData &shader = *element.material->shaderData;
 
         // Determine the cull variant (the double-sided shadows and the material and SDF passes come with the rest
-        // of the template, step 6, part 2).
+        // of the template, step 6, part 3).
         bool mirror = element.mirror;
         if (reverseCull) {
             mirror = !mirror;
@@ -1174,7 +1174,7 @@ void RenderForwardClustered::DrawList(const Pass &pass, const std::vector<Render
         pipelineKey.cullMode = cullMode;
 
         // The specialized pipeline, waited for: Godot tries it without waiting and falls back to the ubershader,
-        // whose push constant comes with the rest of the template (step 6, part 2).
+        // whose push constant comes with the rest of the template (step 6, part 3).
         const RenderPipelineId pipeline = shader.pipelineHashMap.GetPipeline(
             pipelineKey, pipelineKey.Hash(), kWaitForCompilation, RSE::PIPELINE_SOURCE_SPECIALIZATION);
         if (!pipeline) {
@@ -1274,7 +1274,8 @@ static void CountRenderInfo(MeshStorage &meshes, const std::vector<RenderSurface
     }
 }
 
-void RenderForwardClustered::Render(const RenderData &data, Core::Rid renderTarget, ViewMode mode, RenderStats &stats) {
+void RenderForwardClustered::Render(const CulledScene &data, Core::Rid renderTarget, ViewMode mode,
+                                    RenderStats &stats) {
     Impl &d = *m_Impl;
     m_Wireframe = mode == ViewMode::Wireframe;
     // VIEWPORT_DEBUG_DRAW_OVERDRAW: every element in the alpha list with the overdraw material.

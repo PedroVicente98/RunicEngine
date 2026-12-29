@@ -18,6 +18,11 @@ file is in the module's README). The scene renderer keeps one of each.
 | `RenderBufferCustomDataRd.hpp` | Godot's `RenderBufferCustomDataRD` (REN-6, step 5, part 7): what an effect keeps in the render buffers, told when they are configured and freed. |
 | `RenderSceneData.hpp` | Godot's `RenderSceneData` (REN-6, step 5, part 7): the camera and views a frame renders, as effects read them. |
 | `RenderSceneDataRd.hpp`, `.cpp` | Godot's `RenderSceneDataRD` (REN-6, step 5, part 7): the camera, views and frame state the scene renderer fills, the projection with Godot's depth correction and TAA jitter, the scene data uniform buffer's layout and size; `update_ubo` comes with the scene renderer (step 6). |
+| `RenderData.hpp` | Godot's `RenderData` (REN-6, step 6, part 2): what a compositor effect reads of a frame (its render buffers, scene data, environment and camera attributes). |
+| `RenderDataRd.hpp` | Godot's `RenderDataRD` (REN-6, step 6, part 2): what the RD scene renderer hands between its passes (the culled instances, lights, probes, decals, lightmaps and fog volumes, the environment, the shadow and SDFGI work, the cluster, the render info). |
+| `RendererEnvironmentStorage.hpp`, `.cpp` | Godot's `RendererEnvironmentStorage` whole (REN-6, step 6, part 2, brought forward from checkpoint 4, D126): every setting of an environment with Godot's defaults and fallbacks (background, ambient and reflected light, tonemap, fog, volumetric fog, glow, SSR, SSAO, SSIL, SDFGI, adjustments), the white and the tonemapper's parameters, the warnings when the rendering method lacks an effect. |
+| `RendererCameraAttributes.hpp`, `.cpp` | Godot's `RendererCameraAttributes` whole (REN-6, step 6, part 2, brought forward from checkpoint 5, D126): a camera's depth of field, exposure and auto exposure, and the depth of field's global quality, bokeh shape and jitter. |
+| `RendererCompositorStorage.hpp`, `.cpp` | Godot's `RendererCompositorStorage` whole (REN-6, step 6, part 2, brought forward from checkpoint 5, D126): compositor effects (enabled, callback type, callback, flags) with the count of enabled ones that need motion vectors, and compositors listing their effects by callback type. |
 | `FramebufferCacheRd.hpp`, `.cpp` | Godot's `FramebufferCacheRD` whole (REN-6): framebuffers keyed by their textures, views and passes, made on first request and dropped when the device frees a texture they use. |
 | `PipelineCacheRd.hpp`, `.cpp` | Godot's `PipelineCacheRD` whole (REN-6): one shader's render pipelines, one per vertex format, framebuffer format, wireframe, pass and boolean specialization. |
 | `RendererUtilities.hpp`, `.cpp` | Godot's storage utilities whole (REN-6): `Dependency` and `DependencyTracker` (an instance hears of a change or deletion of what it depends on) and the `RendererUtilities` interface. |
@@ -30,4 +35,5 @@ file is in the module's README). The scene renderer keeps one of each.
 
 Filled by REN-3; REN-6 (checkpoint 1, step 3) adds the uniform set cache and moves the handle pool here; step 5 ports Godot's storage, in parts (part 1: the dependency tracker, the framebuffer and pipeline caches, the forward ids; part 3: the texture storage and its base; part 4: the render targets, with the render buffers' MSAA helpers; part 5: the material storage and its base, the
 instance uniforms, the texture blit; part 6: the mesh storage and its base, the surface packing, the utilities; part 7:
-the render scene buffers and scene data with their bases and the custom data's base).
+the render scene buffers and scene data with their bases and the custom data's base); step 6, part 2, adds the render
+data and brings the environment, camera attributes and compositor storages forward (D126).

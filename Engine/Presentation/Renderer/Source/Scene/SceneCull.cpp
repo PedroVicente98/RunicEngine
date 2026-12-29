@@ -180,10 +180,10 @@ Math::Mat4 SceneCull::CameraProjection(const CameraSpec &camera, Extent size) {
     return Perspective(camera.fovDegrees, aspect, camera.zNear, camera.zFar, false);
 }
 
-RenderData SceneCull::Cull(MeshStorage &meshes, const std::vector<Instance> &instances,
-                           const std::vector<Light> &lights, const CameraSpec &camera, Extent size,
-                           const EnvironmentSpec &environment, const MaterialResolver &materials) {
-    RenderData data;
+CulledScene SceneCull::Cull(MeshStorage &meshes, const std::vector<Instance> &instances,
+                            const std::vector<Light> &lights, const CameraSpec &camera, Extent size,
+                            const EnvironmentSpec &environment, const MaterialResolver &materials) {
+    CulledScene data;
     data.size = size;
     data.environment = environment;
     data.camTransform = camera.transform;

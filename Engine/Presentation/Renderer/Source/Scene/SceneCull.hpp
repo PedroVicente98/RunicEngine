@@ -37,6 +37,7 @@
 
 #include "Rect.hpp"
 #include "Rect2i.hpp"
+#include "Scene/RendererSceneRender.hpp"
 #include "Scene/SceneShaderForwardClustered.hpp"
 #include "SceneTypes.hpp"
 #include "Storage/MeshStorage.hpp"
@@ -80,7 +81,9 @@ struct RenderLight {
     std::optional<DirectionalShadow> shadow;
 };
 
-struct RenderData {
+// What Phase A's cull hands the forward renderer for a frame; Godot's render_scene arguments (the camera data, the
+// culled instances and lights) take its place with the frame (step 6, part 4).
+struct CulledScene {
     Extent size;
     Math::Mat4 camTransform{1.0f};
     Math::Mat4 camProjection{1.0f};
@@ -113,7 +116,7 @@ struct SceneDataInput {
 
 class SceneCull {
   public:
-    static constexpr std::uint32_t kMaxDirectionalLights = 8; // RendererSceneRender::MAX_DIRECTIONAL_LIGHTS
+    static constexpr std::uint32_t kMaxDirectionalLights = RendererSceneRender::MAX_DIRECTIONAL_LIGHTS;
     static constexpr std::uint32_t kDirectionalShadowSize =
         4096; // rendering/lights_and_shadows/directional_shadow/size
 
@@ -128,10 +131,10 @@ class SceneCull {
     };
     using MaterialResolver = std::function<SceneShaderForwardClustered::MaterialData *(MaterialId)>;
 
-    // The frame's render data for a camera over a target of size, the instances' meshes in meshes.
-    static RenderData Cull(MeshStorage &meshes, const std::vector<Instance> &instances,
-                           const std::vector<Light> &lights, const CameraSpec &camera, Extent size,
-                           const EnvironmentSpec &environment, const MaterialResolver &materials);
+    // The frame's culled scene for a camera over a target of size, the instances' meshes in meshes.
+    static CulledScene Cull(MeshStorage &meshes, const std::vector<Instance> &instances,
+                            const std::vector<Light> &lights, const CameraSpec &camera, Extent size,
+                            const EnvironmentSpec &environment, const MaterialResolver &materials);
 
     // Camera3D's projection (keep height): perspective with the vertical fov.
     static Math::Mat4 CameraProjection(const CameraSpec &camera, Extent size);

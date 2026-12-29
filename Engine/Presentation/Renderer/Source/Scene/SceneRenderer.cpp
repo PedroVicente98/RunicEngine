@@ -540,8 +540,8 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
     });
     std::vector<Detail::SceneCull::Light> lights;
     d.lights.ForEach([&](std::uint64_t, const Impl::Light &light) { lights.push_back({light.spec, light.transform}); });
-    Detail::RenderData data = Detail::SceneCull::Cull(d.meshes, instances, lights, camera, size, d.environment,
-                                                      [&](MaterialId id) { return d.Material(id); });
+    Detail::CulledScene data = Detail::SceneCull::Cull(d.meshes, instances, lights, camera, size, d.environment,
+                                                       [&](MaterialId id) { return d.Material(id); });
     d.stats.visibleInstances = data.visibleInstances;
     d.stats.culledInstances = data.culledInstances + outOfReach;
     d.stats.cellOffsets = d.cellOffsets.Count();

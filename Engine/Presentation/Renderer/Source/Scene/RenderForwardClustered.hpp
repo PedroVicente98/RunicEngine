@@ -68,7 +68,7 @@ class RenderForwardClustered {
     // target (its framebuffer, as Godot's tonemapper writes render_target_get_rd_framebuffer), in the view mode (the
     // lights are the caller's to empty for unshaded and overdraw, as Godot's render_scene does). Counts Godot's render
     // info into stats.
-    void Render(const RenderData &data, Core::Rid renderTarget, ViewMode mode, RenderStats &stats);
+    void Render(const CulledScene &data, Core::Rid renderTarget, ViewMode mode, RenderStats &stats);
 
     // Drops the render buffers made for a render target (it is going away).
     void ForgetRenderTarget(Core::Rid renderTarget);
@@ -77,7 +77,7 @@ class RenderForwardClustered {
     static std::uint32_t IndicesToPrimitives(RSE::PrimitiveType primitive, std::uint32_t indices);
 
     // The defines Godot's constructor gives the scene shader's init (every variant gets them), with the project
-    // settings at their defaults. Until step 6, part 2 ports the constructor whole and this renderer owns its scene
+    // settings at their defaults. Until step 6, part 4 ports the constructor whole and this renderer owns its scene
     // shader, the scene renderer passes them on.
     static std::string SceneShaderDefines();
 
@@ -98,7 +98,7 @@ class RenderForwardClustered {
     void UpdateShaderQualitySettings();
 
     RenderBuffers *BuffersFor(Core::Rid renderTarget, Extent size);
-    bool UpdateLights(const RenderData &data);
+    bool UpdateLights(const CulledScene &data);
     void DrawList(const Pass &pass, const std::vector<RenderSurface> &surfaces, std::size_t first, std::size_t count,
                   SceneShaderForwardClustered::PipelineVersion version, bool reverseCull, FramebufferFormatId format,
                   bool transparent);
