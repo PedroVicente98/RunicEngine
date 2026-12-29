@@ -27,16 +27,11 @@ and committed on its own:
 
    1. The foundations: `rendering_server_enums`, `storage/utilities`, `framebuffer_cache_rd`, `pipeline_cache_rd`,
       `forward_id_storage`. **Done** (193e632).
-   2. Godot's `Image` where the runtime reaches it. **Next.** The texture storage reads, converts and decompresses
-      images (as do the compositor, the scene renderer, GI, sky and the effects later), and Godot keeps `Image` in its
-      core; Runic keeps it in the Importer, a tool the Renderer may not link. Godot's place, Core, as for RID and
-      CryptoCore (D59, D79): `Image.hpp` and its code move from the Importer, with what the texture storage calls
-      (`create_empty`, `fill`, `duplicate`, the 3D validation, `decompress`, `get_image_mipmap_offset*`,
-      `convert_ra_rgba8_to_rg`), Godot's codec hooks (the Importer sets its compressors, as Godot's modules do in
-      editor builds), and Godot's decompressors (`modules/bcdec`, `modules/etcpak/image_decompress_etcpak`,
-      `modules/astcenc`'s `_decompress_astc`), which Godot links in every build: bcdec comes pinned at Godot's commit
-      (80859ed), and etcpak and astc-encoder stop being development-only. The port map gets their rows.
-   3. `texture_storage`: textures, with `storage/texture_storage`.
+   2. Godot's `Image` where the runtime reaches it. **Done** (02e97d5): Godot's Image moved from the Importer to Core
+      (D91) with what the texture storage calls; its codec hooks are a table the caller passes (D93); Godot's bcdec,
+      etcpak and astcenc decompressors are the Renderer's (D92), with bcdec pinned at Godot's commit and Godot's etcpak
+      block decoders as pinned files (D94); third-party code compiles with warnings off, as Godot's (D95).
+   3. `texture_storage`: textures, with `storage/texture_storage`. **Next.**
    4. `texture_storage`: render targets.
    5. `material_storage` with `storage/material_storage`: shaders, materials, samplers, the global and instance shader
       uniforms (`instance_uniforms`), the shading language's three Variant helpers and the compiler's global shader
@@ -89,7 +84,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) in progress: 1 of 7 done (the foundations) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) in progress: 2 of 7 done (the foundations; Godot's Image in Core and its decompressors) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -267,6 +262,15 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   way, mechanical); the storage's singletons become the renderer context, a framebuffer cache entry names its cache,
   `PipelineCacheRd::Setup` takes the device (D89, RunicDocs' rule: no globals); step 5 goes in seven parts (D90; one
   commit is the other way, no cost).
+- **REN-6 step 5, part 2's decisions (provisional; D91 to D95 in RunicDocs › Active development decisions):** Godot's
+  Image moves from the Importer to Core, where Godot keeps it (D91; Assets or a copy in the Renderer are the other
+  ways; moving back costs four files and their includes); Godot's decompressors are the Renderer's, and etcpak and
+  astc-encoder ship (D92; in Core every server would link three codec libraries; moving costs three files and their
+  links); Godot's codec hooks are a table the caller passes (D93; Godot's static pointers are globals; changing costs a
+  parameter on three functions); Godot's own third-party files come as pinned files, a new `runic_fetch_files` (D94;
+  etcpak's own decoders are not Godot's code; changing costs one recipe); third-party code compiles with warnings off,
+  as Godot builds its thirdparty folder (D95; the flag on etcpak alone, or counting only Runic's warnings, are the
+  other ways; changing costs one `if`).
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
