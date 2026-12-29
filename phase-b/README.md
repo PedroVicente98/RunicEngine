@@ -36,10 +36,13 @@ and committed on its own:
       `Core::Image` value (D96); what calls a later part or checkpoint waits for it, named in place (D97); Godot's half
       floats and `rotate_90` come into Core (D98); the singleton is a storage over the device, the editor hint a setter
       (D99); a Godot bug the validation layer reports on wrapped native images is kept (D100).
-   4. `texture_storage`: render targets. **Next.**
+   4. `texture_storage`: render targets. **Done** (1e21e81): Godot's render targets whole and its base's render target
+      interface; the canvas's SDF waits for REN-7 and the back buffer's copy effects for checkpoint 5, named in place
+      (D101); RenderSceneBuffersRD's MSAA helpers come forward (D102); the framebuffer cache is given to the storage
+      (D103); the scene renderer frees what its users leave (D104).
    5. `material_storage` with `storage/material_storage`: shaders, materials, samplers, the global and instance shader
       uniforms (`instance_uniforms`), the shading language's three Variant helpers and the compiler's global shader
-      uniform type on Runic's typed shader value, `variant_converters`.
+      uniform type on Runic's typed shader value, `variant_converters`. **Next.**
    6. `mesh_storage` with `storage/mesh_storage` (the multimesh interpolation) and `rendering_server.cpp`'s surface
       packing; `storage_rd/utilities`.
    7. `render_scene_buffers_rd`, `render_scene_data_rd`, `render_data_rd`, `render_buffer_custom_data_rd` and their
@@ -285,6 +288,15 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   does (D99; a process-wide editor flag in Core is the other way, one setter); Godot's Vulkan driver hands an sRGB view
   over a wrapped native image an image view usage of 0, a validation error, kept as Godot's bug (D100; recording the
   RD usage in `texture_create_from_extension` is the fix, one function and a test).
+- **REN-6 step 5, part 4's decisions (provisional; D101 to D104 in RunicDocs › Active development decisions):** the
+  render targets' SDF waits for the canvas's SDF shader (REN-7) and their back buffer's copy, clear and mipmaps for the
+  copy effects (checkpoint 5), each named in place (D101; bringing `canvas_sdf.glsl` forward is the other way, a shader
+  with no caller until REN-7); RenderSceneBuffersRD's MSAA helpers come forward into part 7's file (D102; helpers in
+  the texture storage are the other way, moved again in part 7); the framebuffer cache is given to the storage, which
+  the scene renderer builds after it (D103; a cache of the storage's own is the other way, two framebuffers of the same
+  textures; changing costs a constructor parameter); the scene renderer frees the textures and render targets its users
+  leave, after the materials and before the storage (D104; Godot's way, leaks reported at exit, is the other; changing
+  costs one member).
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
