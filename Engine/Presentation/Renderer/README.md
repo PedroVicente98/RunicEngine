@@ -33,17 +33,17 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
 
 | Folder | Holds | Packages |
 | --- | --- | --- |
-| `Public/` | `RenderDevice.hpp` (the render device), `RenderDeviceTypes.hpp` (formats, usages, handles, descriptions, shader layouts), `BakedShader.hpp` (shaders compiled at build time), `SceneRenderer.hpp` and `SceneTypes.hpp` (the storage and the scene renderer). No Vulkan types. | REN-1, REN-2, REN-3 |
+| `Public/` | `RenderDevice.hpp` (the render device), `RenderDeviceTypes.hpp` (formats, usages, handles, descriptions, shader layouts), `BakedShader.hpp` (shaders compiled at build time), `SceneRenderer.hpp` and `SceneTypes.hpp` (the storage and the scene renderer), `RenderingServerEnums.hpp` (Godot's RenderingServer enums). No Vulkan types. | REN-1, REN-2, REN-3, REN-6 |
 | [`Source/Boundary/`](Source/Boundary/README.md) | The only files that include other modules (Runic::Window): instance extensions and surfaces. | REN-1 |
 | [`Source/Device/`](Source/Device/README.md) | The render device, the render graph, the driver interface. | REN-1, REN-3 |
 | [`Source/Drivers/Vulkan/`](Source/Drivers/Vulkan/README.md) | Vulkan: the instance, GPU choice, validation and debug labels (context), and the driver. | REN-1 |
 | [`Source/Shaders/`](Source/Shaders/README.md) | Godot's shading language (preprocessor, parser, GLSL compiler), GLSL templates, glslang, reflection, material shaders. | REN-2 |
 | [`Source/Shaders/BuiltIn/`](Source/Shaders/BuiltIn/README.md) | The built-in GLSL, baked at build time. | REN-2, REN-3 |
 | [`Source/Shaders/Scene/`](Source/Shaders/Scene/README.md) | Godot's scene shader and its includes, embedded as text and compiled with each material at run time. | REN-3 |
-| [`Source/Storage/`](Source/Storage/README.md) | Textures and render targets, materials' samplers and uniforms, meshes: Godot's storage on the device. | REN-3 |
+| [`Source/Storage/`](Source/Storage/README.md) | Textures and render targets, materials' samplers and uniforms, meshes: Godot's storage on the device; the dependency tracker and the uniform set, framebuffer and pipeline caches. | REN-3, REN-6 |
 | [`Source/Scene/`](Source/Scene/README.md) | The scene renderer: its handles, culling, the scene shader and the Forward+ passes; the debug layer, the view modes and the blit to a screen. | REN-3, REN-4 |
 | [`Bake/`](Bake/README.md) | `runic-shader-bake`, the build-time tool behind `runic_renderer_bake_shader`; `EmbedSources.cmake`, behind `runic_renderer_embed_sources`. | REN-2, REN-3 |
-| `Tests/` | `RunicRendererTests`: the graph on a recording driver; the device on a GPU (a triangle, dependent dispatches, frames, a screen that is resized); the shader code (GLSL, templates, the preprocessor with Godot's own tests, the parser and compiler, the editor's code completion, materials drawn on a GPU, baked shaders and their layouts, the pipeline cache); the device's REN-3 additions (views, samplers, arrays, indexed and multi-buffer draws, depth, specialization constants) and the scene renderer against Godot's image; the debug layer, the view modes, the render info, the scissor, wireframe pipelines and a target shown on a screen (REN-4). `Tests/Shaders/` holds the GLSL the tests bake and the material tests' template. | REN-1 to REN-4 |
+| `Tests/` | `RunicRendererTests`: the graph on a recording driver; the device on a GPU (a triangle, dependent dispatches, frames, a screen that is resized); the shader code (GLSL, templates, the preprocessor with Godot's own tests, the parser and compiler, the editor's code completion, materials drawn on a GPU, baked shaders and their layouts, the pipeline cache); the storage's dependency tracker and its framebuffer and pipeline caches (REN-6); the device's REN-3 additions (views, samplers, arrays, indexed and multi-buffer draws, depth, specialization constants) and the scene renderer against Godot's image; the debug layer, the view modes, the render info, the scissor, wireframe pipelines and a target shown on a screen (REN-4). `Tests/Shaders/` holds the GLSL the tests bake and the material tests' template. | REN-1 to REN-4 |
 | [`Tests/References/`](Tests/References/README.md) | Reference scenes: Godot projects the official Godot 4.8 binary renders (`render_reference.sh`), with the image, its raw pixels and the scene's numbers. | REN-3 |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The module contract. | REN-1 |
 | [`CMakeLists.txt`](CMakeLists.txt) | One `runic_add_module(...)` call; Vulkan, glslang and SPIRV-Reflect private; the bake tool and `runic_renderer_bake_shader`; the built-in and test bakes; the scene shader's embedded sources; the tests see `Source/`, the window and SDL. | REN-1, REN-2, REN-3 |
@@ -56,6 +56,7 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | --- | --- |
 | `Public/RenderDeviceTypes.hpp`, `Source/Device/DeviceCommons.cpp` | `servers/rendering/rendering_device_commons.h`, `.cpp` |
 | `Public/RenderDevice.hpp` | `servers/rendering/rendering_device.h`, `rendering_device_enums.h` (DeviceKind) |
+| `Public/RenderingServerEnums.hpp` | `servers/rendering/rendering_server_enums.h` |
 | `Source/Device/DeviceDriver.hpp`, `.cpp` | `servers/rendering/rendering_device_driver.h`, `.cpp` |
 | `Source/Device/RenderGraph.hpp`, `RenderGraph.cpp` | `servers/rendering/rendering_device_graph.h`, `.cpp` |
 | `Source/Device/RenderingDevice.hpp`, `.cpp`, `Source/Device/RenderDevice.cpp` | `servers/rendering/rendering_device.h`, `.cpp` (`RenderDevice.cpp` also `platform/linuxbsd/x11/display_server_x11.cpp`'s device creation) |
@@ -67,6 +68,10 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Device/ShaderContainer.hpp`, `.cpp` | `servers/rendering/rendering_shader_container.h`, `.cpp` |
 | `Source/Shaders/ShaderIncludeDb.hpp`, `.cpp` | `servers/rendering/shader_include_db.h`, `.cpp` |
 | `Source/Storage/UniformSetCacheRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/uniform_set_cache_rd.h`, `.cpp` |
+| `Source/Storage/FramebufferCacheRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/framebuffer_cache_rd.h`, `.cpp` |
+| `Source/Storage/PipelineCacheRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/pipeline_cache_rd.h`, `.cpp` |
+| `Source/Storage/ForwardIdStorage.hpp` | `servers/rendering/renderer_rd/storage_rd/forward_id_storage.h` |
+| `Source/Storage/RendererUtilities.hpp`, `.cpp` | `servers/rendering/storage/utilities.h`, `.cpp` |
 | `Source/Drivers/Vulkan/VulkanContext.hpp`, `.cpp` | `drivers/vulkan/rendering_context_driver_vulkan.h`, `.cpp` |
 | `Source/Drivers/Vulkan/VulkanDriver.hpp`, `.cpp` | `drivers/vulkan/rendering_device_driver_vulkan.h`, `.cpp` |
 | `Source/Shaders/ShaderLanguage.hpp`, `.cpp` | `servers/rendering/shader_language.h`, `.cpp` |

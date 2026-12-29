@@ -239,7 +239,7 @@ images into textures, parameters into the material), and a material keeps its sh
 | The graph, whole (REN-6 checkpoint 1, step 3): usages, trackers, adjacency, levels, the priority order inside a level, grouped barriers, labels per level with the kind of work, texture slices and partial coverage, discardable attachments, secondary command buffers and the split swap chain command buffer, ray tracing and acceleration structures, timestamps, driver callbacks, workarounds | Nothing |
 | The device, whole (step 3): RID owners and dependencies, deferred frees per frame, staging buffers, transfer workers, linear uniform set pools, vertex formats and index arrays as objects, draw, compute and ray tracing lists, screens, `swap_buffers`, local devices, frames in flight, multiview, VRS, breadcrumbs, the shader and pipeline caches; the uniform set cache, `MultiUmaBuffer`, the shader library interface and the shader include database | Godot's script bindings (`_bind_methods` and the `RD*` resource wrappers): Runic has no scripting of the device |
 | The driver interface and the Vulkan driver, whole (REN-6 checkpoint 1, step 2): the context, the device and its extensions, VMA, buffers (dynamic and persistent ones too), textures and their shared slices, samplers, vertex formats, barriers, fences and semaphores, queues and pools, swap chains, shaders from Godot's container with re-spirv, uniform sets and their linear pools, transfers, render passes and subpasses, pipelines and their cache, compute, ray tracing, timestamps, labels, breadcrumbs and the device fault report | Android's Swappy and pre-rotation (Godot compiles them only on Android); the device's use of the rest (step 3) |
-| The storage and the scene renderer (REN-3): Godot's default textures and samplers, texture and render target storage, material storage with the scene shader's ShaderData and MaterialData, mesh storage with Godot's vertex packing, the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the scene shader unchanged, the DFG integration, the tonemapper | RendererSceneCull's BVH (a frustum test per instance stands for it), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), the ubershader and background pipeline compiles, MSAA, decals, GI, sky, fog, particles, multimesh, skeletons and blend shapes, LODs, occlusion culling, the material's next pass, the alpha-scissor path (transparent materials draw from REN-4) |
+| The storage and the scene renderer (REN-3): the dependency tracker, the framebuffer and pipeline caches and the forward ids whole (REN-6 checkpoint 1, step 5); Godot's default textures and samplers, texture and render target storage, material storage with the scene shader's ShaderData and MaterialData, mesh storage with Godot's vertex packing, the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the scene shader unchanged, the DFG integration, the tonemapper | RendererSceneCull's BVH (a frustum test per instance stands for it), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), the ubershader and background pipeline compiles, MSAA, decals, GI, sky, fog, particles, multimesh, skeletons and blend shapes, LODs, occlusion culling, the material's next pass, the alpha-scissor path (transparent materials draw from REN-4) |
 | The debug drawing (REN-4): the editor gizmos' material settings (unshaded, vertex color as albedo in sRGB, transparency, `no_depth_test` for the overlay), the alpha pass for transparent elements sorted back to front, Godot's overdraw material and its black clear, the unshaded mode (no lights, an ambient light of 1), the wireframe raster state, the render info counted per render list, the blit to a screen | Godot's other 25 view modes (lighting, normal buffer, GI and the cluster views), its MSDF text for labels (the Text module's; a bitmap font stands for it), gizmo handles and picking (the editor's), thick lines as quads |
 | The shading language (REN-2): the preprocessor, the parser with its constant folding, built-ins and warnings, the GLSL compiler, glslang's settings, the reflection of uniform sets and push constants, the pipeline cache's header; ShaderRD whole (REN-6 checkpoint 1, step 4): `glsl_builders.py`'s sections and includes, the stage templates, variants and groups, versions compiled as group tasks, placeholders, the shader cache on disk in Godot's format, the native source code; the editor's side in development builds (step 4, part 3): the preprocessor's editor entry and the parser's code completion with Godot's `EditorLanguage` types | Global shader uniforms (step 5), the SPIR-V container formats of other drivers, the shader include resource (a loader the caller gives stands for it), the compressed embedded code of Godot's generated headers (D82) |
 
@@ -522,6 +522,49 @@ Part 3, the editor's side of the language (Godot's `TOOLS_ENABLED` code):
   `CompletesAConditionWithTheDefines`, `CompletesAPragmaAndAnIncludePath`); `ShaderLanguageCompletion.*` (10: shader
   types, render modes, entry points, identifiers, struct members, vector components, a user function's and a
   built-in's call hint, uniform hints, context keywords).
+
+## The storage (REN-6 checkpoint 1, step 5)
+
+Godot's storage replaces Phase A's in seven parts (provisional, D90), each read whole, built, checked and committed on
+its own. The large files are shared with later checkpoints (RunicDocs › Godot port map): a function that calls a later
+checkpoint's module comes with that checkpoint (copy effects: 5; lights and the area light atlas: 3; fog and GI: 4;
+decals, particles, skeletons and texture streaming: 6; the canvas: REN-7), and this section names each one.
+
+1. The foundations: Godot's RenderingServer enums, the dependency tracker, the framebuffer and pipeline caches, the
+   forward ids.
+2. Godot's `Image` where the runtime reaches it (the texture storage reads, converts and decompresses images).
+3. `texture_storage`: textures, with its base.
+4. `texture_storage`: render targets.
+5. `material_storage` with its base: shaders, materials, samplers, the global and instance shader uniforms
+   (`instance_uniforms`), the shading language's Variant helpers on Runic's typed shader value, `variant_converters`.
+6. `mesh_storage` with its base (the multimesh interpolation) and `rendering_server.cpp`'s surface packing; the
+   storage's `utilities`.
+7. `render_scene_buffers_rd`, `render_scene_data_rd`, `render_data_rd`, `render_buffer_custom_data_rd` and their bases.
+
+Part 1, the foundations:
+
+- **Godot's RenderingServer enums, whole** (`Public/RenderingServerEnums.hpp`, D87): public, as the device's enums are,
+  since the public API takes Godot's settings as the port reaches them; Godot's `RSE` macro is a namespace alias.
+  Godot's deprecated `Features` enum ("never actually used", kept for script compatibility) stays out.
+- **Godot's storage utilities, whole** (`Storage/RendererUtilities`): `Dependency` and `DependencyTracker` (an instance
+  hears of a change or a deletion of what it depends on, and keeps only what it named in its last update) and the
+  `RendererUtilities` interface. Godot's storage bases stay interfaces the RD classes implement (D88); a base's methods
+  for a later checkpoint come with it. Godot's `TIMESTAMP_BEGIN` and `RENDER_TIMESTAMP` take the utilities (no
+  globals). Godot's `HashMap` and `HashSet` iterate in insertion order and the standard containers do not: only the
+  order in which trackers hear of a change differs.
+- **The framebuffer and pipeline caches, whole** (`Storage/FramebufferCacheRd`, `Storage/PipelineCacheRd`): Godot's
+  singletons become objects the renderer context holds (D89, RunicDocs: the RSG globals become the renderer context);
+  a framebuffer cache entry names its cache, as the uniform set cache's do, and `PipelineCacheRd::Setup` takes the
+  device. Godot's `DEBUG_ENABLED` check of an unused variant runs in every build (D27).
+- **The forward ids** (`Storage/ForwardIdStorage.hpp`): Godot's base, which gives none; the clustered renderer's comes
+  with it (checkpoint 3).
+- **Godot's bugs stay (P40):** the framebuffer cache's pass hash and comparison skip the input attachments, so two
+  multipass framebuffers that differ only there share one; `PipelineCacheRD::update_shader` calls `setup` without the
+  base specialization constants, which drops them.
+- **Tests:** `StorageDependencies.*` (4: a change reaches every tracker; an update keeps only what it named; a
+  deletion reaches the trackers and forgets them; a destroyed tracker leaves its dependencies),
+  `FramebufferCacheRd.GivesOneFramebufferPerSetOfTextures` and `PipelineCacheRd.GivesOnePipelinePerVersion` (on a GPU
+  with the validation layer).
 
 ## The 4.7.2 to 4.8 changes (REN-14)
 
