@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/io/image.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/io/image.h, core/math/math_defs.h; rewritten in Runic types.
 
 #include <array>
 #include <cstddef>
@@ -130,6 +130,9 @@ enum class CompressProfile : std::uint8_t { Automatic, MaxQuality, Compressed, M
 
 // How a resize samples (Godot's Interpolation, in its order).
 enum class Interpolation : std::uint8_t { Nearest, Bilinear, Cubic, Trilinear, Lanczos };
+
+// Godot's ClockDirection (math_defs.h): which way rotate_90 turns.
+enum class ClockDirection : std::uint8_t { Clockwise, Counterclockwise };
 
 // Godot's format names (for messages and the cache's text): "RGBA8", "DXT5 RGBA8", "BPTC_RGBA".
 std::string_view ImageFormatName(ImageFormat format) noexcept;
@@ -265,6 +268,9 @@ class Image {
 
     // Every pixel of every level the colour (Godot's fill); nothing on an empty image, refused on a compressed one.
     void Fill(Math::Vec4 color);
+    // A quarter turn in place, each level made again when there were mipmaps (Godot's rotate_90); refused on a
+    // compressed image.
+    void Rotate90(ClockDirection direction);
     // A RGBA8 image whose red and alpha hold red and green (the DXT5 and ETC2 "RA as RG" formats decompressed) back
     // to red and green (Godot's convert_ra_rgba8_to_rg).
     void ConvertRaRgba8ToRg();

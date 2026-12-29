@@ -73,6 +73,7 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Storage/PipelineCacheRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/pipeline_cache_rd.h`, `.cpp` |
 | `Source/Storage/ForwardIdStorage.hpp` | `servers/rendering/renderer_rd/storage_rd/forward_id_storage.h` |
 | `Source/Storage/RendererUtilities.hpp`, `.cpp` | `servers/rendering/storage/utilities.h`, `.cpp` |
+| `Source/Storage/RendererTextureStorage.hpp` | `servers/rendering/storage/texture_storage.h`, `servers/rendering/rendering_server_types.h` (`TextureInfo`) |
 | `Source/ImageCodecs/ImageDecompressors.hpp` | `modules/bcdec/image_decompress_bcdec.h`, `modules/etcpak/image_decompress_etcpak.h`, `modules/astcenc/image_compress_astcenc.h` |
 | `Source/ImageCodecs/ImageDecompressBcdec.cpp` | `modules/bcdec/image_decompress_bcdec.cpp`, `.h` |
 | `Source/ImageCodecs/ImageDecompressEtcpak.cpp` | `modules/etcpak/image_decompress_etcpak.cpp`, `.h` |
@@ -95,7 +96,7 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Shaders/BuiltIn/tonemap.glsl` | `servers/rendering/renderer_rd/shaders/effects/tonemap.glsl` (unchanged) |
 | `Source/Shaders/BuiltIn/integrate_dfg.glsl` | `servers/rendering/renderer_rd/shaders/forward_clustered/integrate_dfg.glsl` (unchanged) |
 | `Source/Shaders/Scene/` | `servers/rendering/renderer_rd/shaders/` (the files the scene shader includes, unchanged; see its README) |
-| `Source/Storage/TextureStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/texture_storage.cpp` |
+| `Source/Storage/TextureStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/texture_storage.h`, `.cpp` (the textures since REN-6 checkpoint 1, step 5, part 3; the render targets in part 4) |
 | `Source/Storage/MaterialStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/material_storage.cpp` |
 | `Source/Storage/MeshStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp`, `servers/rendering/rendering_server.cpp` |
 | `Source/Scene/SceneMath.hpp` | `core/math/projection.cpp`, `core/math/vector3.cpp`, `servers/rendering/renderer_rd/storage_rd/material_storage.h` |

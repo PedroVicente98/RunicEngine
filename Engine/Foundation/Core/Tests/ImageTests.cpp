@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <set>
@@ -404,4 +405,68 @@ TEST(Image, MipmapOffsetsShrinkToOnePixel) {
     EXPECT_EQ(Image::GetImageMipmapOffset(8, 8, ImageFormat::Dxt1, 3), 48u);
     EXPECT_EQ(Image::GetImageMipmapOffset(8, 8, ImageFormat::Dxt1, 3) + 8,
               ImageDataSize(8, 8, ImageFormat::Dxt1, true));
+}
+
+TEST(Image, RotatesAQuarterTurnAsGodot) {
+    // abc      da
+    // def  ->  eb    (Godot's example in rotate_90: clockwise, a 3x2 image becomes 2x3)
+    //          fc
+    const auto letter = [](std::uint32_t x, std::uint32_t y) { return Rgba{int(10 + y * 3 + x), 0, 0, 255}; };
+    std::vector<std::uint8_t> pixels;
+    for (std::uint32_t y = 0; y < 2; ++y) {
+        for (std::uint32_t x = 0; x < 3; ++x) {
+            const Rgba c = letter(x, y);
+            pixels.insert(pixels.end(), {std::uint8_t(c.r), std::uint8_t(c.g), std::uint8_t(c.b), std::uint8_t(c.a)});
+        }
+    }
+    Image image = Image::FromData(3, 2, false, ImageFormat::Rgba8, pixels).Value();
+    Image counter = image;
+
+    image.Rotate90(ClockDirection::Clockwise);
+    ASSERT_EQ(image.Width(), 2u);
+    ASSERT_EQ(image.Height(), 3u);
+    // Row by row: d a / e b / f c, where a..f are 10..15.
+    const int clockwise[3][2] = {{13, 10}, {14, 11}, {15, 12}};
+    for (std::uint32_t y = 0; y < 3; ++y) {
+        for (std::uint32_t x = 0; x < 2; ++x) {
+            EXPECT_EQ(int(std::lround(image.PixelAt(x, y).r * 255.0f)), clockwise[y][x]) << x << "," << y;
+        }
+    }
+
+    counter.Rotate90(ClockDirection::Counterclockwise);
+    ASSERT_EQ(counter.Width(), 2u);
+    ASSERT_EQ(counter.Height(), 3u);
+    // c f / b e / a d
+    const int counterclockwise[3][2] = {{12, 15}, {11, 14}, {10, 13}};
+    for (std::uint32_t y = 0; y < 3; ++y) {
+        for (std::uint32_t x = 0; x < 2; ++x) {
+            EXPECT_EQ(int(std::lround(counter.PixelAt(x, y).r * 255.0f)), counterclockwise[y][x]) << x << "," << y;
+        }
+    }
+
+    // Four quarter turns of a square image with mipmaps give it back, its levels made again.
+    Image square = Make(ImageFormat::Rgba8, Gradient, 8);
+    ASSERT_TRUE(square.GenerateMipmaps().HasValue());
+    const Image original = square;
+    for (int i = 0; i < 4; ++i) {
+        square.Rotate90(ClockDirection::Clockwise);
+        EXPECT_TRUE(square.HasMipmaps());
+    }
+    EXPECT_TRUE(std::ranges::equal(square.Pixels(), original.Pixels()));
+
+    // One turn of a square moves (x, y) to (side - 1 - y, x).
+    Image once = Make(ImageFormat::Rgba8, Gradient, 8);
+    const Image before = once;
+    once.Rotate90(ClockDirection::Clockwise);
+    for (std::uint32_t y = 0; y < 8; ++y) {
+        for (std::uint32_t x = 0; x < 8; ++x) {
+            EXPECT_EQ(once.PixelAt(7 - y, x), before.PixelAt(x, y));
+        }
+    }
+
+    // Refused on a compressed image, which keeps its size.
+    Image compressed = Dxt1Blocks(8, 4);
+    compressed.Rotate90(ClockDirection::Clockwise);
+    EXPECT_EQ(compressed.Width(), 8u);
+    EXPECT_EQ(compressed.Height(), 4u);
 }

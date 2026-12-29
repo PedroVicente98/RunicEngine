@@ -23,6 +23,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace Runic::Renderer {
 
@@ -46,6 +47,9 @@ void fragment() {
 )";
 constexpr const char *kShapeAlbedo = "albedo";
 constexpr float kChannelScale = 1.0f / 255.0f;
+// An ImageData: four bytes a pixel (RGBA8), no mipmaps.
+constexpr std::size_t kImageDataPixelBytes = 4;
+constexpr bool kImageDataMipmaps = false;
 constexpr float kOpaque = 1.0f; // shapes draw opaque, whatever their color's alpha
 constexpr int kHighWordShift = 32;
 
@@ -85,7 +89,7 @@ struct SceneRenderer::Impl {
     };
 
     explicit Impl(RenderDevice &device)
-        : device(device), textures(device), materials(device), meshes(device), sceneShader(device),
+        : device(device), textures(device.GetRenderingDevice()), materials(device), meshes(device), sceneShader(device),
           forward(device, textures, materials, sceneShader), debugLayers(device, sceneShader, textures, meshes),
           physicsLayer(device, sceneShader, textures, meshes), blit(device) {
         layersVisible.fill(kLayerVisible);
@@ -142,10 +146,8 @@ SceneRenderer::SceneRenderer(std::unique_ptr<Impl> impl) : m_Impl(std::move(impl
 SceneRenderer::~SceneRenderer() = default;
 
 Core::Result<std::unique_ptr<SceneRenderer>> SceneRenderer::Create(RenderDevice &device) {
+    // The texture storage makes its default textures as it is built (Godot's TextureStorage constructor).
     auto impl = std::make_unique<Impl>(device);
-    if (!impl->textures.Initialize()) {
-        return Core::Fail("the scene renderer's default textures");
-    }
     if (!impl->materials.Initialize()) {
         return Core::Fail("the scene renderer's default samplers");
     }
@@ -209,7 +211,30 @@ Core::Result<void> SceneRenderer::SetMaterialParameter(MaterialId material, std:
 
 // ---- textures and meshes ----------------------------------------------------------------------
 
-Texture2DId SceneRenderer::CreateTexture2D(const ImageData &image) { return m_Impl->textures.CreateTexture2D(image); }
+Texture2DId SceneRenderer::CreateTexture2D(const ImageData &image) {
+    if (image.size.width == 0 || image.size.height == 0 ||
+        image.pixels.size() != std::size_t(image.size.width) * image.size.height * kImageDataPixelBytes) {
+        return {};
+    }
+    const auto *bytes = reinterpret_cast<const std::uint8_t *>(image.pixels.data());
+    Core::Result<Core::Image> rgba =
+        Core::Image::FromData(image.size.width, image.size.height, kImageDataMipmaps, Core::ImageFormat::Rgba8,
+                              std::vector<std::uint8_t>(bytes, bytes + image.pixels.size()));
+    if (!rgba) {
+        return {};
+    }
+    return CreateTexture2D(rgba.Value());
+}
+
+Texture2DId SceneRenderer::CreateTexture2D(const Core::Image &image) {
+    // Godot's RenderingServer texture_2d_create: allocate, then initialize; none when the storage refused the image.
+    const Core::Rid texture = m_Impl->textures.TextureAllocate();
+    m_Impl->textures.Texture2dInitialize(texture, image);
+    if (!m_Impl->textures.TextureGetRdTexture(texture)) {
+        return {};
+    }
+    return Texture2DId{texture.GetId()};
+}
 
 MeshId SceneRenderer::CreateMesh(std::span<const MeshSurfaceData> surfaces) {
     return m_Impl->meshes.CreateMesh(surfaces);
@@ -490,7 +515,11 @@ const RenderStats &SceneRenderer::LastRenderStats() const { return m_Impl->stats
 
 void SceneRenderer::Free(MaterialShaderId id) { m_Impl->shaderData.Remove(id.value); }
 void SceneRenderer::Free(MaterialId id) { m_Impl->materialData.Remove(id.value); }
-void SceneRenderer::Free(Texture2DId id) { m_Impl->textures.Free(id); }
+void SceneRenderer::Free(Texture2DId id) {
+    if (id) {
+        m_Impl->textures.Free(Core::Rid::FromUint64(id.value));
+    }
+}
 void SceneRenderer::Free(MeshId id) { m_Impl->meshes.Free(id); }
 void SceneRenderer::Free(InstanceId id) { m_Impl->instances.Remove(id.value); }
 void SceneRenderer::Free(LightId id) { m_Impl->lights.Remove(id.value); }

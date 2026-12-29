@@ -42,6 +42,7 @@
 #include <utility>
 #include <vector>
 
+#include "HalfFloat.hpp"
 #include "ImageDetail.hpp"
 
 namespace Runic::Core {
@@ -106,7 +107,7 @@ void ScaleCubic(const std::uint8_t *src, std::uint8_t *dst, std::uint32_t srcWid
                     for (int i = 0; i < CC; ++i) {
                         if constexpr (sizeof(T) == 2 && Type == ScaleType::Float) {
                             // Godot assigns rather than accumulates for half floats; kept as it is.
-                            color[i] = Detail::HalfToFloat(LoadAt<T>(src, p + i));
+                            color[i] = HalfToFloat(LoadAt<T>(src, p + i));
                         } else {
                             color[i] += LoadAt<T>(src, p + i) * k2;
                         }
@@ -118,7 +119,7 @@ void ScaleCubic(const std::uint8_t *src, std::uint8_t *dst, std::uint32_t srcWid
                     StoreAt<T>(dst, out + i, T(std::clamp(FastFtoi(float(color[i])), 0, kByteTop)));
                 } else if constexpr (sizeof(T) == 2) {
                     if constexpr (Type == ScaleType::Float) {
-                        StoreAt<T>(dst, out + i, Detail::FloatToHalf(float(color[i])));
+                        StoreAt<T>(dst, out + i, MakeHalfFloat(float(color[i])));
                     } else {
                         StoreAt<T>(dst, out + i, T(std::clamp(FastFtoi(float(color[i])), 0, kShortTop)));
                     }
@@ -179,7 +180,7 @@ void ScaleBilinear(const std::uint8_t *src, std::uint8_t *dst, std::uint32_t src
                     const float yofsFrac = float(srcYofsFrac) / (1 << kFracBits);
                     const auto read = [&](std::size_t at) {
                         if constexpr (sizeof(T) == 2 && Type == ScaleType::Float) {
-                            return Detail::HalfToFloat(LoadAt<T>(src, at));
+                            return HalfToFloat(LoadAt<T>(src, at));
                         } else {
                             return float(LoadAt<T>(src, at));
                         }
@@ -192,7 +193,7 @@ void ScaleBilinear(const std::uint8_t *src, std::uint8_t *dst, std::uint32_t src
                     const float interpDown = p01 + (p11 - p01) * xofsFrac;
                     const float interp = interpUp + ((interpDown - interpUp) * yofsFrac);
                     if constexpr (sizeof(T) == 2 && Type == ScaleType::Float) {
-                        StoreAt<T>(dst, out, Detail::FloatToHalf(interp));
+                        StoreAt<T>(dst, out, MakeHalfFloat(interp));
                     } else if constexpr (sizeof(T) == 2) {
                         StoreAt<T>(dst, out, std::uint16_t(interp));
                     } else {
@@ -263,7 +264,7 @@ void ScaleLanczos(const std::uint8_t *src, std::uint8_t *dst, std::uint32_t srcW
                     const std::size_t at = (std::size_t(bufferY) * srcWidth + targetX) * CC;
                     for (std::uint32_t i = 0; i < CC; ++i) {
                         if constexpr (sizeof(T) == 2 && Type == ScaleType::Float) {
-                            pixel[i] += Detail::HalfToFloat(LoadAt<T>(src, at + i)) * lanczosVal;
+                            pixel[i] += HalfToFloat(LoadAt<T>(src, at + i)) * lanczosVal;
                         } else {
                             pixel[i] += float(LoadAt<T>(src, at + i)) * lanczosVal;
                         }
@@ -306,7 +307,7 @@ void ScaleLanczos(const std::uint8_t *src, std::uint8_t *dst, std::uint32_t srcW
                         StoreAt<T>(dst, out + i, T(std::clamp(FastFtoi(pixel[i]), 0, kByteTop)));
                     } else if constexpr (sizeof(T) == 2) {
                         if constexpr (Type == ScaleType::Float) {
-                            StoreAt<T>(dst, out + i, Detail::FloatToHalf(pixel[i]));
+                            StoreAt<T>(dst, out + i, MakeHalfFloat(pixel[i]));
                         } else {
                             StoreAt<T>(dst, out + i, T(std::clamp(FastFtoi(pixel[i]), 0, kShortTop)));
                         }

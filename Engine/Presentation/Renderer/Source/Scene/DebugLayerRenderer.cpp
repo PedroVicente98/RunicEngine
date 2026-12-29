@@ -40,6 +40,7 @@
 #include <set>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -130,9 +131,10 @@ constexpr std::uint32_t kGlyphTexels = 8;
 constexpr std::uint32_t kAtlasColumns = 16;
 constexpr std::uint32_t kAtlasRows = kFontGlyphCount / kAtlasColumns;
 constexpr std::size_t kRgbaBytes = 4;
-constexpr std::byte kOpaqueByte{0xFF};
-constexpr std::byte kClearByte{0x00};
+constexpr std::uint8_t kOpaqueByte = 0xFF;
+constexpr std::uint8_t kClearByte = 0x00;
 constexpr std::size_t kAlphaChannel = 3;
+constexpr bool kFontMipmaps = false;
 constexpr char kUnknownGlyph = '?';
 // A glyph's height on screen in pixels, whatever its distance (a fixed-size label).
 constexpr float kGlyphPixels = 16.0f;
@@ -188,7 +190,9 @@ DebugLayerRenderer::~DebugLayerRenderer() {
     }
     m_TextMaterials = {};
     m_ShapeMaterials = {};
-    m_Textures.Free(m_Font);
+    if (m_Font) {
+        m_Textures.Free(Core::Rid::FromUint64(m_Font.value));
+    }
 }
 
 void DebugLayerRenderer::FreeSurface(MeshStorage::Surface &surface) {
@@ -203,7 +207,7 @@ void DebugLayerRenderer::FreeSurface(MeshStorage::Surface &surface) {
 Core::Result<void> DebugLayerRenderer::Initialize() {
     // The font atlas from font8x8's table.
     const Extent atlas{kAtlasColumns * kGlyphTexels, kAtlasRows * kGlyphTexels};
-    std::vector<std::byte> pixels(std::size_t(atlas.width) * atlas.height * kRgbaBytes, kOpaqueByte);
+    std::vector<std::uint8_t> pixels(std::size_t(atlas.width) * atlas.height * kRgbaBytes, kOpaqueByte);
     for (std::size_t glyph = 0; glyph < kFontGlyphCount; glyph++) {
         const std::uint32_t column = std::uint32_t(glyph) % kAtlasColumns;
         const std::uint32_t row = std::uint32_t(glyph) / kAtlasColumns;
@@ -215,10 +219,18 @@ Core::Result<void> DebugLayerRenderer::Initialize() {
             }
         }
     }
-    m_Font = m_Textures.CreateTexture2D({atlas, pixels});
-    if (!m_Font) {
+    Core::Result<Core::Image> font =
+        Core::Image::FromData(atlas.width, atlas.height, kFontMipmaps, Core::ImageFormat::Rgba8, std::move(pixels));
+    if (!font) {
+        return Core::Fail("the debug font image: " + font.GetError().message);
+    }
+    // As Godot's RenderingServer makes a 2D texture (texture_2d_create): allocate, then initialize.
+    const Core::Rid fontTexture = m_Textures.TextureAllocate();
+    m_Textures.Texture2dInitialize(fontTexture, font.Value());
+    if (!m_Textures.TextureGetRdTexture(fontTexture)) {
         return Core::Fail("the debug font texture");
     }
+    m_Font = Texture2DId{fontTexture.GetId()};
 
     for (std::size_t batch = 0; batch < kBatchCount; batch++) {
         const std::string modes = std::string(kRenderModes) + std::string(kDepthTestModes[batch]);

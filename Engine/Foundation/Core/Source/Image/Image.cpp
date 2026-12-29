@@ -42,6 +42,7 @@
 #include <string>
 #include <utility>
 
+#include "HalfFloat.hpp"
 #include "ImageDetail.hpp"
 #include "Log.hpp"
 
@@ -139,65 +140,6 @@ std::size_t LevelBytes(std::uint32_t width, std::uint32_t height, ImageFormat fo
 Math::Vec3 NormalizeOrZero(Math::Vec3 v) {
     const float length = Math::Length(v);
     return length == 0.0f ? v : v / length;
-}
-
-// IEEE half floats (Godot's Math::half_to_float and make_half_float).
-float HalfToFloat(std::uint16_t half) {
-    constexpr std::uint32_t kHalfExponentMask = 0x7c00u;
-    constexpr std::uint32_t kHalfMantissaMask = 0x03ffu;
-    constexpr int kExponentBias = 112; // 127 - 15
-    const std::uint32_t sign = (half & 0x8000u) << 16;
-    std::uint32_t exponent = (half & kHalfExponentMask) >> 10;
-    std::uint32_t mantissa = half & kHalfMantissaMask;
-    std::uint32_t bits = 0;
-    if (exponent == 0) {
-        if (mantissa != 0) { // a subnormal half: normalize it
-            while ((mantissa & 0x0400u) == 0) {
-                mantissa <<= 1;
-                --exponent;
-            }
-            ++exponent;
-            mantissa &= ~0x0400u;
-            bits = sign | ((exponent + kExponentBias) << 23) | (mantissa << 13);
-        } else {
-            bits = sign;
-        }
-    } else if (exponent == 0x1fu) {
-        bits = sign | 0x7f800000u | (mantissa << 13);
-    } else {
-        bits = sign | ((exponent + kExponentBias) << 23) | (mantissa << 13);
-    }
-    return std::bit_cast<float>(bits);
-}
-
-std::uint16_t FloatToHalf(float value) {
-    const std::uint32_t bits = std::bit_cast<std::uint32_t>(value);
-    const std::uint32_t sign = (bits >> 16) & 0x8000u;
-    const int exponent = int((bits >> 23) & 0xffu) - 127 + 15;
-    std::uint32_t mantissa = bits & 0x007fffffu;
-    if (((bits >> 23) & 0xffu) == 0xffu) { // infinity or NaN
-        return std::uint16_t(sign | 0x7c00u | (mantissa != 0 ? 0x0200u : 0u));
-    }
-    if (exponent >= 0x1f) {
-        return std::uint16_t(sign | 0x7c00u);
-    }
-    if (exponent <= 0) {
-        if (exponent < -10) {
-            return std::uint16_t(sign);
-        }
-        mantissa |= 0x00800000u;
-        const int shift = 14 - exponent;
-        std::uint32_t half = mantissa >> shift;
-        if ((mantissa >> (shift - 1)) & 1u) {
-            ++half;
-        }
-        return std::uint16_t(sign | half);
-    }
-    std::uint32_t half = sign | (std::uint32_t(exponent) << 10) | (mantissa >> 13);
-    if (mantissa & 0x00001000u) {
-        ++half; // round to nearest; a carry into the exponent is still right
-    }
-    return std::uint16_t(half);
 }
 
 // RGBE9995: three 9-bit mantissas sharing a 5-bit exponent (Godot's Color::from_rgbe9995 and to_rgbe9995).
@@ -448,7 +390,7 @@ std::uint16_t AverageShort(std::uint16_t a, std::uint16_t b, std::uint16_t c, st
 }
 float AverageFloat(float a, float b, float c, float d) { return (a + b + c + d) * 0.25f; }
 std::uint16_t AverageHalf(std::uint16_t a, std::uint16_t b, std::uint16_t c, std::uint16_t d) {
-    return FloatToHalf((HalfToFloat(a) + HalfToFloat(b) + HalfToFloat(c) + HalfToFloat(d)) * 0.25f);
+    return MakeHalfFloat((HalfToFloat(a) + HalfToFloat(b) + HalfToFloat(c) + HalfToFloat(d)) * 0.25f);
 }
 std::uint16_t AverageRgba4444(std::uint16_t a, std::uint16_t b, std::uint16_t c, std::uint16_t d) {
     return ToRgba4444((FromRgba4444(a) + FromRgba4444(b) + FromRgba4444(c) + FromRgba4444(d)) * 0.25f);
@@ -488,7 +430,7 @@ void RenormalizeFloats(float *rgb) {
 void RenormalizeHalves(std::uint16_t *rgb) {
     const Math::Vec3 n = Renormalized(Math::Vec3(HalfToFloat(rgb[0]), HalfToFloat(rgb[1]), HalfToFloat(rgb[2])));
     for (int c = 0; c < 3; ++c) {
-        rgb[c] = FloatToHalf(n[c]);
+        rgb[c] = MakeHalfFloat(n[c]);
     }
 }
 template <class T> void NoRenormalize(T *) {}
@@ -589,7 +531,7 @@ std::uint16_t SrgbToLinearHalf(std::uint16_t s) {
     } else {
         sf = std::pow((sf + kOffset) / kScale, kGamma);
     }
-    return FloatToHalf(sf);
+    return MakeHalfFloat(sf);
 }
 std::uint16_t LinearToSrgbHalf(std::uint16_t l) {
     constexpr float kLinearBelow = 0.0031308f;
@@ -603,7 +545,7 @@ std::uint16_t LinearToSrgbHalf(std::uint16_t l) {
     } else {
         lf = kScale * std::pow(lf, 1.0f / kGamma) - kOffset;
     }
-    return FloatToHalf(lf);
+    return MakeHalfFloat(lf);
 }
 // The colour channels of every pixel of a half-float image, alpha left as it is.
 void ForEachHalfColor(std::vector<std::uint8_t> &pixels, std::size_t stride, std::uint16_t (*curve)(std::uint16_t)) {
@@ -617,9 +559,6 @@ void ForEachHalfColor(std::vector<std::uint8_t> &pixels, std::size_t stride, std
 }
 
 } // namespace
-
-float Detail::HalfToFloat(std::uint16_t half) { return Runic::Core::HalfToFloat(half); }
-std::uint16_t Detail::FloatToHalf(float value) { return Runic::Core::FloatToHalf(value); }
 
 std::string_view ImageFormatName(ImageFormat format) noexcept {
     return Index(format) < kImageFormatCount ? kFormatNames[Index(format)] : std::string_view{};
@@ -844,7 +783,7 @@ void Image::SetColorAt(std::uint8_t *base, std::size_t offset, Math::Vec4 c) {
     const auto halves = [&](std::size_t channels, std::initializer_list<float> values) {
         std::size_t i = o * channels;
         for (const float v : values) {
-            Store<std::uint16_t>(p, i++, FloatToHalf(v));
+            Store<std::uint16_t>(p, i++, MakeHalfFloat(v));
         }
     };
     const auto shorts = [&](std::size_t channels, std::initializer_list<float> values, bool integer) {
@@ -1433,6 +1372,142 @@ void Image::ConvertRaRgba8ToRg() {
         w[i + 1] = w[i + 3];
         w[i + 2] = kNoBlue;
         w[i + 3] = kOpaque;
+    }
+}
+
+void Image::Rotate90(ClockDirection direction) {
+    if (IsFormatCompressed(m_Format)) {
+        PrintImageError("Rotate90", "Cannot rotate in compressed image formats.");
+        return;
+    }
+    if (m_Width <= 0) {
+        PrintImageError("Rotate90", "The Image width specified (" + std::to_string(m_Width) +
+                                        " pixels) must be greater than 0 pixels.");
+        return;
+    }
+    if (m_Height <= 0) {
+        PrintImageError("Rotate90", "The Image height specified (" + std::to_string(m_Height) +
+                                        " pixels) must be greater than 0 pixels.");
+        return;
+    }
+
+    bool usedMipmaps = HasMipmaps();
+    if (usedMipmaps) {
+        ClearMipmaps();
+    }
+
+    // In-place 90 degrees rotation by following the permutation cycles.
+    {
+        // Explanation by example (clockwise):
+        //
+        //  abc      da
+        //  def  ->  eb
+        //           fc
+        //
+        // In memory:
+        //  012345    012345
+        //  abcdef -> daebfc
+        //
+        // Permutation cycles:
+        //  (0  --a-->  1  --b-->  3  --d-->  0)
+        //  (2  --c-->  5  --f-->  4  --e-->  2)
+        //
+        // Applying cycles (backwards):
+        //  0->s  s=a (store)
+        //  3->0  abcdef -> dbcdef
+        //  1->3  dbcdef -> dbcbef
+        //  s->1  dbcbef -> dacbef
+        //
+        //  2->s  s=c
+        //  4->2  dacbef -> daebef
+        //  5->4  daebef -> daebff
+        //  s->5  daebff -> daebfc
+
+        const int w = int(m_Width);
+        const int h = int(m_Height);
+        const int size = w * h;
+
+        std::uint8_t *dataPtr = m_Pixels.data();
+        std::uint32_t pixelSize = FormatPixelSize(m_Format);
+
+        // Godot's single_pixel_buffer: the largest pixel (RGBAF) is 16 bytes.
+        constexpr std::size_t kLargestPixelSize = 16;
+        std::uint8_t singlePixelBuffer[kLargestPixelSize];
+
+        // Godot's PREV_INDEX_IN_CYCLE macro.
+        const auto prevIndexInCycle = [&](int index) {
+            return direction == ClockDirection::Clockwise ? ((h - 1 - (index % h)) * w + (index / h))
+                                                          : ((index % h) * w + (w - 1 - (index / h)));
+        };
+
+        if (w == h) { // Square case, 4-length cycles only (plus irrelevant thus skipped 1-length cycle in the middle
+                      // for odd-sized squares).
+            // Godot's cycle: the pixel and the three that take its place in turn.
+            constexpr int kCycleMoves = 3;
+            for (int y = 0; y < h / 2; y++) {
+                for (int x = 0; x < (w + 1) / 2; x++) {
+                    int current = y * w + x;
+                    std::memcpy(singlePixelBuffer, dataPtr + current * pixelSize, pixelSize);
+                    for (int i = 0; i < kCycleMoves; i++) {
+                        int prev = prevIndexInCycle(current);
+                        std::memcpy(dataPtr + current * pixelSize, dataPtr + prev * pixelSize, pixelSize);
+                        current = prev;
+                    }
+                    std::memcpy(dataPtr + current * pixelSize, singlePixelBuffer, pixelSize);
+                }
+            }
+        } else { // Rectangular case (w != h), kinda unpredictable cycles.
+            int permutedPixelsCount = 0;
+
+            for (int i = 0; i < size; i++) {
+                int prev = prevIndexInCycle(i);
+                if (prev == i) {
+                    // 1-length cycle, pixel remains at the same index.
+                    permutedPixelsCount++;
+                    continue;
+                }
+
+                // Check whether we already processed this cycle.
+                // We iterate over it and if we'll find an index smaller than `i` then we already
+                // processed this cycle because we always start at the smallest index in the cycle.
+                // TODO: Improve this naive approach, can be done better.
+                while (prev > i) {
+                    prev = prevIndexInCycle(prev);
+                }
+                if (prev < i) {
+                    continue;
+                }
+
+                // Save the in-cycle pixel with the smallest index (`i`).
+                std::memcpy(singlePixelBuffer, dataPtr + i * pixelSize, pixelSize);
+
+                // Overwrite pixels one by one by the preceding pixel in the cycle.
+                int current = i;
+                prev = prevIndexInCycle(current);
+                while (prev != i) {
+                    std::memcpy(dataPtr + current * pixelSize, dataPtr + prev * pixelSize, pixelSize);
+                    permutedPixelsCount++;
+
+                    current = prev;
+                    prev = prevIndexInCycle(current);
+                };
+
+                // Overwrite the remaining pixel in the cycle by the saved pixel with the smallest index.
+                std::memcpy(dataPtr + current * pixelSize, singlePixelBuffer, pixelSize);
+                permutedPixelsCount++;
+
+                if (permutedPixelsCount == size) {
+                    break;
+                }
+            }
+
+            m_Width = std::uint32_t(h);
+            m_Height = std::uint32_t(w);
+        }
+    }
+
+    if (usedMipmaps) {
+        (void)GenerateMipmaps();
     }
 }
 

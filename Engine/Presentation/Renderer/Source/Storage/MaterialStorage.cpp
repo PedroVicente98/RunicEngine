@@ -302,30 +302,30 @@ MaterialStorage::UniformTextures(const std::vector<ShaderCompiler::GeneratedCode
     std::vector<std::vector<TextureId>> result;
     for (const ShaderCompiler::GeneratedCode::Texture &texture : textures) {
         // get_default_texture_id for the types Stage A takes.
-        TextureId fallback = storage.Default(TextureStorage::DEFAULT_WHITE);
+        TextureId fallback = storage.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
         switch (texture.type) {
         case SL::TYPE_SAMPLER2DARRAY:
-            fallback = storage.Default(texture.hint == UniformNode::HINT_DEFAULT_BLACK
-                                           ? TextureStorage::DEFAULT_2D_ARRAY_BLACK
-                                           : TextureStorage::DEFAULT_2D_ARRAY_WHITE);
+            fallback = storage.TextureRdGetDefault(texture.hint == UniformNode::HINT_DEFAULT_BLACK
+                                                       ? TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK
+                                                       : TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_WHITE);
             break;
         case SL::TYPE_SAMPLER3D:
-            fallback = storage.Default(TextureStorage::DEFAULT_3D_WHITE);
+            fallback = storage.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE);
             break;
         default:
             switch (texture.hint) {
             case UniformNode::HINT_DEFAULT_BLACK:
-                fallback = storage.Default(TextureStorage::DEFAULT_BLACK);
+                fallback = storage.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
                 break;
             case UniformNode::HINT_DEFAULT_TRANSPARENT:
-                fallback = storage.Default(TextureStorage::DEFAULT_TRANSPARENT);
+                fallback = storage.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_TRANSPARENT);
                 break;
             case UniformNode::HINT_ANISOTROPY:
-                fallback = storage.Default(TextureStorage::DEFAULT_ANISO);
+                fallback = storage.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_ANISO);
                 break;
             case UniformNode::HINT_NORMAL:
             case UniformNode::HINT_ROUGHNESS_NORMAL:
-                fallback = storage.Default(TextureStorage::DEFAULT_NORMAL);
+                fallback = storage.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_NORMAL);
                 break;
             default:
                 break;
@@ -335,8 +335,10 @@ MaterialStorage::UniformTextures(const std::vector<ShaderCompiler::GeneratedCode
         TextureId chosen = fallback;
         if (const auto found = parameters.find(texture.name); found != parameters.end()) {
             if (const Texture2DId *id = std::get_if<Texture2DId>(&found->second)) {
-                if (const TextureStorage::Texture *stored = storage.GetTexture(*id)) {
-                    chosen = texture.useColor ? stored->srgb : stored->texture;
+                // Godot's texture_get_rd_texture, which falls back to the texture without an sRGB view.
+                if (const TextureId rdTexture =
+                        storage.TextureGetRdTexture(Core::Rid::FromUint64(id->value), texture.useColor)) {
+                    chosen = rdTexture;
                 }
             }
         }

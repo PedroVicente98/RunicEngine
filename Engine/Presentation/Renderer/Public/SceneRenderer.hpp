@@ -11,6 +11,7 @@
 // material's code is in Godot's shading language and the scene shader is Godot's
 // scene_forward_clustered.glsl.
 
+#include "Image.hpp"
 #include "RenderData/DebugGeometry.hpp"
 #include "RenderData/DebugMeshes.hpp"
 #include "RenderData/RenderCell.hpp"
@@ -45,6 +46,9 @@ class SceneRenderer {
 
     // ---- textures and meshes ----------------------------------------------------------------
     Texture2DId CreateTexture2D(const ImageData &image);
+    // Godot's texture_2d_create: any image format; one the device cannot sample is converted (or decompressed) the
+    // way Godot's texture storage converts it. None when the storage refuses the image.
+    Texture2DId CreateTexture2D(const Core::Image &image);
     // Fails (none) for a surface whose arrays disagree in length or whose indices go past them.
     MeshId CreateMesh(std::span<const MeshSurfaceData> surfaces);
     Math::AABB GetMeshAABB(MeshId mesh) const;

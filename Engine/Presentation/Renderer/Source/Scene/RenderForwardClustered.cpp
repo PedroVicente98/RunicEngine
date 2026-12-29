@@ -661,8 +661,8 @@ Core::Result<void> RenderForwardClustered::Initialize() {
         m_Device.SetResourceName(d.directionalLights, kDirectionalLightsName);
         m_Device.SetResourceName(d.sdfgiUbo, kSDFGIName);
         m_Device.SetResourceName(d.voxelGiUbo, kVoxelGIName);
-        const TextureId white = m_Textures.Default(TextureStorage::DEFAULT_WHITE);
-        const TextureId black = m_Textures.Default(TextureStorage::DEFAULT_BLACK);
+        const TextureId white = m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
+        const TextureId black = m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
         std::vector<Uniform> uniforms = {
             SamplerUniform(kBaseShadowSampler, d.shadowSampler),
             BufferUniform(kBaseOmniLights, UniformType::StorageBuffer, d.emptyStorage),
@@ -704,17 +704,18 @@ Core::Result<void> RenderForwardClustered::Initialize() {
         const SamplerId linearClamp = samplers.Get(MaterialStorage::FILTER_LINEAR, MaterialStorage::REPEAT_DISABLED);
         const SamplerId linearMipmapClamp =
             samplers.Get(MaterialStorage::FILTER_LINEAR_WITH_MIPMAPS, MaterialStorage::REPEAT_DISABLED);
-        const Uniform exposure =
-            SamplerTextureUniform(kFirstBinding, linearClamp, m_Textures.Default(TextureStorage::DEFAULT_WHITE));
+        const Uniform exposure = SamplerTextureUniform(
+            kFirstBinding, linearClamp, m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_WHITE));
         d.tonemapSets[kTonemapExposureSet] =
             m_Device.UniformSetCreate(SpanOfOne(exposure), d.tonemapShader, kTonemapExposureSet);
         const std::vector<Uniform> glow = {
-            SamplerTextureUniform(kFirstBinding, linearMipmapClamp, m_Textures.Default(TextureStorage::DEFAULT_BLACK)),
+            SamplerTextureUniform(kFirstBinding, linearMipmapClamp,
+                                  m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_BLACK)),
             SamplerTextureUniform(kSecondBinding, linearMipmapClamp,
-                                  m_Textures.Default(TextureStorage::DEFAULT_WHITE))};
+                                  m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_WHITE))};
         d.tonemapSets[kTonemapGlowSet] = m_Device.UniformSetCreate(glow, d.tonemapShader, kTonemapGlowSet);
-        const Uniform colorCorrection =
-            SamplerTextureUniform(kFirstBinding, linearClamp, m_Textures.Default(TextureStorage::DEFAULT_3D_WHITE));
+        const Uniform colorCorrection = SamplerTextureUniform(
+            kFirstBinding, linearClamp, m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
         d.tonemapSets[kTonemapColorCorrectionSet] =
             m_Device.UniformSetCreate(SpanOfOne(colorCorrection), d.tonemapShader, kTonemapColorCorrectionSet);
         if (!d.tonemapSets[kTonemapExposureSet] || !d.tonemapSets[kTonemapGlowSet] ||
@@ -989,8 +990,8 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
     }
 
     // _setup_render_pass_uniform_set.
-    const TextureId black = m_Textures.Default(TextureStorage::DEFAULT_BLACK);
-    const TextureId depthDefault = m_Textures.Default(TextureStorage::DEFAULT_DEPTH);
+    const TextureId black = m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
+    const TextureId depthDefault = m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_DEPTH);
     const MaterialStorage::Samplers &samplers = m_Materials.DefaultSamplers();
     const SamplerId linearMipmapClamp =
         samplers.Get(MaterialStorage::FILTER_LINEAR_WITH_MIPMAPS, MaterialStorage::REPEAT_DISABLED);
@@ -998,32 +999,38 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
         BufferUniform(kPassSceneData, UniformType::UniformBuffer, pass.sceneUbo),
         BufferUniform(kPassImplementation, UniformType::UniformBuffer, pass.implementationUbo),
         BufferUniform(kPassInstances, UniformType::StorageBuffer, pass.instances),
-        TextureUniform(kPassRadiance, m_Textures.Default(TextureStorage::DEFAULT_2D_ARRAY_BLACK)),
-        TextureUniform(kPassReflectionAtlas, m_Textures.Default(TextureStorage::DEFAULT_2D_ARRAY_BLACK)),
+        TextureUniform(kPassRadiance,
+                       m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK)),
+        TextureUniform(kPassReflectionAtlas,
+                       m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK)),
         TextureUniform(kPassShadowAtlas, depthDefault),
         TextureUniform(kPassDirectionalShadowAtlas,
                        useDirectionalShadowAtlas ? d.directionalShadowAtlas : depthDefault),
-        TexturesUniform(kPassLightmapTextures, m_Textures.Default(TextureStorage::DEFAULT_2D_ARRAY_WHITE),
+        TexturesUniform(kPassLightmapTextures,
+                        m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_WHITE),
                         kLightmapTextureCount),
-        TexturesUniform(kPassVoxelGiTextures, m_Textures.Default(TextureStorage::DEFAULT_3D_WHITE),
+        TexturesUniform(kPassVoxelGiTextures,
+                        m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE),
                         kVoxelGiTextureCount),
         BufferUniform(kPassClusterBuffer, UniformType::StorageBuffer, cluster),
         SamplerUniform(kPassDecalSampler, linearMipmapClamp),
         SamplerUniform(kPassProjectorSampler, linearMipmapClamp),
         TextureUniform(kPassDepthBuffer, depthDefault),
         TextureUniform(kPassColorBuffer, black),
-        TextureUniform(kPassNormalRoughness, m_Textures.Default(TextureStorage::DEFAULT_NORMAL)),
+        TextureUniform(kPassNormalRoughness, m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_NORMAL)),
         TextureUniform(kPassAo, black),
         TextureUniform(kPassAmbient, black),
         TextureUniform(kPassReflection, black),
-        TextureUniform(kPassSdfgiLightprobe, m_Textures.Default(TextureStorage::DEFAULT_2D_ARRAY_WHITE)),
-        TextureUniform(kPassSdfgiOcclusion, m_Textures.Default(TextureStorage::DEFAULT_3D_WHITE)),
+        TextureUniform(kPassSdfgiLightprobe,
+                       m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_WHITE)),
+        TextureUniform(kPassSdfgiOcclusion,
+                       m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE)),
         BufferUniform(kPassVoxelGis, UniformType::UniformBuffer, d.voxelGiUbo),
-        TextureUniform(kPassVolumetricFog, m_Textures.Default(TextureStorage::DEFAULT_3D_WHITE)),
+        TextureUniform(kPassVolumetricFog, m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE)),
         TextureUniform(kPassSsil, black),
         TextureUniform(kPassSsr, black),
         TextureUniform(kPassSsrMip, black),
-        TextureUniform(kPassSscs, m_Textures.Default(TextureStorage::DEFAULT_2D_ARRAY_BLACK)),
+        TextureUniform(kPassSscs, m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK)),
     };
     samplers.AppendUniforms(uniforms, kPassSamplers);
     FreeRidIfValid(m_Device, pass.renderPassSet);

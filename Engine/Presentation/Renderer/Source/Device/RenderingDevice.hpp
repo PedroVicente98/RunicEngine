@@ -741,9 +741,10 @@ class RenderingDevice {
 
     bool HasFeature(const Feature feature) const;
 
-    std::vector<std::uint8_t> ShaderCompileSpirvFromSource(ShaderStage stage, const std::string &sourceCode,
-                                                           ShaderLanguage language = ShaderLanguage::Glsl,
-                                                           std::string *error = nullptr, bool allowCache = true);
+    std::vector<std::uint8_t>
+    ShaderCompileSpirvFromSource(ShaderStage stage, const std::string &sourceCode,
+                                 Renderer::ShaderLanguage language = Renderer::ShaderLanguage::Glsl,
+                                 std::string *error = nullptr, bool allowCache = true);
     std::vector<std::uint8_t> ShaderCompileBinaryFromSpirv(const std::vector<ShaderStageSpirvData> &spirv,
                                                            const std::string &shaderName = {});
 
