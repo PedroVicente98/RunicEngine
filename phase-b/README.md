@@ -28,10 +28,10 @@ things wait for that end, with the owner at the computer: `programs.runic_editor
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 6 below, the scene renderer (steps 1
-to 5 are done), part 2, the scene renderer's interface and data. Step 6 goes in six parts (provisional split: D120
-made four, and D125 splits the scene renderer in three once its files were read; Open items), each read whole, built,
-checked on the three presets and committed on its own, as step 5 was:
+**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 6 below, the scene renderer (steps 1 to
+5 are done), part 3, the forward renderer's instances, pipelines and lists. Step 6 goes in six parts (provisional split:
+D120 made four, and D125 splits the scene renderer in three once its files were read; Open items), each read whole,
+built, checked on the three presets and committed on its own, as step 5 was:
 
    1. `scene_shader_forward_clustered` whole, on Godot's pipeline hash map (`pipeline_hash_map_rd`, brought forward
       from checkpoint 7, D121). **Done** (ecbf548): the 50 variants in Godot's four groups, the pipeline key and its
@@ -44,8 +44,13 @@ checked on the three presets and committed on its own, as step 5 was:
       camera data, the environment and compositor forwarders), `renderer_geometry_instance` (checkpoint 2's file, which
       the interface and the forward renderer's instances need), `storage/render_data` and `render_data_rd` (D118), and
       the three data storages the scene renderer holds or reads, brought forward (D126): `storage/environment_storage`
-      (checkpoint 4), `storage/camera_attributes_storage` and `storage/compositor_storage` (checkpoint 5). Phase A's
-      frame takes its environment from the environment storage.
+      (checkpoint 4), `storage/camera_attributes_storage` and `storage/compositor_storage` (checkpoint 5). **Done**
+      (f089b82): the interface with every call a renderer implements, the camera data and the 128 forwarders; the
+      environment's every setting with Godot's defaults and fallbacks, the white and the tonemapper's parameters; the
+      camera attributes; the compositor effects and their motion vector count; the geometry instance's base; the
+      render data. Nothing but the tests uses them until part 4: Phase A's cull hands the forward renderer a
+      `CulledScene` (its `RenderData`, renamed for Godot's), and `kMaxDirectionalLights` and `kMaxRenderViews` take
+      Godot's values from the interface.
    3. The forward renderer's instances, pipelines and lists, from `render_forward_clustered`: the geometry instances
       and their surface caches, the pipelines compiled per surface and per mesh, the render lists and their sorts,
       `SceneState`'s instance buffers, `_fill_render_list`, `_fill_instance_data` and `_render_list_template` whole with
@@ -53,8 +58,9 @@ checked on the three presets and committed on its own, as step 5 was:
    4. The frame: `renderer_scene_render_rd` whole and the rest of `render_forward_clustered` (`_render_scene`,
       `_setup_environment`, the uniform sets, the shadow passes, the material, UV2, SDF and heightfield passes, the
       render buffer data, the constructor), `RenderSceneDataRD::update_ubo` (D117) and `best_fit_normal.glsl`. Phase
-      A's frame gives way; its directional lights and shadows stand for the light storage until checkpoint 3, and its
-      tonemapper for the tone mapper until checkpoint 5.
+      A's frame gives way; its environment becomes an environment of the storage, which `update_ubo` reads, and the
+      mesh storage counts the compositor storage's effects that need motion vectors; its directional lights and
+      shadows stand for the light storage until checkpoint 3, and its tonemapper for the tone mapper until checkpoint 5.
    5. `renderer_compositor` and `renderer_compositor_rd`, `renderer_viewport`.
    6. `scene/resources/material`: Godot's `Material`, `ShaderMaterial` and `BaseMaterial3D` with its shader generation,
       which slice 18's material editor edits.
@@ -143,7 +149,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) in progress in six parts: part 1 done (the scene shader whole, on Godot's pipeline hash map), part 2 (the scene renderer's interface and data) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 6) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) in progress in six parts: parts 1 and 2 done (the scene shader whole, on Godot's pipeline hash map; the scene renderer's interface and data, with Godot's environment, camera attributes and compositor storages), part 3 (the forward renderer's instances, pipelines and lists) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 6), f089b82 (2 of 6) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -428,8 +434,9 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   from checkpoints 4 and 5, and the interface, `update_ubo` and the frame are ported whole. What reads them on the GPU
   (sky, fog, GI, the screen-space effects, the compositor effects' callbacks, depth of field, auto exposure) stays in
   its checkpoint. Phase A's environment (a background color, an ambient light, the tonemapper's exposure and white)
-  becomes an environment of the storage. Stand-ins reading Phase A's environment where Godot reads the storage are
-  the other way (the interface, `update_ubo` and the frame then not whole); changing costs moving three files back.
+  becomes an environment of the storage in part 4, when `update_ubo`, the first code that reads it, comes. Stand-ins
+  reading Phase A's environment where Godot reads the storage are the other way (the interface, `update_ubo` and the
+  frame then not whole); changing costs moving three files back.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
