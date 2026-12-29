@@ -167,6 +167,15 @@ inline Core::Error ErrBug() { return Core::Fail("Bug"); }
         }                                                                                                              \
     } while (false)
 
+#define RUNIC_ERR_FAIL_UNSIGNED_INDEX(index, size)                                                                     \
+    do {                                                                                                               \
+        if ((index) >= (size)) [[unlikely]] {                                                                          \
+            ::Runic::Renderer::Detail::PrintIndexError(kErrorArea, __func__, static_cast<long long>(index),            \
+                                                       static_cast<long long>(size), #index, #size);                   \
+            return;                                                                                                    \
+        }                                                                                                              \
+    } while (false)
+
 #define RUNIC_ERR_FAIL_UNSIGNED_INDEX_V(index, size, retval)                                                           \
     do {                                                                                                               \
         if ((index) >= (size)) [[unlikely]] {                                                                          \

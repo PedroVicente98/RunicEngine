@@ -19,8 +19,10 @@
 #include "Storage/HandlePool.hpp"
 #include "Storage/MaterialStorage.hpp"
 #include "Storage/MeshStorage.hpp"
+#include "Storage/SurfaceArrays.hpp"
 #include "Storage/TextureStorage.hpp"
 #include "Storage/UniformSetCacheRd.hpp"
+#include "Storage/Utilities.hpp"
 
 #include <algorithm>
 #include <array>
@@ -65,6 +67,11 @@ constexpr int kHighWordShift = 32;
 // CreateMaterialShader: where a wrong shader_type is reported (its line cannot be told after preprocessing).
 constexpr int kShaderTypeLine = 1;
 
+// CreateMesh's surfaces are triangles: three corners each; a tangent is four floats (ARRAY_TANGENT: xyz and the
+// binormal's sign).
+constexpr std::size_t kTriangleCorners = 3;
+constexpr std::size_t kTangentFloats = 4;
+
 // A render cell's diagonal is shorter than two cells: what an instance near a cell's edge can reach past it.
 constexpr double kCellReachMarginM = 2.0 * RenderData::kRenderCellSizeM;
 
@@ -103,10 +110,11 @@ struct SceneRenderer::Impl {
     explicit Impl(RenderDevice &device)
         : device(device), framebufferCache(device.GetRenderingDevice()), uniformSetCache(device.GetRenderingDevice()),
           textures(device.GetRenderingDevice(), framebufferCache), userResources(textures),
-          materials(device.GetRenderingDevice(), textures), meshes(device), sceneShader(device),
-          userMaterials(materials), forward(device, textures, materials, sceneShader),
-          debugLayers(device, sceneShader, materials, textures, meshes),
-          physicsLayer(device, sceneShader, materials, textures, meshes), blit(device) {
+          materials(device.GetRenderingDevice(), textures), meshes(device.GetRenderingDevice()), userMeshes(meshes),
+          utilities(device.GetRenderingDevice(), textures, materials, meshes), sceneShader(device),
+          userMaterials(materials), forward(device, textures, materials, meshes, sceneShader),
+          debugLayers(sceneShader, materials, textures, meshes), physicsLayer(sceneShader, materials, textures, meshes),
+          blit(device) {
         layersVisible.fill(kLayerVisible);
     }
     // RendererCompositorRD::finalize: the texture blit shader's material and shader go first.
@@ -133,6 +141,22 @@ struct SceneRenderer::Impl {
         Detail::TextureStorage &storage;
         std::unordered_set<Core::Rid, Core::RidHash> textures2d;
         std::unordered_set<Core::Rid, Core::RidHash> renderTargets;
+    };
+
+    // The mesh storage's meshes the renderer's users made (Godot's Mesh resources' RIDs) and have not freed: freed when
+    // the renderer goes, after the debug layers' meshes, before the storage.
+    struct UserMeshes {
+        explicit UserMeshes(Detail::MeshStorage &storage) : storage(storage) {}
+        ~UserMeshes() {
+            for (const Core::Rid &mesh : meshes) {
+                storage.MeshFree(mesh);
+            }
+        }
+        UserMeshes(const UserMeshes &) = delete;
+        UserMeshes &operator=(const UserMeshes &) = delete;
+
+        Detail::MeshStorage &storage;
+        std::unordered_set<Core::Rid, Core::RidHash> meshes;
     };
 
     // The material storage's shaders and materials the renderer's users made (Godot's Shader and Material resources'
@@ -165,6 +189,8 @@ struct SceneRenderer::Impl {
     UserResources userResources;
     Detail::MaterialStorage materials;
     Detail::MeshStorage meshes;
+    UserMeshes userMeshes;
+    Detail::Utilities utilities; // Godot's RendererRD::Utilities over the storages
     SceneShaderForwardClustered sceneShader;
     UserMaterials userMaterials;
     Detail::RenderForwardClustered forward;
@@ -349,25 +375,83 @@ Texture2DId SceneRenderer::CreateTexture2D(const Core::Image &image) {
 }
 
 MeshId SceneRenderer::CreateMesh(std::span<const MeshSurfaceData> surfaces) {
-    return m_Impl->meshes.CreateMesh(surfaces);
+    Impl &d = *m_Impl;
+    // The facade's contract, before Godot's packing (which reads the indices as they come): every surface has
+    // positions, its other arrays as many, its indices within them, and whole triangles.
+    if (surfaces.empty()) {
+        return {};
+    }
+    for (const MeshSurfaceData &data : surfaces) {
+        const std::size_t count = data.positions.size();
+        const bool arraysAgree = count > 0 && (data.normals.empty() || data.normals.size() == count) &&
+                                 (data.tangents.empty() || data.tangents.size() == count) &&
+                                 (data.uvs.empty() || data.uvs.size() == count);
+        const bool indicesFit =
+            std::all_of(data.indices.begin(), data.indices.end(), [&](std::uint32_t i) { return i < count; });
+        const std::size_t cornerCount = data.indices.empty() ? count : data.indices.size();
+        if (!arraysAgree || !indicesFit || cornerCount % kTriangleCorners != 0) {
+            return {};
+        }
+    }
+    // RenderingServer::mesh_create, then ArrayMesh::add_surface_from_arrays for each surface: its arrays packed
+    // (mesh_create_surface_data_from_arrays, no compression flags), the surface added with its material.
+    const Core::Rid mesh = d.meshes.MeshAllocate();
+    d.meshes.MeshInitialize(mesh);
+    for (const MeshSurfaceData &data : surfaces) {
+        Detail::SurfaceArrays arrays;
+        arrays[RSE::ARRAY_VERTEX] = std::vector<Math::Vec3>(data.positions.begin(), data.positions.end());
+        if (!data.normals.empty()) {
+            arrays[RSE::ARRAY_NORMAL] = std::vector<Math::Vec3>(data.normals.begin(), data.normals.end());
+        }
+        if (!data.tangents.empty()) {
+            std::vector<float> tangents;
+            tangents.reserve(data.tangents.size() * kTangentFloats);
+            for (const Math::Vec4 &tangent : data.tangents) {
+                tangents.insert(tangents.end(), {tangent.x, tangent.y, tangent.z, tangent.w});
+            }
+            arrays[RSE::ARRAY_TANGENT] = std::move(tangents);
+        }
+        if (!data.uvs.empty()) {
+            arrays[RSE::ARRAY_TEX_UV] = std::vector<Math::Vec2>(data.uvs.begin(), data.uvs.end());
+        }
+        if (!data.indices.empty()) {
+            arrays[RSE::ARRAY_INDEX] = std::vector<std::int32_t>(data.indices.begin(), data.indices.end());
+        }
+        Detail::SurfaceData surface;
+        if (const Core::Result<void> packed =
+                Detail::MeshCreateSurfaceDataFromArrays(&surface, RSE::PRIMITIVE_TRIANGLES, arrays);
+            !packed) {
+            d.meshes.MeshFree(mesh);
+            return {};
+        }
+        surface.material = Core::Rid::FromUint64(data.material.value);
+        const int surfacesBefore = d.meshes.MeshGetSurfaceCount(mesh);
+        d.meshes.MeshAddSurface(mesh, surface);
+        if (d.meshes.MeshGetSurfaceCount(mesh) == surfacesBefore) {
+            d.meshes.MeshFree(mesh);
+            return {};
+        }
+    }
+    d.userMeshes.meshes.insert(mesh);
+    return MeshId{mesh.GetId()};
 }
 
 Math::AABB SceneRenderer::GetMeshAABB(MeshId mesh) const {
-    const Detail::MeshStorage::Mesh *stored = m_Impl->meshes.GetMesh(mesh);
-    return stored != nullptr ? stored->aabb : Math::AABB{};
+    const Core::Rid rid = Core::Rid::FromUint64(mesh.value);
+    return m_Impl->userMeshes.meshes.contains(rid) ? m_Impl->meshes.MeshGetAabb(rid) : Math::AABB{};
 }
 
 // ---- the scene -----------------------------------------------------------------------------------
 
 InstanceId SceneRenderer::CreateInstance(MeshId mesh, const Math::Mat4 &transform) {
-    if (m_Impl->meshes.GetMesh(mesh) == nullptr) {
+    if (!m_Impl->userMeshes.meshes.contains(Core::Rid::FromUint64(mesh.value))) {
         return {};
     }
     return InstanceId{m_Impl->instances.Insert({mesh, transform, {}, {}})};
 }
 
 InstanceId SceneRenderer::CreateInstance(MeshId mesh, RenderData::RenderCell cell, const Math::Mat4 &transform) {
-    if (m_Impl->meshes.GetMesh(mesh) == nullptr) {
+    if (!m_Impl->userMeshes.meshes.contains(Core::Rid::FromUint64(mesh.value))) {
         return {};
     }
     return InstanceId{m_Impl->instances.Insert({mesh, transform, {}, cell})};
@@ -430,10 +514,9 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
     if (!d.userResources.renderTargets.contains(renderTarget)) {
         return;
     }
-    // RenderingServerDefault::_draw: Utilities::update_dirty_resources before the viewports draw (the utilities come
-    // with part 6): the global shader uniforms first, which can queue materials, then the queued materials.
-    d.materials.UpdateGlobalShaderUniforms();
-    d.materials.UpdateQueuedMaterials();
+    // RendererSceneCull::update_dirty_instances: Utilities::update_dirty_resources before the viewports draw (the
+    // global shader uniforms, which can queue materials, the queued materials, the dirty multimeshes).
+    d.utilities.UpdateDirtyResources();
     const Math::IVec2 targetSize = d.textures.RenderTargetGetSize(renderTarget);
     const Extent size{std::uint32_t(targetSize.x), std::uint32_t(targetSize.y)};
     // REN-5: one offset per cell within the camera's reach, worked out in 64 bits from its origin; an instance is
@@ -450,11 +533,11 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
         }
         Math::Mat4 transform = instance.transform;
         transform[3] += Math::Vec4(*offset, 0.0f);
-        instances.push_back({d.meshes.GetMesh(instance.mesh), transform, instance.materialOverride});
+        instances.push_back({Core::Rid::FromUint64(instance.mesh.value), transform, instance.materialOverride});
     });
     std::vector<Detail::SceneCull::Light> lights;
     d.lights.ForEach([&](std::uint64_t, const Impl::Light &light) { lights.push_back({light.spec, light.transform}); });
-    Detail::RenderData data = Detail::SceneCull::Cull(instances, lights, camera, size, d.environment,
+    Detail::RenderData data = Detail::SceneCull::Cull(d.meshes, instances, lights, camera, size, d.environment,
                                                       [&](MaterialId id) { return d.Material(id); });
     d.stats.visibleInstances = data.visibleInstances;
     d.stats.culledInstances = data.culledInstances + outOfReach;
@@ -654,7 +737,12 @@ void SceneRenderer::Free(Texture2DId id) {
         m_Impl->textures.Free(texture);
     }
 }
-void SceneRenderer::Free(MeshId id) { m_Impl->meshes.Free(id); }
+void SceneRenderer::Free(MeshId id) {
+    const Core::Rid mesh = Core::Rid::FromUint64(id.value);
+    if (m_Impl->userMeshes.meshes.erase(mesh) != 0) {
+        m_Impl->meshes.MeshFree(mesh);
+    }
+}
 void SceneRenderer::Free(InstanceId id) { m_Impl->instances.Remove(id.value); }
 void SceneRenderer::Free(LightId id) { m_Impl->lights.Remove(id.value); }
 

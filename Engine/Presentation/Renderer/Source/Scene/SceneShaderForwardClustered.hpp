@@ -43,9 +43,9 @@
 #include "Shaders/ShaderCompiler.hpp"
 #include "Shaders/ShaderRd.hpp"
 #include "Storage/MaterialStorage.hpp"
-#include "Storage/MeshStorage.hpp"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -81,19 +81,18 @@ class SceneShaderForwardClustered {
     struct PipelineKey {
         PipelineVersion version = PIPELINE_VERSION_COLOR_PASS;
         CullMode cull = CullMode::None;
-        PrimitiveTopology primitive = PrimitiveTopology::Triangles;
+        // The mesh storage's vertex format of the surface for this variant's inputs, and its primitive.
+        VertexFormatId vertexFormatId = kInvalidFormatId;
+        RSE::PrimitiveType primitiveType = RSE::PRIMITIVE_MAX;
         FramebufferFormatId framebufferFormat = kInvalidFormatId;
         std::uint32_t colorAttachmentCount = 0; // the framebuffer format's color attachments
-        bool constantNormal = false; // the surface's normal stream has stride 0
-        bool constantUv = false;
-        bool constantColor = true;
         bool transparent = false;  // the alpha pass: the material's blend, no depth write
         bool wireframe = false;    // the wireframe view mode
         std::uint32_t packed0 = 0; // the specialization constants
         std::uint32_t packed1 = 0;
         auto Tie() const {
-            return std::tie(version, cull, primitive, framebufferFormat, colorAttachmentCount, constantNormal,
-                            constantUv, constantColor, transparent, wireframe, packed0, packed1);
+            return std::tie(version, cull, vertexFormatId, primitiveType, framebufferFormat, colorAttachmentCount,
+                            transparent, wireframe, packed0, packed1);
         }
         bool operator<(const PipelineKey &other) const { return Tie() < other.Tie(); }
     };
@@ -150,18 +149,19 @@ class SceneShaderForwardClustered {
         bool IsOpaque() const;
         // The material's cull mode for this variant (get_cull_mode_from_cull_variant).
         CullMode CullModeFor(CullVariant variant) const;
-        // The surface's vertex buffers this variant reads, in the order its pipelines bind them
-        // (mesh_surface_get_vertex_arrays_and_format with the variant's input mask).
-        std::vector<BufferId> VertexStreams(PipelineVersion version, const MeshStorage::Surface &surface) const;
-        // The vertex format of those streams (mesh_surface_get_vertex_format: the device keeps one per description).
-        VertexFormatId VertexFormat(PipelineVersion version, bool constantNormal, bool constantUv,
-                                    bool constantColor) const;
+        // get_vertex_input_mask: the vertex inputs the variant's shader reads (the mesh storage makes a vertex array
+        // and format for them), cached per variant.
+        std::uint64_t GetVertexInputMask(PipelineVersion pipelineVersion);
         // The pipeline for key, made the first time (none when the device refuses it).
         RenderPipelineId Pipeline(const PipelineKey &key);
 
       private:
         void ClearPipelines();
+        void ClearVertexInputMaskCache();
         std::map<PipelineKey, RenderPipelineId> m_Pipelines;
+        // Vertex input masks require knowledge of the shader. Since querying the shader can be expensive due to high
+        // contention and the necessary mutex, we cache the result instead.
+        std::atomic<std::uint64_t> m_VertexInputMasks[PIPELINE_VERSION_MAX] = {};
     };
 
     struct MaterialData : public MaterialStorage::MaterialData {

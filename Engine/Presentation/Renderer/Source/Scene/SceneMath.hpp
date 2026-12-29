@@ -28,25 +28,32 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/projection.cpp, core/math/vector3.cpp, core/math/color.h, servers/rendering/renderer_rd/storage_rd/material_storage.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/projection.cpp, core/math/vector3.cpp, core/math/basis.cpp, core/math/transform_3d.h, core/math/math_funcs.h, core/math/color.h, servers/rendering/renderer_rd/storage_rd/material_storage.h; rewritten in Runic types.
 // The math the scene renderer takes from Godot (REN-3), on Runic's Math types: Godot's Projection functions the
 // renderer calls (perspective, orthogonal, depth correction, the light bias and atlas matrices, the z planes, the fov),
-// the octahedral normal encoding of its meshes, the store_* functions that lay matrices out for its shaders, and the
-// Vogel disk of its shadow kernels.
+// the octahedral normal encoding of its meshes and its decoding, the Basis axis-angle functions its mesh packing calls,
+// Transform3D's box transform its mesh storage calls, the store_* functions that lay matrices out for its shaders, and
+// the Vogel disk of its shadow kernels.
 //
 // A Godot Transform3D is a Math::Mat4 here (an affine matrix, column-major: columns 0..2 the basis
 // columns, column 3 the origin); Godot's basis.rows[r][c] is m[c][r]. A Godot Projection is a
 // Math::Mat4 with the same columns. These belong in Math when another module needs them (reported
 // in ARCHITECTURE.md); REN-3 keeps them private to the Renderer.
 
+#include "AABB.hpp"
+#include "Basis.hpp"
 #include "Color.hpp"
 #include "Frustum.hpp"
 #include "Math.hpp"
 #include "Rect.hpp"
 
+#include "Device/ErrorChecks.hpp"
+
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <format>
 
 namespace Runic::Renderer::Detail {
 
@@ -165,6 +172,13 @@ inline std::array<Math::Vec3, kFrustumCornerCount> Endpoints(const Math::Mat4 &p
     return corners;
 }
 
+// ---- Math (math_funcs.h) ----------------------------------------------------------------------
+
+// Math::lerp: from + (to - from) * weight, Godot's rounding (GLM's mix rounds differently).
+template <typename T, typename W> constexpr T Lerp(const T &from, const T &to, W weight) {
+    return from + (to - from) * weight;
+}
+
 // ---- Vector3 ----------------------------------------------------------------------------------
 
 // octahedron_encode: a unit vector to 0..1 octahedral coordinates.
@@ -188,6 +202,180 @@ inline Math::Vec2 OctahedronTangentEncode(const Math::Vec3 &tangent, float sign)
     res.y = res.y * kHalf + kHalf;
     res.y = sign >= 0.0f ? res.y : 1.0f - res.y;
     return res;
+}
+
+// octahedron_decode: 0..1 octahedral coordinates back to a unit vector.
+inline Math::Vec3 OctahedronDecode(const Math::Vec2 &oct) {
+    const Math::Vec2 f(oct.x * 2.0f - 1.0f, oct.y * 2.0f - 1.0f);
+    Math::Vec3 n(f.x, f.y, 1.0f - std::abs(f.x) - std::abs(f.y));
+    const float t = std::clamp(-n.z, 0.0f, 1.0f);
+    n.x += n.x >= 0 ? -t : t;
+    n.y += n.y >= 0 ? -t : t;
+    return Math::Normalize(n);
+}
+
+// octahedron_tangent_decode: the tangent, and the binormal's sign from y's half.
+inline Math::Vec3 OctahedronTangentDecode(const Math::Vec2 &oct, float *sign) {
+    Math::Vec2 octCompressed = oct;
+    octCompressed.y = octCompressed.y * 2 - 1;
+    *sign = octCompressed.y >= 0.0f ? 1.0f : -1.0f;
+    octCompressed.y = std::abs(octCompressed.y);
+    const Math::Vec3 res = OctahedronDecode(octCompressed);
+    return res;
+}
+
+// ---- Basis ------------------------------------------------------------------------------------
+
+// Godot's Math::SQRT12 (the square root of one half).
+inline constexpr float kSqrt12 = 0.7071067811865475244008443621048490f;
+// Godot's UNIT_EPSILON: how far from 1 a length may be and still count as normalized.
+inline constexpr float kUnitEpsilon = 0.001f;
+
+// Basis::is_diagonal.
+inline bool IsDiagonal(const Math::Basis &basis) {
+    return Math::IsZeroApprox(basis.rows[0][1]) && Math::IsZeroApprox(basis.rows[0][2]) &&
+           Math::IsZeroApprox(basis.rows[1][0]) && Math::IsZeroApprox(basis.rows[1][2]) &&
+           Math::IsZeroApprox(basis.rows[2][0]) && Math::IsZeroApprox(basis.rows[2][1]);
+}
+
+// Basis::get_axis_angle: the axis and angle of a rotation (a scaled basis is a valid input, as Godot says).
+inline void GetAxisAngle(const Math::Basis &basis, Math::Vec3 &axis, float &angle) {
+    const auto &rows = basis.rows;
+    float x, y, z; // Variables for result.
+    if (Math::IsZeroApprox(rows[0][1] - rows[1][0]) && Math::IsZeroApprox(rows[0][2] - rows[2][0]) &&
+        Math::IsZeroApprox(rows[1][2] - rows[2][1])) {
+        // Singularity found.
+        // First check for identity matrix which must have +1 for all terms in leading diagonal and zero in other terms.
+        if (IsDiagonal(basis) && (std::abs(rows[0][0] + rows[1][1] + rows[2][2] - 3) < 3 * Math::kEpsilon)) {
+            // This singularity is identity matrix so angle = 0.
+            axis = Math::Vec3(0, 1, 0);
+            angle = 0;
+            return;
+        }
+        // Otherwise this singularity is angle = 180.
+        const float xx = (rows[0][0] + 1) / 2;
+        const float yy = (rows[1][1] + 1) / 2;
+        const float zz = (rows[2][2] + 1) / 2;
+        const float xy = (rows[0][1] + rows[1][0]) / 4;
+        const float xz = (rows[0][2] + rows[2][0]) / 4;
+        const float yz = (rows[1][2] + rows[2][1]) / 4;
+
+        if ((xx > yy) && (xx > zz)) { // rows[0][0] is the largest diagonal term.
+            if (xx < Math::kEpsilon) {
+                x = 0;
+                y = kSqrt12;
+                z = kSqrt12;
+            } else {
+                x = std::sqrt(xx);
+                y = xy / x;
+                z = xz / x;
+            }
+        } else if (yy > zz) { // rows[1][1] is the largest diagonal term.
+            if (yy < Math::kEpsilon) {
+                x = kSqrt12;
+                y = 0;
+                z = kSqrt12;
+            } else {
+                y = std::sqrt(yy);
+                x = xy / y;
+                z = yz / y;
+            }
+        } else { // rows[2][2] is the largest diagonal term so base result on this.
+            if (zz < Math::kEpsilon) {
+                x = kSqrt12;
+                y = kSqrt12;
+                z = 0;
+            } else {
+                z = std::sqrt(zz);
+                x = xz / z;
+                y = yz / z;
+            }
+        }
+        axis = Math::Vec3(x, y, z);
+        angle = Math::kPi;
+        return;
+    }
+    // As we have reached here there are no singularities so we can handle normally.
+    double s = std::sqrt((rows[2][1] - rows[1][2]) * (rows[2][1] - rows[1][2]) +
+                         (rows[0][2] - rows[2][0]) * (rows[0][2] - rows[2][0]) +
+                         (rows[1][0] - rows[0][1]) * (rows[1][0] - rows[0][1])); // Used to normalize.
+
+    if (std::abs(s) < Math::kEpsilon) {
+        // Prevent divide by zero, should not happen if matrix is orthogonal and should be caught by singularity test
+        // above.
+        s = 1;
+    }
+
+    x = float((rows[2][1] - rows[1][2]) / s);
+    y = float((rows[0][2] - rows[2][0]) / s);
+    z = float((rows[1][0] - rows[0][1]) / s);
+
+    axis = Math::Vec3(x, y, z);
+    // acos does clamping (Godot's Math::acos clamps its argument to -1..1).
+    angle = std::acos(std::clamp((rows[0][0] + rows[1][1] + rows[2][2] - 1) / 2, -1.0f, 1.0f));
+}
+
+// Basis(axis, angle), Basis::set_axis_angle: the rotation about a normalized axis. Godot's MATH_CHECKS test of the
+// axis runs in every build (D27): an axis that is not normalized logs Godot's error and gives the identity, as a failed
+// check leaves Godot's default basis.
+inline Math::Basis BasisFromAxisAngle(const Math::Vec3 &axis, float angle) {
+    constexpr const char *kErrorArea = "scene math";
+    Math::Basis basis;
+    RUNIC_ERR_FAIL_COND_V_MSG(!Math::IsEqualApprox(Math::LengthSquared(axis), 1.0f, kUnitEpsilon), basis,
+                              std::format("The axis Vector3 ({}, {}, {}) must be normalized.", axis.x, axis.y, axis.z));
+    auto &rows = basis.rows;
+    const Math::Vec3 axisSq(axis.x * axis.x, axis.y * axis.y, axis.z * axis.z);
+    const float cosine = std::cos(angle);
+    rows[0][0] = axisSq.x + cosine * (1.0f - axisSq.x);
+    rows[1][1] = axisSq.y + cosine * (1.0f - axisSq.y);
+    rows[2][2] = axisSq.z + cosine * (1.0f - axisSq.z);
+
+    const float sine = std::sin(angle);
+    const float t = 1 - cosine;
+
+    float xyzt = axis.x * axis.y * t;
+    float zyxs = axis.z * sine;
+    rows[0][1] = xyzt - zyxs;
+    rows[1][0] = xyzt + zyxs;
+
+    xyzt = axis.x * axis.z * t;
+    zyxs = axis.y * sine;
+    rows[0][2] = xyzt + zyxs;
+    rows[2][0] = xyzt - zyxs;
+
+    xyzt = axis.y * axis.z * t;
+    zyxs = axis.x * sine;
+    rows[1][2] = xyzt - zyxs;
+    rows[2][1] = xyzt + zyxs;
+    return basis;
+}
+
+// ---- Transform3D ------------------------------------------------------------------------------
+
+// Transform3D::xform(const AABB &): the bounds of a box under a transform given as Godot's basis rows and origin.
+inline Math::AABB XformAabb(const Math::Basis &basis, const Math::Vec3 &origin, const Math::AABB &aabb) {
+    /* https://dev.theomader.com/transform-bounding-boxes/ */
+    const Math::Vec3 min = aabb.position;
+    const Math::Vec3 max = aabb.position + aabb.size;
+    Math::Vec3 tmin, tmax;
+    for (int i = 0; i < 3; i++) {
+        tmin[i] = tmax[i] = origin[i];
+        for (int j = 0; j < 3; j++) {
+            const float e = basis.rows[i][j] * min[j];
+            const float f = basis.rows[i][j] * max[j];
+            if (e < f) {
+                tmin[i] += e;
+                tmax[i] += f;
+            } else {
+                tmin[i] += f;
+                tmax[i] += e;
+            }
+        }
+    }
+    Math::AABB rAabb;
+    rAabb.position = tmin;
+    rAabb.size = tmax - tmin;
+    return rAabb;
 }
 
 // Color::srgb_to_linear on one channel, in Godot's arithmetic (Color.hpp).

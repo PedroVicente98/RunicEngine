@@ -322,6 +322,10 @@ constexpr bool kTransparentElements = true;
 constexpr float kUnitAabbSize = 1.0f; // uncompressed vertices: the unit box
 constexpr std::uint32_t kNoUvOffset = 0;
 constexpr std::uint32_t kNoMotionVectors = 0;    // no multimesh motion vector offsets
+// The surface's vertex array without the previous frame's inputs, with the device's own point size, at LOD 0.
+constexpr bool kNoMotionVectorInputs = false;
+constexpr bool kNoPointSizeEmulation = false;
+constexpr std::uint32_t kBaseLod = 0;
 const Math::Vec3 kLightBasisZ{0.0f, 0.0f, 1.0f}; // a light shines along its basis' -Z; the shader takes +Z
 
 // Buffer sizes: the scene's storage buffers Stage A fills with nothing.
@@ -535,8 +539,9 @@ struct RenderForwardClustered::Impl {
 };
 
 RenderForwardClustered::RenderForwardClustered(RenderDevice &device, TextureStorage &textures,
-                                               MaterialStorage &materials, SceneShaderForwardClustered &sceneShader)
-    : m_Device(device), m_Textures(textures), m_Materials(materials), m_SceneShader(sceneShader),
+                                               MaterialStorage &materials, MeshStorage &meshes,
+                                               SceneShaderForwardClustered &sceneShader)
+    : m_Device(device), m_Textures(textures), m_Materials(materials), m_Meshes(meshes), m_SceneShader(sceneShader),
       m_Impl(std::make_unique<Impl>()) {}
 
 RenderForwardClustered::~RenderForwardClustered() {
@@ -1048,7 +1053,7 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
     return static_cast<bool>(pass.renderPassSet);
 }
 
-// _render_list_template: each element with its pipeline, sets, vertex streams and instance index.
+// _render_list_template: each element with its pipeline, sets, vertex array and instance index.
 void RenderForwardClustered::DrawList(const Pass &pass, const std::vector<RenderSurface> &surfaces, std::size_t first,
                                       std::size_t count, SceneShader::PipelineVersion version, bool reverseCull,
                                       FramebufferFormatId format, bool transparent) {
@@ -1070,10 +1075,15 @@ void RenderForwardClustered::DrawList(const Pass &pass, const std::vector<Render
         key.framebufferFormat = format;
         key.colorAttachmentCount = version == SceneShader::PIPELINE_VERSION_COLOR_PASS ? kColorPassColorAttachments
                                                                                        : kDepthPassColorAttachments;
-        key.constantNormal = element.surface->constantNormal;
-        key.constantUv = element.surface->constantUv;
-        key.constantColor = element.surface->constantColor;
-        key.primitive = element.surface->primitive;
+        key.primitiveType = m_Meshes.MeshSurfaceGetPrimitive(element.surface);
+        // The surface's vertex array and format for the inputs the variant reads; motion vectors and the point size
+        // emulation come with the rest of the pass (step 6), the mesh instances with checkpoint 6.
+        VertexArrayId vertexArrayRd;
+        VertexFormatId vertexFormat = kInvalidFormatId;
+        const std::uint64_t inputMask = shader.GetVertexInputMask(version);
+        m_Meshes.MeshSurfaceGetVertexArraysAndFormat(element.surface, inputMask, kNoMotionVectorInputs,
+                                                     kNoPointSizeEmulation, vertexArrayRd, vertexFormat);
+        key.vertexFormatId = vertexFormat;
         key.transparent = transparent;
         key.wireframe = m_Wireframe;
         key.packed0 = kBaseSpecialization;
@@ -1091,28 +1101,33 @@ void RenderForwardClustered::DrawList(const Pass &pass, const std::vector<Render
             m_Device.DrawListBindUniformSet(m_CurrentList, element.material->uniformSet,
                                             SceneShader::kMaterialUniformSet);
         }
-        const std::vector<BufferId> streams = shader.VertexStreams(version, *element.surface);
-        const VertexFormatId vertexFormat = shader.VertexFormat(
-            version, element.surface->constantNormal, element.surface->constantUv, element.surface->constantColor);
-        m_Device.DrawListBindVertexBuffersFormat(m_CurrentList, vertexFormat, element.surface->vertexCount, streams);
+        // The LODs (mesh_surface_get_lod) come with the rest of the pass (step 6): the surface's own indices.
+        const IndexArrayId indexArrayRd = m_Meshes.MeshSurfaceGetIndexArray(element.surface, kBaseLod);
+        m_Device.DrawListBindVertexArray(m_CurrentList, vertexArrayRd);
+        if (indexArrayRd.IsValid()) {
+            m_Device.DrawListBindIndexArray(m_CurrentList, indexArrayRd);
+        }
         const DrawCallPushConstant push{std::uint32_t(i), kNoUvOffset, kNoMotionVectors, kNoMotionVectors};
         m_Device.DrawListSetPushConstant(m_CurrentList, &push, sizeof(push));
-        if (element.surface->indexArray) {
-            m_Device.DrawListBindIndexArray(m_CurrentList, element.surface->indexArray);
-            m_Device.DrawListDraw(m_CurrentList, kUseIndices);
-        } else {
-            m_Device.DrawListDraw(m_CurrentList, kNoIndices);
-        }
+        m_Device.DrawListDraw(m_CurrentList, indexArrayRd.IsValid());
     }
 }
 
+std::uint32_t RenderForwardClustered::IndicesToPrimitives(RSE::PrimitiveType primitive, std::uint32_t indices) {
+    static const std::uint32_t divisor[RSE::PRIMITIVE_MAX] = {1, 2, 1, 3, 1};
+    static const std::uint32_t subtractor[RSE::PRIMITIVE_MAX] = {0, 0, 1, 0, 2};
+    return (indices - subtractor[primitive]) / divisor[primitive];
+}
+
 // _fill_instance_data and _fill_render_list's render info: each element of a list is an object and a
-// draw call (Stage A repeats none), and its surface's primitives.
-static void CountRenderInfo(const std::vector<RenderSurface> &surfaces, RenderInfo &info) {
+// draw call (Stage A repeats none), and its surface's primitives (the vertices it draws, as primitives).
+static void CountRenderInfo(MeshStorage &meshes, const std::vector<RenderSurface> &surfaces, RenderInfo &info) {
     info.objects += std::uint32_t(surfaces.size());
     info.drawCalls += std::uint32_t(surfaces.size());
     for (const RenderSurface &surface : surfaces) {
-        info.primitives += MeshStorage::PrimitiveCount(*surface.surface);
+        std::uint32_t toDraw = meshes.MeshSurfaceGetVerticesDrawnCount(surface.surface);
+        toDraw = RenderForwardClustered::IndicesToPrimitives(meshes.MeshSurfaceGetPrimitive(surface.surface), toDraw);
+        info.primitives += toDraw;
     }
 }
 
@@ -1174,7 +1189,7 @@ void RenderForwardClustered::Render(const RenderData &data, Core::Rid renderTarg
             continue;
         }
         stats.shadowCasters += std::uint32_t(shadow.casters.size());
-        CountRenderInfo(shadow.casters, stats.shadow);
+        CountRenderInfo(m_Meshes, shadow.casters, stats.shadow);
         // _render_shadow_end: DRAW_CLEAR_DEPTH over the light's rectangle of the atlas.
         m_CurrentList = m_Device.DrawListBegin(d.directionalShadowFramebuffer, DrawFlags::ClearDepth, {}, kReversedZFar,
                                                kDefaultClearStencil, shadow.atlasRect.ToRect());
@@ -1194,8 +1209,8 @@ void RenderForwardClustered::Render(const RenderData &data, Core::Rid renderTarg
     scene.environment = &data.environment;
     scene.directionalShadowPixelSize = Math::Vec2(1.0f / float(SceneCull::kDirectionalShadowSize));
     scene.unshaded = mode == ViewMode::Unshaded;
-    CountRenderInfo(opaque, stats.visible);
-    CountRenderInfo(alpha, stats.visible);
+    CountRenderInfo(m_Meshes, opaque, stats.visible);
+    CountRenderInfo(m_Meshes, alpha, stats.visible);
 
     // The depth prepass.
     scene.directionalLightCount = 0;

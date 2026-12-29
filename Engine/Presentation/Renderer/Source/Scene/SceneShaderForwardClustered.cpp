@@ -363,6 +363,7 @@ void SceneShaderForwardClustered::ShaderData::SetCode(const std::string &inCode)
     code = inCode;
     uboSize = 0;
     uniforms.clear();
+    ClearVertexInputMaskCache();
     diagnostic = ShaderDiagnostic{};
 
     if (code.empty()) {
@@ -676,8 +677,18 @@ RenderPipelineId SceneShaderForwardClustered::ShaderData::Pipeline(const Pipelin
         depthStencil.enableDepthWrite = false;
         blend.attachments.assign(key.colorAttachmentCount, PipelineColorBlendState::Attachment{});
     }
-    const VertexFormatId vertexFormat =
-        VertexFormat(key.version, key.constantNormal, key.constantUv, key.constantColor);
+    // Godot's primitive_rd_table; a shader that writes POINT_SIZE draws points (emulate_point_size, for a device
+    // without the point size, comes with the rest of the scene shader, checkpoint 1's step 6).
+    constexpr PrimitiveTopology kPrimitiveRdTable[RSE::PRIMITIVE_MAX] = {
+        PrimitiveTopology::Points,    PrimitiveTopology::Lines,         PrimitiveTopology::LineStrip,
+        PrimitiveTopology::Triangles, PrimitiveTopology::TriangleStrip,
+    };
+    PrimitiveTopology primitiveRd;
+    if (usesPointSize) {
+        primitiveRd = PrimitiveTopology::Points;
+    } else {
+        primitiveRd = kPrimitiveRdTable[key.primitiveType];
+    }
     const auto intConstant = [](std::uint32_t constantId, std::uint32_t value) {
         PipelineSpecializationConstant constant;
         constant.type = SpecializationConstantType::Int;
@@ -693,7 +704,7 @@ RenderPipelineId SceneShaderForwardClustered::ShaderData::Pipeline(const Pipelin
     const std::vector<PipelineSpecializationConstant> specializationConstants = {
         intConstant(kPacked0ConstantId, key.packed0), intConstant(kPacked1ConstantId, key.packed1), emulatePointSize};
     const RenderPipelineId pipeline = device.RenderPipelineCreate(
-        shader, key.framebufferFormat, vertexFormat, key.primitive, rasterization, PipelineMultisampleState(),
+        shader, key.framebufferFormat, key.vertexFormatId, primitiveRd, rasterization, PipelineMultisampleState(),
         depthStencil, blend, PipelineDynamicState::None, kFirstPass, specializationConstants);
     if (pipeline) {
         device.SetResourceName(pipeline, std::format("scene {} pipeline", kVariantNames[key.version]));
@@ -702,41 +713,24 @@ RenderPipelineId SceneShaderForwardClustered::ShaderData::Pipeline(const Pipelin
     return pipeline;
 }
 
-// The vertex format the surface gives, trimmed to the inputs this variant reads; the streams kept are bound in order
-// (VertexStreams).
-VertexFormatId SceneShaderForwardClustered::ShaderData::VertexFormat(PipelineVersion version, bool constantNormal,
-                                                                     bool constantUv, bool constantColor) const {
-    MeshStorage::Surface surface;
-    surface.constantNormal = constantNormal;
-    surface.constantUv = constantUv;
-    surface.constantColor = constantColor;
-    const std::uint64_t mask = device.ShaderGetVertexInputAttributeMask(Shader(version));
-    std::vector<VertexAttribute> attributes;
-    for (const VertexAttribute &attribute : MeshStorage::SurfaceAttributes(surface)) {
-        if ((mask >> attribute.location) & 1u) {
-            VertexAttribute kept = attribute;
-            kept.binding = std::uint32_t(attributes.size());
-            attributes.push_back(kept);
-        }
+void SceneShaderForwardClustered::ShaderData::ClearVertexInputMaskCache() {
+    for (std::uint32_t i = 0; i < PIPELINE_VERSION_MAX; i++) {
+        m_VertexInputMasks[i].store(0);
     }
-    return device.VertexFormatCreate(attributes);
 }
 
-std::vector<BufferId>
-SceneShaderForwardClustered::ShaderData::VertexStreams(PipelineVersion version,
-                                                       const MeshStorage::Surface &surface) const {
-    const std::uint64_t mask = device.ShaderGetVertexInputAttributeMask(Shader(version));
-    std::vector<BufferId> streams;
-    const std::pair<std::uint32_t, BufferId> all[] = {{MeshStorage::kVertexLocation, surface.positions},
-                                                      {MeshStorage::kNormalTangentLocation, surface.normalTangents},
-                                                      {MeshStorage::kUvLocation, surface.uvs},
-                                                      {MeshStorage::kColorLocation, surface.colors}};
-    for (const auto &[location, buffer] : all) {
-        if ((mask >> location) & 1u) {
-            streams.push_back(buffer);
-        }
+std::uint64_t SceneShaderForwardClustered::ShaderData::GetVertexInputMask(PipelineVersion pipelineVersion) {
+    // Godot's shader version also holds the color pass flags and the ubershader, which come with step 6.
+    std::uint64_t inputMask = m_VertexInputMasks[pipelineVersion].load(std::memory_order_relaxed);
+    if (inputMask == 0) {
+        const ShaderId shaderRid = Shader(pipelineVersion);
+        RUNIC_ERR_FAIL_COND_V(shaderRid.IsNull(), 0);
+
+        inputMask = device.ShaderGetVertexInputAttributeMask(shaderRid);
+        m_VertexInputMasks[pipelineVersion].store(inputMask, std::memory_order_relaxed);
     }
-    return streams;
+
+    return inputMask;
 }
 
 // ---- MaterialData ----------------------------------------------------------------------------------

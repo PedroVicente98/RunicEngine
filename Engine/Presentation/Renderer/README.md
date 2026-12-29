@@ -107,10 +107,14 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Storage/InstanceUniforms.hpp`, `.cpp` | `servers/rendering/instance_uniforms.h`, `.cpp` |
 | `Source/Storage/VariantConverters.hpp` | `servers/rendering/storage/variant_converters.h` |
 | `Source/Storage/SelfList.hpp` | `core/templates/self_list.h` |
-| `Source/Storage/MeshStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp`, `servers/rendering/rendering_server.cpp` |
-| `Source/Scene/SceneMath.hpp` | `core/math/projection.cpp`, `core/math/vector3.cpp`, `core/math/color.h` (`srgb_to_linear`), `servers/rendering/renderer_rd/storage_rd/material_storage.h` |
+| `Source/Storage/MeshStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/mesh_storage.h`, `.cpp` (since REN-6 checkpoint 1, step 5, part 6; the skeletons and mesh instances in checkpoint 6) |
+| `Source/Storage/RendererMeshStorage.hpp`, `.cpp` | `servers/rendering/storage/mesh_storage.h`, `.cpp` (the multimesh physics interpolation), `core/error/error_macros.cpp` (its warning) |
+| `Source/Storage/SurfaceArrays.hpp`, `.cpp` | `servers/rendering/rendering_server.cpp` (the surface packing), `servers/rendering/rendering_server_types.h` (`SurfaceData`, `MeshInfo`) |
+| `Source/Storage/Utilities.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/utilities.h`, `.cpp` |
+| `Source/Scene/TransformInterpolator.hpp`, `.cpp` | `core/math/transform_interpolator.h`, `.cpp` |
+| `Source/Scene/SceneMath.hpp` | `core/math/projection.cpp`, `core/math/vector3.cpp` (the octahedral decoders too), `core/math/basis.cpp` (the axis and angle), `core/math/transform_3d.h` (`xform(AABB)`), `core/math/math_funcs.h` (`lerp`), `core/math/color.h` (`srgb_to_linear`), `servers/rendering/renderer_rd/storage_rd/material_storage.h` |
 | `Source/Scene/SceneCull.hpp`, `.cpp` | `servers/rendering/renderer_scene_cull.cpp`, `servers/rendering/renderer_rd/storage_rd/light_storage.cpp` |
 | `Source/Scene/SceneShaderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp` |
-| `Source/Scene/DebugLayerRenderer.hpp`, `.cpp` | `scene/resources/material.cpp` (the code BaseMaterial3D writes for the gizmo and label materials); the upload is Runic's |
+| `Source/Scene/DebugLayerRenderer.hpp`, `.cpp` | `scene/resources/material.cpp` (the code BaseMaterial3D writes for the gizmo and label materials), `scene/resources/immediate_mesh.cpp` (`surface_end`'s packing of a stream); the streams from Core's DebugGeometry are Runic's |
 | `Source/Scene/ScreenBlit.hpp`, `.cpp` | `servers/rendering/renderer_rd/renderer_compositor_rd.cpp` |
 | `Source/Scene/RenderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp`, `storage_rd/render_scene_data_rd.cpp`, `storage_rd/light_storage.cpp`, `effects/tone_mapper.cpp` (under `servers/rendering/renderer_rd/`) |

@@ -38,9 +38,11 @@
 // SceneCull (RendererSceneCull's part).
 
 #include "RenderDevice.hpp"
+#include "RenderingServerEnums.hpp"
 #include "Scene/SceneCull.hpp"
 #include "Scene/SceneShaderForwardClustered.hpp"
 #include "Storage/MaterialStorage.hpp"
+#include "Storage/MeshStorage.hpp"
 #include "Storage/TextureStorage.hpp"
 
 #include <cstdint>
@@ -52,7 +54,7 @@ namespace Runic::Renderer::Detail {
 class RenderForwardClustered {
   public:
     RenderForwardClustered(RenderDevice &device, TextureStorage &textures, MaterialStorage &materials,
-                           SceneShaderForwardClustered &sceneShader);
+                           MeshStorage &meshes, SceneShaderForwardClustered &sceneShader);
     ~RenderForwardClustered();
     RenderForwardClustered(const RenderForwardClustered &) = delete;
     RenderForwardClustered &operator=(const RenderForwardClustered &) = delete;
@@ -69,6 +71,9 @@ class RenderForwardClustered {
 
     // Drops the render buffers made for a render target (it is going away).
     void ForgetRenderTarget(Core::Rid renderTarget);
+
+    // _indices_to_primitives: the primitives a surface's indices (or vertices) draw.
+    static std::uint32_t IndicesToPrimitives(RSE::PrimitiveType primitive, std::uint32_t indices);
 
   private:
     struct Pass;
@@ -88,6 +93,7 @@ class RenderForwardClustered {
     RenderDevice &m_Device;
     TextureStorage &m_Textures;
     MaterialStorage &m_Materials;
+    MeshStorage &m_Meshes;
     SceneShaderForwardClustered &m_SceneShader;
 
     DrawListId m_CurrentList; // the list being recorded (the device has one open at a time)

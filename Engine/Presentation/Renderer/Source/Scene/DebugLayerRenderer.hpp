@@ -29,12 +29,14 @@
 /**************************************************************************/
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), scene/resources/material.cpp; rewritten in Runic types.
 // The scene renderer's debug layer (REN-4): Core's DebugGeometry drawn as Godot draws its editor gizmos. Each batch's
-// lines and triangles are one surface each, with one vertex buffer per batch and primitive refilled every frame
-// (positions and packed colors uploaded as Core wrote them); text becomes billboarded quads of an 8×8 bitmap font at
-// a constant size on screen (font8x8 stands in for the MSDF labels until UI-2); a cached debug mesh is uploaded when
-// the library's revision changes and drawn once per instance. The materials are the code StandardMaterial3D writes
-// for a gizmo (unshaded, the sRGB vertex color as albedo, alpha blending, both faces), the overlay batch's without the
-// depth test and with a higher render priority. Every element goes to the alpha pass.
+// lines and triangles are a mesh of the mesh storage with one surface, made each frame as Godot's ImmediateMesh makes
+// its surface (positions as floats, Core's packed colors as RGBA8 attributes), rewritten in place while its vertex
+// count stays (mesh_surface_update_vertex_region and its attribute twin); text becomes billboarded quads of an 8×8
+// bitmap font at a constant size on screen (font8x8 stands in for the MSDF labels until UI-2); a cached debug mesh is
+// a mesh with a surface per primitive, made when the library's revision changes and drawn once per instance. The
+// materials are the code StandardMaterial3D writes for a gizmo (unshaded, the sRGB vertex color as albedo, alpha
+// blending, both faces), the overlay batch's without the depth test and with a higher render priority. Every element
+// goes to the alpha pass.
 
 #pragma once
 
@@ -58,8 +60,8 @@ namespace Runic::Renderer::Detail {
 
 class DebugLayerRenderer {
   public:
-    DebugLayerRenderer(RenderDevice &device, SceneShaderForwardClustered &sceneShader, MaterialStorage &materials,
-                       TextureStorage &textures, MeshStorage &meshes);
+    DebugLayerRenderer(SceneShaderForwardClustered &sceneShader, MaterialStorage &materials, TextureStorage &textures,
+                       MeshStorage &meshes);
     ~DebugLayerRenderer();
     DebugLayerRenderer(const DebugLayerRenderer &) = delete;
     DebugLayerRenderer &operator=(const DebugLayerRenderer &) = delete;
@@ -83,8 +85,8 @@ class DebugLayerRenderer {
         std::vector<Math::Vec2> uvs; // text only
     };
     struct GpuStream {
-        MeshStorage::Surface surface;
-        std::uint64_t capacity = 0; // vertices the buffers hold
+        Core::Rid mesh;                // the mesh storage's, allocated on the stream's first frame
+        std::uint32_t vertexCount = 0; // its surface's vertices (0: it has no surface)
     };
     struct Text {
         Math::Vec3 position{0.0f};
@@ -94,18 +96,18 @@ class DebugLayerRenderer {
     };
     struct CachedMesh {
         std::uint64_t revision = 0;
-        std::array<MeshStorage::Surface, ::Runic::RenderData::kDebugPrimitiveCount> surfaces{};
+        Core::Rid mesh; // a surface per primitive the entry draws, lines first
+        std::array<std::uint32_t, ::Runic::RenderData::kDebugPrimitiveCount> surfaceIndex{};
         std::array<bool, ::Runic::RenderData::kDebugPrimitiveCount> present{};
     };
     static constexpr std::size_t kBatchCount = ::Runic::RenderData::kDebugBatchCount;
     static constexpr std::size_t kPrimitiveCount = ::Runic::RenderData::kDebugPrimitiveCount;
 
-    bool Upload(GpuStream &gpu, const Stream &stream, bool withUvs);
+    bool Upload(GpuStream &gpu, const Stream &stream, bool withUvs, RSE::PrimitiveType primitive);
     void BuildText(const CameraSpec &camera, Extent target);
     void UpdateCachedMeshes();
-    void FreeSurface(MeshStorage::Surface &surface);
+    void FreeMesh(Core::Rid &mesh);
 
-    RenderDevice &m_Device;
     MaterialStorage &m_Materials;
     TextureStorage &m_Textures;
     MeshStorage &m_Meshes;

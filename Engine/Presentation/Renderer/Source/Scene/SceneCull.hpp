@@ -50,7 +50,7 @@ namespace Runic::Renderer::Detail {
 
 // One surface of one instance, as the render lists hold it.
 struct RenderSurface {
-    const MeshStorage::Surface *surface = nullptr;
+    void *surface = nullptr; // the mesh storage's surface (Godot's GeometryInstanceSurfaceDataCache::surface)
     SceneShaderForwardClustered::MaterialData *material = nullptr;
     Math::Mat4 transform{1.0f};
     bool mirror = false;          // the transform turns the surface inside out (a negative determinant)
@@ -118,7 +118,7 @@ class SceneCull {
         4096; // rendering/lights_and_shadows/directional_shadow/size
 
     struct Instance {
-        const MeshStorage::Mesh *mesh = nullptr;
+        Core::Rid mesh; // the mesh storage's; one it no longer owns draws nothing
         Math::Mat4 transform{1.0f};
         MaterialId materialOverride;
     };
@@ -128,10 +128,10 @@ class SceneCull {
     };
     using MaterialResolver = std::function<SceneShaderForwardClustered::MaterialData *(MaterialId)>;
 
-    // The frame's render data for a camera over a target of size.
-    static RenderData Cull(const std::vector<Instance> &instances, const std::vector<Light> &lights,
-                           const CameraSpec &camera, Extent size, const EnvironmentSpec &environment,
-                           const MaterialResolver &materials);
+    // The frame's render data for a camera over a target of size, the instances' meshes in meshes.
+    static RenderData Cull(MeshStorage &meshes, const std::vector<Instance> &instances,
+                           const std::vector<Light> &lights, const CameraSpec &camera, Extent size,
+                           const EnvironmentSpec &environment, const MaterialResolver &materials);
 
     // Camera3D's projection (keep height): perspective with the vertical fov.
     static Math::Mat4 CameraProjection(const CameraSpec &camera, Extent size);

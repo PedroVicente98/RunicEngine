@@ -180,9 +180,9 @@ Math::Mat4 SceneCull::CameraProjection(const CameraSpec &camera, Extent size) {
     return Perspective(camera.fovDegrees, aspect, camera.zNear, camera.zFar, false);
 }
 
-RenderData SceneCull::Cull(const std::vector<Instance> &instances, const std::vector<Light> &lights,
-                           const CameraSpec &camera, Extent size, const EnvironmentSpec &environment,
-                           const MaterialResolver &materials) {
+RenderData SceneCull::Cull(MeshStorage &meshes, const std::vector<Instance> &instances,
+                           const std::vector<Light> &lights, const CameraSpec &camera, Extent size,
+                           const EnvironmentSpec &environment, const MaterialResolver &materials) {
     RenderData data;
     data.size = size;
     data.environment = environment;
@@ -195,17 +195,20 @@ RenderData SceneCull::Cull(const std::vector<Instance> &instances, const std::ve
     // else the default); the opaque ones in out, the others in alpha (none for a shadow pass).
     const Math::Vec3 cameraOrigin(camera.transform[3]);
     std::vector<RenderSurface> *const kShadowPass = nullptr; // a shadow pass has no alpha list
-    auto surfacesOf = [&](const Instance &instance, std::vector<RenderSurface> &out,
+    auto surfacesOf = [&](const Instance &instance, const Math::AABB &aabb, std::vector<RenderSurface> &out,
                           std::vector<RenderSurface> *alpha) {
         const bool shadowPass = alpha == nullptr;
         const Math::Mat4 &t = instance.transform; // the basis's determinant, as a triple product
         const bool mirror = Math::Dot(Math::Cross(Math::Vec3(t[0]), Math::Vec3(t[1])), Math::Vec3(t[2])) < 0.0f;
         const bool nonUniform = NonUniformScale(instance.transform);
         // _fill_render_list: the distance from the camera to the transformed bounds' center.
-        const float depth =
-            Math::Length(TransformedAABB(instance.transform, instance.mesh->aabb).Center() - cameraOrigin);
-        for (const MeshStorage::Surface &surface : instance.mesh->surfaces) {
-            const MaterialId chosen = instance.materialOverride ? instance.materialOverride : surface.material;
+        const float depth = Math::Length(TransformedAABB(instance.transform, aabb).Center() - cameraOrigin);
+        // _geometry_instance_update: the mesh's surfaces and their materials (mesh_get_surface_count_and_materials).
+        std::uint32_t surfaceCount = 0;
+        const Core::Rid *surfaceMaterials = meshes.MeshGetSurfaceCountAndMaterials(instance.mesh, surfaceCount);
+        for (std::uint32_t j = 0; j < surfaceCount; j++) {
+            const MaterialId chosen =
+                instance.materialOverride ? instance.materialOverride : MaterialId{surfaceMaterials[j].GetId()};
             SceneShaderForwardClustered::MaterialData *material = materials(chosen);
             if (material == nullptr) {
                 material = materials(MaterialId{}); // a freed material: the default one
@@ -213,7 +216,8 @@ RenderData SceneCull::Cull(const std::vector<Instance> &instances, const std::ve
             if (material == nullptr) {
                 continue;
             }
-            const RenderSurface element{&surface, material, instance.transform, mirror, nonUniform, depth};
+            const RenderSurface element{
+                meshes.MeshGetSurface(instance.mesh, j), material, instance.transform, mirror, nonUniform, depth};
             if (!material->shaderData->IsOpaque()) {
                 if (!shadowPass) {
                     alpha->push_back(element);
@@ -227,13 +231,20 @@ RenderData SceneCull::Cull(const std::vector<Instance> &instances, const std::ve
         }
     };
 
-    for (const Instance &instance : instances) {
-        if (instance.mesh == nullptr) {
+    // The instances' bounds (the mesh storage's mesh_get_aabb), none for a mesh the storage no longer owns.
+    std::vector<std::optional<Math::AABB>> bounds(instances.size());
+    for (std::size_t i = 0; i < instances.size(); i++) {
+        if (meshes.OwnsMesh(instances[i].mesh)) {
+            bounds[i] = meshes.MeshGetAabb(instances[i].mesh);
+        }
+    }
+    for (std::size_t i = 0; i < instances.size(); i++) {
+        if (!bounds[i]) {
             continue;
         }
-        if (frustum.Intersects(TransformedAABB(instance.transform, instance.mesh->aabb))) {
+        if (frustum.Intersects(TransformedAABB(instances[i].transform, *bounds[i]))) {
             data.visibleInstances++;
-            surfacesOf(instance, data.opaque, &data.alpha);
+            surfacesOf(instances[i], *bounds[i], data.opaque, &data.alpha);
         } else {
             data.culledInstances++;
         }
@@ -258,10 +269,9 @@ RenderData SceneCull::Cull(const std::vector<Instance> &instances, const std::ve
             const float atlasSize = float(kDirectionalShadowSize);
             shadow.atlasRectNorm = {{float(rect.position.x) / atlasSize, float(rect.position.y) / atlasSize},
                                     {float(rect.size.x) / atlasSize, float(rect.size.y) / atlasSize}};
-            for (const Instance &instance : instances) {
-                if (instance.mesh != nullptr &&
-                    InsidePlanes(TransformedAABB(instance.transform, instance.mesh->aabb), planes)) {
-                    surfacesOf(instance, shadow.casters, kShadowPass);
+            for (std::size_t j = 0; j < instances.size(); j++) {
+                if (bounds[j] && InsidePlanes(TransformedAABB(instances[j].transform, *bounds[j]), planes)) {
+                    surfacesOf(instances[j], *bounds[j], shadow.casters, kShadowPass);
                 }
             }
             light.shadow = std::move(shadow);

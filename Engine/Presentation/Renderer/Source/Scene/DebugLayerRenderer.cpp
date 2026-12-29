@@ -27,15 +27,18 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), scene/resources/material.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), scene/resources/material.cpp, scene/resources/immediate_mesh.cpp; rewritten in Runic types.
 // The debug layer (REN-4): see DebugLayerRenderer.hpp. The material code is what BaseMaterial3D::_update_shader writes
 // for the gizmo and label materials (get_material_for_2d_params); the rest is the Runic side of the upload.
 
 #include "Scene/DebugLayerRenderer.hpp"
 
+#include "Scene/RenderForwardClustered.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <format>
 #include <set>
 #include <span>
@@ -59,11 +62,6 @@ namespace {
 using ::Runic::RenderData::DebugBatch;
 using ::Runic::RenderData::DebugPrimitive;
 using ::Runic::RenderData::PackedColor;
-
-// GPU debug names (tools such as RenderDoc show them).
-constexpr const char *kDebugPositionsName = "debug positions";
-constexpr const char *kDebugColorsName = "debug colors";
-constexpr const char *kDebugUvsName = "debug uvs";
 
 constexpr std::array<const char *, 2> kShapeShaderPaths = {"engine:debug_shapes.gdshader",
                                                            "engine:debug_shapes_overlay.gdshader"};
@@ -141,53 +139,68 @@ constexpr float kGlyphPixels = 16.0f;
 constexpr float kHalf = 0.5f;
 constexpr std::uint32_t kVerticesPerGlyph = 6; // two triangles
 
-constexpr std::uint64_t kMinStreamVertices = 1024;
 constexpr bool kWithUvs = true;
 constexpr bool kWithoutUvs = false;
 
+// A stream's surface, as ImmediateMesh::surface_end packs one with colors (and the text's uvs), without normals.
+constexpr std::uint64_t kStreamFormat =
+    RSE::ARRAY_FORMAT_VERTEX | RSE::ARRAY_FORMAT_COLOR | RSE::ARRAY_FLAG_FORMAT_CURRENT_VERSION;
+constexpr std::uint64_t kTextFormat = kStreamFormat | RSE::ARRAY_FORMAT_TEX_UV;
+constexpr std::uint32_t kStreamSurface = 0; // a stream's mesh has one surface
+constexpr int kRegionStart = 0;             // a region update rewrites the surface's buffers from their start
+
 std::size_t BatchIndex(DebugBatch batch) { return static_cast<std::size_t>(batch); }
 
-PrimitiveTopology TopologyOf(std::size_t primitive) {
-    return primitive == static_cast<std::size_t>(DebugPrimitive::Lines) ? PrimitiveTopology::Lines
-                                                                        : PrimitiveTopology::Triangles;
+RSE::PrimitiveType PrimitiveOf(std::size_t primitive) {
+    return primitive == static_cast<std::size_t>(DebugPrimitive::Lines) ? RSE::PRIMITIVE_LINES
+                                                                        : RSE::PRIMITIVE_TRIANGLES;
 }
 
-// vertex_buffer_create, named for the GPU tools.
-BufferId NamedVertexBuffer(RenderDevice &device, std::uint64_t bytes, std::span<const std::uint8_t> data,
-                           const char *name) {
-    const BufferId buffer = device.VertexBufferCreate(std::uint32_t(bytes), data);
-    if (buffer) {
-        device.SetResourceName(buffer, name);
+// ImmediateMesh::surface_end for Core's vertices: the positions as three floats each; per vertex, its color as RGBA8
+// (Core's packed 0xAABBGGRR is those bytes in memory), then its uv as two floats when there are uvs.
+SurfaceData PackSurface(std::span<const Math::Vec3> positions, std::span<const PackedColor> colors,
+                        std::span<const Math::Vec2> uvs, RSE::PrimitiveType primitive) {
+    const bool usesUvs = !uvs.empty();
+    SurfaceData sd;
+    sd.primitive = primitive;
+    sd.format = usesUvs ? kTextFormat : kStreamFormat;
+    sd.vertexData.resize(positions.size() * sizeof(Math::Vec3));
+    std::memcpy(sd.vertexData.data(), positions.data(), sd.vertexData.size());
+    const std::size_t attributeStride = sizeof(PackedColor) + (usesUvs ? sizeof(Math::Vec2) : 0);
+    sd.attributeData.resize(positions.size() * attributeStride);
+    for (std::size_t i = 0; i < positions.size(); i++) {
+        std::memcpy(&sd.attributeData[i * attributeStride], &colors[i], sizeof(PackedColor));
+        if (usesUvs) {
+            std::memcpy(&sd.attributeData[i * attributeStride + sizeof(PackedColor)], &uvs[i], sizeof(Math::Vec2));
+        }
+        if (i == 0) {
+            sd.aabb = Math::AABB{positions[i], kSmallVec3}; // Must have a bit of size.
+        } else {
+            sd.aabb = sd.aabb.Expanded(positions[i]);
+        }
     }
-    return buffer;
-}
-
-// buffer_update of a whole stream from the buffer's start.
-template <class T> bool UpdateStream(RenderDevice &device, BufferId buffer, const std::vector<T> &values) {
-    return static_cast<bool>(
-        device.BufferUpdate(buffer, kBufferStart, std::uint32_t(values.size() * sizeof(T)), values.data()));
+    sd.vertexCount = std::uint32_t(positions.size());
+    return sd;
 }
 
 } // namespace
 
 // The scene shader is not kept: it must exist (its request functions make the debug materials' data in the storage).
-DebugLayerRenderer::DebugLayerRenderer(RenderDevice &device, SceneShaderForwardClustered & /*sceneShader*/,
-                                       MaterialStorage &materials, TextureStorage &textures, MeshStorage &meshes)
-    : m_Device(device), m_Materials(materials), m_Textures(textures), m_Meshes(meshes) {}
+DebugLayerRenderer::DebugLayerRenderer(SceneShaderForwardClustered & /*sceneShader*/, MaterialStorage &materials,
+                                       TextureStorage &textures, MeshStorage &meshes)
+    : m_Materials(materials), m_Textures(textures), m_Meshes(meshes) {}
 
 DebugLayerRenderer::~DebugLayerRenderer() {
     for (auto &batch : m_GpuStreams) {
         for (GpuStream &stream : batch) {
-            FreeSurface(stream.surface);
+            FreeMesh(stream.mesh);
         }
     }
     for (GpuStream &stream : m_GpuText) {
-        FreeSurface(stream.surface);
+        FreeMesh(stream.mesh);
     }
     for (auto &[id, cached] : m_CachedMeshes) {
-        for (MeshStorage::Surface &surface : cached.surfaces) {
-            FreeSurface(surface);
-        }
+        FreeMesh(cached.mesh);
     }
     for (const auto *rids : {&m_TextMaterials, &m_ShapeMaterials}) {
         for (const Core::Rid material : *rids) {
@@ -208,13 +221,11 @@ DebugLayerRenderer::~DebugLayerRenderer() {
     }
 }
 
-void DebugLayerRenderer::FreeSurface(MeshStorage::Surface &surface) {
-    FreeRidIfValid(m_Device, surface.positions);
-    FreeRidIfValid(m_Device, surface.colors);
-    if (!surface.constantUv) {
-        FreeRidIfValid(m_Device, surface.uvs);
+void DebugLayerRenderer::FreeMesh(Core::Rid &mesh) {
+    if (mesh.IsValid()) {
+        m_Meshes.MeshFree(mesh);
+        mesh = Core::Rid();
     }
-    surface = {};
 }
 
 Core::Result<void> DebugLayerRenderer::Initialize() {
@@ -324,31 +335,32 @@ void DebugLayerRenderer::Set(const ::Runic::RenderData::DebugGeometry &geometry,
     }
 }
 
-bool DebugLayerRenderer::Upload(GpuStream &gpu, const Stream &stream, bool withUvs) {
-    const std::uint64_t count = stream.positions.size();
-    MeshStorage::Surface &surface = gpu.surface;
-    if (gpu.capacity < count) {
-        FreeSurface(surface);
-        gpu.capacity = std::max(count, std::max(gpu.capacity * 2, kMinStreamVertices));
-        surface.positions =
-            NamedVertexBuffer(m_Device, gpu.capacity * MeshStorage::kPositionStride, {}, kDebugPositionsName);
-        surface.colors = NamedVertexBuffer(m_Device, gpu.capacity * MeshStorage::kColorStride, {}, kDebugColorsName);
-        surface.constantUv = !withUvs;
-        surface.uvs = withUvs ? NamedVertexBuffer(m_Device, gpu.capacity * MeshStorage::kUvStride, {}, kDebugUvsName)
-                              : m_Meshes.Defaults().uv;
-    }
-    surface.normalTangents = m_Meshes.Defaults().normalTangent;
-    surface.constantNormal = true;
-    surface.constantColor = false;
-    surface.vertexCount = std::uint32_t(count);
-    if (!surface.positions || !surface.colors || !surface.uvs) {
-        gpu.capacity = 0;
+bool DebugLayerRenderer::Upload(GpuStream &gpu, const Stream &stream, bool withUvs, RSE::PrimitiveType primitive) {
+    if (stream.colors.size() != stream.positions.size() || (withUvs && stream.uvs.size() != stream.positions.size())) {
         return false;
     }
-    // Core's vertices go up as they are: three floats a position, 0xAABBGGRR (RGBA8 in memory) a color.
-    return UpdateStream(m_Device, surface.positions, stream.positions) &&
-           UpdateStream(m_Device, surface.colors, stream.colors) &&
-           (!withUvs || UpdateStream(m_Device, surface.uvs, stream.uvs));
+    const SurfaceData sd =
+        PackSurface(stream.positions, stream.colors,
+                    withUvs ? std::span<const Math::Vec2>(stream.uvs) : std::span<const Math::Vec2>(), primitive);
+    if (gpu.mesh.IsNull()) {
+        gpu.mesh = m_Meshes.MeshAllocate();
+        m_Meshes.MeshInitialize(gpu.mesh);
+    }
+    if (gpu.vertexCount == sd.vertexCount) {
+        // As many vertices as the surface has: its buffers are rewritten in place.
+        m_Meshes.MeshSurfaceUpdateVertexRegion(gpu.mesh, kStreamSurface, kRegionStart, sd.vertexData);
+        m_Meshes.MeshSurfaceUpdateAttributeRegion(gpu.mesh, kStreamSurface, kRegionStart, sd.attributeData);
+        return true;
+    }
+    // ImmediateMesh's clear_surfaces, then surface_end's mesh_add_surface.
+    m_Meshes.MeshClear(gpu.mesh);
+    gpu.vertexCount = 0;
+    m_Meshes.MeshAddSurface(gpu.mesh, sd);
+    if (m_Meshes.MeshGetSurfaceCount(gpu.mesh) == 0) {
+        return false;
+    }
+    gpu.vertexCount = sd.vertexCount;
+    return true;
 }
 
 void DebugLayerRenderer::BuildText(const CameraSpec &camera, Extent target) {
@@ -404,9 +416,7 @@ void DebugLayerRenderer::UpdateCachedMeshes() {
         if (cached.revision == entry.revision && entry.revision != 0) {
             continue;
         }
-        for (MeshStorage::Surface &surface : cached.surfaces) {
-            FreeSurface(surface);
-        }
+        FreeMesh(cached.mesh);
         cached = {};
         cached.revision = entry.revision;
         const std::array<std::pair<const std::vector<Math::Vec3> *, const std::vector<PackedColor> *>, kPrimitiveCount>
@@ -417,19 +427,14 @@ void DebugLayerRenderer::UpdateCachedMeshes() {
             if (positions->empty() || colors->size() != positions->size()) {
                 continue;
             }
-            MeshStorage::Surface &surface = cached.surfaces[primitive];
-            surface.positions = NamedVertexBuffer(m_Device, positions->size() * MeshStorage::kPositionStride,
-                                                  BytesOf(*positions), kDebugPositionsName);
-            surface.colors = NamedVertexBuffer(m_Device, colors->size() * MeshStorage::kColorStride, BytesOf(*colors),
-                                               kDebugColorsName);
-            surface.normalTangents = m_Meshes.Defaults().normalTangent;
-            surface.uvs = m_Meshes.Defaults().uv;
-            surface.constantNormal = true;
-            surface.constantUv = true;
-            surface.constantColor = false;
-            surface.primitive = TopologyOf(primitive);
-            surface.vertexCount = std::uint32_t(positions->size());
-            cached.present[primitive] = surface.positions && surface.colors;
+            if (cached.mesh.IsNull()) {
+                cached.mesh = m_Meshes.MeshAllocate();
+                m_Meshes.MeshInitialize(cached.mesh);
+            }
+            const auto surface = std::uint32_t(m_Meshes.MeshGetSurfaceCount(cached.mesh));
+            m_Meshes.MeshAddSurface(cached.mesh, PackSurface(*positions, *colors, {}, PrimitiveOf(primitive)));
+            cached.surfaceIndex[primitive] = surface;
+            cached.present[primitive] = std::uint32_t(m_Meshes.MeshGetSurfaceCount(cached.mesh)) > surface;
         }
     }
     for (auto it = m_CachedMeshes.begin(); it != m_CachedMeshes.end();) {
@@ -437,19 +442,17 @@ void DebugLayerRenderer::UpdateCachedMeshes() {
             ++it;
             continue;
         }
-        for (MeshStorage::Surface &surface : it->second.surfaces) {
-            FreeSurface(surface);
-        }
+        FreeMesh(it->second.mesh);
         it = m_CachedMeshes.erase(it);
     }
 }
 
 void DebugLayerRenderer::AppendElements(const CameraSpec &camera, Extent target, std::vector<RenderSurface> &alpha,
                                         RenderStats &stats) {
-    auto append = [&](const MeshStorage::Surface &surface, SceneShaderForwardClustered::MaterialData *material,
+    auto append = [&](Core::Rid mesh, std::uint32_t surface, SceneShaderForwardClustered::MaterialData *material,
                       DebugBatch batch, const Math::Mat4 &transform, float depth) {
         RenderSurface element;
-        element.surface = &surface;
+        element.surface = m_Meshes.MeshGetSurface(mesh, surface);
         element.material = material;
         element.transform = transform;
         element.depth = depth;
@@ -457,8 +460,10 @@ void DebugLayerRenderer::AppendElements(const CameraSpec &camera, Extent target,
         alpha.push_back(element);
         stats.debug.objects++;
         stats.debug.drawCalls++;
-        stats.debug.primitives += MeshStorage::PrimitiveCount(surface);
-        stats.debugVertices += surface.vertexCount;
+        stats.debug.primitives +=
+            RenderForwardClustered::IndicesToPrimitives(m_Meshes.MeshSurfaceGetPrimitive(element.surface),
+                                                        m_Meshes.MeshSurfaceGetVerticesDrawnCount(element.surface));
+        stats.debugVertices += m_Meshes.MeshSurfaceGetVertexCount(element.surface);
     };
     const Math::Mat4 identity(1.0f);
 
@@ -467,18 +472,16 @@ void DebugLayerRenderer::AppendElements(const CameraSpec &camera, Extent target,
         for (std::size_t primitive = 0; primitive < kPrimitiveCount; primitive++) {
             const Stream &stream = m_Streams[batch][primitive];
             GpuStream &gpu = m_GpuStreams[batch][primitive];
-            if (stream.positions.empty() || !Upload(gpu, stream, kWithoutUvs)) {
+            if (stream.positions.empty() || !Upload(gpu, stream, kWithoutUvs, PrimitiveOf(primitive))) {
                 continue;
             }
-            // After Upload, which makes the surface again when its buffers grow (Phase A set it before, so a stream's
-            // first frame drew its lines as triangles; Godot's device refuses that draw).
-            gpu.surface.primitive = TopologyOf(primitive);
-            append(gpu.surface, MaterialDataOf(m_ShapeMaterials[batch]), DebugBatch(batch), identity, kBatchDepth);
+            append(gpu.mesh, kStreamSurface, MaterialDataOf(m_ShapeMaterials[batch]), DebugBatch(batch), identity,
+                   kBatchDepth);
         }
         const Stream &text = m_TextStreams[batch];
-        if (!text.positions.empty() && Upload(m_GpuText[batch], text, kWithUvs)) {
-            append(m_GpuText[batch].surface, MaterialDataOf(m_TextMaterials[batch]), DebugBatch(batch), identity,
-                   kBatchDepth);
+        if (!text.positions.empty() && Upload(m_GpuText[batch], text, kWithUvs, RSE::PRIMITIVE_TRIANGLES)) {
+            append(m_GpuText[batch].mesh, kStreamSurface, MaterialDataOf(m_TextMaterials[batch]), DebugBatch(batch),
+                   identity, kBatchDepth);
         }
     }
 
@@ -494,8 +497,8 @@ void DebugLayerRenderer::AppendElements(const CameraSpec &camera, Extent target,
         const float depth = Math::Length(instance.position - origin);
         for (std::size_t primitive = 0; primitive < kPrimitiveCount; primitive++) {
             if (found->second.present[primitive]) {
-                append(found->second.surfaces[primitive], MaterialDataOf(m_ShapeMaterials[BatchIndex(instance.batch)]),
-                       instance.batch, transform, depth);
+                append(found->second.mesh, found->second.surfaceIndex[primitive],
+                       MaterialDataOf(m_ShapeMaterials[BatchIndex(instance.batch)]), instance.batch, transform, depth);
             }
         }
     }
