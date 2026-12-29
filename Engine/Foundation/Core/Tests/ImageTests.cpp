@@ -1,5 +1,6 @@
-// IMP-1, IMP-3: Godot's Image code in Runic types — its format table, levels, conversions, mipmaps, detection, import
-// fixes, resizing and compression to the GPU formats, as of Godot 4.8.
+// IMP-1, IMP-3 (in Core since REN-6 checkpoint 1, step 5): Godot's Image code in Runic types — its format table,
+// levels, conversions, mipmaps, detection, import fixes, resizing, filling, the 3D validation and the codec hooks, as
+// of Godot 4.8. The compressors' tests are the Importer's (ImageCompressTests.cpp), the decompressors' the Renderer's.
 
 #include <gtest/gtest.h>
 
@@ -11,7 +12,7 @@
 
 #include "Image.hpp"
 
-using namespace Runic::Importer;
+using namespace Runic::Core;
 using Runic::Math::Vec4;
 
 namespace {
@@ -37,6 +38,16 @@ struct Rgba {
 };
 
 Rgba Gradient(std::uint32_t x, std::uint32_t y) { return {int(x * 4), int(y * 4), int((x + y) * 2), 255}; }
+
+// A DXT1 image of that size whose blocks are all one colour (color0 pure red, every index 0), made from its bytes.
+Image Dxt1Blocks(std::uint32_t width, std::uint32_t height, bool mipmaps = false) {
+    std::vector<std::uint8_t> blocks(ImageDataSize(width, height, ImageFormat::Dxt1, mipmaps));
+    for (std::size_t i = 0; i < blocks.size(); i += 8) {
+        blocks[i + 0] = 0x00;
+        blocks[i + 1] = 0xf8; // color0 = 0xf800, red
+    }
+    return Image::FromData(width, height, mipmaps, ImageFormat::Dxt1, std::move(blocks)).Value();
+}
 
 } // namespace
 
@@ -167,88 +178,6 @@ TEST(Image, SrgbAndLinearRoundTrip) {
     EXPECT_NEAR(image.PixelAt(30, 30).x, before.x, 3.0f / 255.0f);
 }
 
-TEST(Image, CompressesToTheDesktopFormats) {
-    Image opaque = Make(ImageFormat::Rgba8, [](auto x, auto y) { return Gradient(x, y); });
-    ASSERT_TRUE(opaque.GenerateMipmaps().HasValue());
-    Image dxt1 = opaque;
-    ASSERT_TRUE(dxt1.Compress(CompressMode::S3tc, CompressSource::Srgb).HasValue());
-    EXPECT_EQ(dxt1.Format(), ImageFormat::Dxt1);
-    EXPECT_TRUE(dxt1.HasMipmaps());
-    EXPECT_EQ(dxt1.Pixels().size(), ImageDataSize(64, 64, ImageFormat::Dxt1, true));
-
-    Image blended = Make(ImageFormat::Rgba8, [](auto x, auto y) { return Rgba{int(x), int(y), 5, int(x * 4)}; });
-    ASSERT_TRUE(blended.Compress(CompressMode::S3tc).HasValue());
-    EXPECT_EQ(blended.Format(), ImageFormat::Dxt5);
-    EXPECT_EQ(blended.Pixels().size(), 4096u);
-
-    Image red = Make(ImageFormat::Rgba8, [](auto x, auto) { return Rgba{int(x * 4), 0, 0, 255}; });
-    ASSERT_TRUE(red.Compress(CompressMode::S3tc).HasValue());
-    EXPECT_EQ(red.Format(), ImageFormat::RgtcR);
-
-    Image bc7 = opaque;
-    ASSERT_TRUE(bc7.Compress(CompressMode::Bptc).HasValue());
-    EXPECT_EQ(bc7.Format(), ImageFormat::BptcRgba);
-    EXPECT_EQ(bc7.Pixels().size(), ImageDataSize(64, 64, ImageFormat::BptcRgba, true));
-    // Different pixels make different blocks.
-    std::set<std::uint64_t> blocks;
-    for (std::size_t i = 0; i + 8 <= 4096; i += 16) {
-        std::uint64_t word = 0;
-        for (std::size_t b = 0; b < 8; ++b) {
-            word |= std::uint64_t(bc7.Pixels()[i + b]) << (b * 8);
-        }
-        blocks.insert(word);
-    }
-    EXPECT_GT(blocks.size(), 16u);
-}
-
-TEST(Image, CompressesToTheMobileFormats) {
-    Image opaque = Make(ImageFormat::Rgba8, [](auto x, auto y) { return Gradient(x, y); });
-    Image etc2 = opaque;
-    ASSERT_TRUE(etc2.Compress(CompressMode::Etc2).HasValue());
-    EXPECT_EQ(etc2.Format(), ImageFormat::Etc2Rgb8);
-    EXPECT_EQ(etc2.Pixels().size(), 2048u);
-    Image astc = opaque;
-    ASSERT_TRUE(astc.Compress(CompressMode::Astc, CompressSource::Generic, CompressProfile::MaxQuality).HasValue());
-    EXPECT_EQ(astc.Format(), ImageFormat::Astc4x4);
-    EXPECT_EQ(astc.Pixels().size(), 4096u);
-    Image astc8 = opaque;
-    ASSERT_TRUE(
-        astc8.Compress(CompressMode::Astc, CompressSource::Generic, CompressProfile::MaxCompression).HasValue());
-    EXPECT_EQ(astc8.Format(), ImageFormat::Astc8x8);
-    EXPECT_EQ(astc8.Pixels().size(), 1024u);
-    // 6x6 blocks: 64 is no multiple of 6, so the image grows to 66x66 first (Godot 4.8 resizes, nearest).
-    Image astc6 = opaque;
-    ASSERT_TRUE(astc6.Compress(CompressMode::Astc, CompressSource::Generic, CompressProfile::Compressed).HasValue());
-    EXPECT_EQ(astc6.Format(), ImageFormat::Astc6x6);
-    EXPECT_EQ(astc6.Width(), 66u);
-    EXPECT_EQ(astc6.Pixels().size(), 1936u);
-}
-
-TEST(Image, TheAutomaticAstcProfileFollowsTheChannels) {
-    // Godot 4.8's _pick_profile_from_channels: grey or red alone 8x8, two channels 6x6, colour 4x4.
-    Image grey = Make(ImageFormat::Rgba8, [](auto x, auto) { return Rgba{int(x * 4), int(x * 4), int(x * 4), 255}; });
-    ASSERT_TRUE(grey.Compress(CompressMode::Astc).HasValue());
-    EXPECT_EQ(grey.Format(), ImageFormat::Astc8x8);
-    Image twoChannels = Make(ImageFormat::Rgba8, [](auto x, auto y) { return Rgba{int(x * 4), int(y * 4), 0, 255}; });
-    ASSERT_TRUE(twoChannels.Compress(CompressMode::Astc).HasValue());
-    EXPECT_EQ(twoChannels.Format(), ImageFormat::Astc6x6);
-    Image colour = Make(ImageFormat::Rgba8, [](auto x, auto y) { return Gradient(x, y); });
-    ASSERT_TRUE(colour.Compress(CompressMode::Astc).HasValue());
-    EXPECT_EQ(colour.Format(), ImageFormat::Astc4x4);
-}
-
-TEST(Image, AnUnalignedImageGrowsToWholeBlocksBeforeCompression) {
-    // Godot 4.8: etcpak and cvtt resize the first level up to 4x4 blocks (nearest) instead of keeping a side of 1 or 2.
-    Image small = Make(ImageFormat::Rgba8, [](auto x, auto y) { return Gradient(x, y); }, 30);
-    ASSERT_TRUE(small.Compress(CompressMode::S3tc).HasValue());
-    EXPECT_EQ(small.Width(), 32u);
-    EXPECT_EQ(small.Height(), 32u);
-    Image tiny = Make(ImageFormat::Rgba8, [](auto x, auto y) { return Gradient(x, y); }, 2);
-    ASSERT_TRUE(tiny.Compress(CompressMode::Bptc).HasValue());
-    EXPECT_EQ(tiny.Width(), 4u);
-    EXPECT_EQ(tiny.Pixels().size(), 16u);
-}
-
 TEST(Image, ResizesAsGodotSamples) {
     Image row = Image::FromData(2, 1, false, ImageFormat::L8, {0, 255}).Value();
     Image nearest = row;
@@ -286,8 +215,7 @@ TEST(Image, AResizeKeepsTheFormatAndRemakesTheMipmaps) {
     ASSERT_TRUE(po2.ResizeToPo2().HasValue());
     EXPECT_EQ(po2.Width(), 8u);
     EXPECT_TRUE(po2.IsSizePo2());
-    Image compressed = Make(ImageFormat::Rgba8, [](auto x, auto y) { return Gradient(x, y); });
-    ASSERT_TRUE(compressed.Compress(CompressMode::S3tc).HasValue());
+    Image compressed = Dxt1Blocks(16, 16);
     EXPECT_FALSE(compressed.Resize(32, 32).HasValue());
 }
 
@@ -341,19 +269,139 @@ TEST(Image, HalfFloatImagesTakeTheSrgbCurve) {
     EXPECT_NEAR(half.PixelAt(0, 0).x, 0.5f, 0.002f);
 }
 
-TEST(Image, ANormalMapCompressesToTwoChannels) {
-    Image normal = Make(ImageFormat::Rgba8, [](auto x, auto y) { return Rgba{128 + int(x), 128 + int(y), 255, 255}; });
-    ASSERT_TRUE(normal.Compress(CompressMode::S3tc, CompressSource::Normal).HasValue());
-    EXPECT_EQ(normal.Format(), ImageFormat::RgtcRg);
-    Image mobile = Make(ImageFormat::Rgba8, [](auto x, auto y) { return Rgba{128 + int(x), 128 + int(y), 255, 255}; });
-    ASSERT_TRUE(mobile.Compress(CompressMode::Etc2, CompressSource::Normal).HasValue());
-    EXPECT_EQ(mobile.Format(), ImageFormat::Etc2Rg11);
-}
-
-TEST(Image, ACompressedImageIsNotCompressedAgain) {
-    Image image = Make(ImageFormat::Rgba8, [](auto x, auto y) { return Gradient(x, y); });
-    ASSERT_TRUE(image.Compress(CompressMode::S3tc).HasValue());
-    EXPECT_FALSE(image.Compress(CompressMode::Bptc).HasValue());
+TEST(Image, ACompressedImageRefusesWhatNeedsPixels) {
+    Image image = Dxt1Blocks(16, 16);
+    EXPECT_FALSE(image.Compress(ImageCodecs{}, CompressMode::Bptc).HasValue());
     EXPECT_FALSE(image.Convert(ImageFormat::Rgba8).HasValue());
     EXPECT_FALSE(image.GenerateMipmaps().HasValue());
+}
+
+TEST(Image, CompressAndDecompressGoThroughTheCodecs) {
+    // Godot's hooks: an unset one is a codec the build lacks.
+    Image image = Make(ImageFormat::Rgba8, [](auto x, auto y) { return Gradient(x, y); }, 8);
+    EXPECT_FALSE(image.Compress(ImageCodecs{}, CompressMode::S3tc).HasValue());
+    EXPECT_EQ(image.Format(), ImageFormat::Rgba8);
+    static UsedChannels seen = UsedChannels::L;
+    ImageCodecs codecs;
+    codecs.compressBc = [](Image &target, UsedChannels channels) -> Result<void> {
+        seen = channels;
+        target.SetData(target.Width(), target.Height(), target.HasMipmaps(), ImageFormat::Dxt1,
+                       std::vector<std::uint8_t>(
+                           ImageDataSize(target.Width(), target.Height(), ImageFormat::Dxt1, target.HasMipmaps())));
+        return {};
+    };
+    ASSERT_TRUE(image.Compress(codecs, CompressMode::S3tc).HasValue());
+    EXPECT_EQ(seen, UsedChannels::Rgb);
+    EXPECT_EQ(image.Format(), ImageFormat::Dxt1);
+
+    // Decompress picks the hook of the format's family, and fails when the build lacks it.
+    EXPECT_FALSE(image.Decompress(ImageCodecs{}).HasValue());
+    static int calls = 0;
+    codecs.decompressBc = [](Image &target) {
+        ++calls;
+        target.SetData(target.Width(), target.Height(), target.HasMipmaps(), ImageFormat::Rgba8,
+                       std::vector<std::uint8_t>(
+                           ImageDataSize(target.Width(), target.Height(), ImageFormat::Rgba8, target.HasMipmaps())));
+    };
+    codecs.decompressEtc2 = [](Image &) { calls += 100; };
+    ASSERT_TRUE(image.Decompress(codecs).HasValue());
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(image.Format(), ImageFormat::Rgba8);
+    EXPECT_FALSE(image.Decompress(codecs).HasValue()); // not compressed: nothing decompresses RGBA8
+}
+
+TEST(Image, FillsEveryPixelOfEveryLevel) {
+    Image image = Image::Create(5, 3, true, ImageFormat::Rgba8).Value();
+    image.Fill(Vec4(1.0f, 0.5f, 0.0f, 1.0f));
+    for (std::size_t i = 0; i < image.Pixels().size(); i += 4) {
+        EXPECT_EQ(image.Pixels()[i + 0], 255);
+        EXPECT_EQ(image.Pixels()[i + 1], 127); // Godot's _set_color_at_ofs truncates 127.5
+        EXPECT_EQ(image.Pixels()[i + 2], 0);
+        EXPECT_EQ(image.Pixels()[i + 3], 255);
+    }
+    Image half = Image::Create(3, 3, false, ImageFormat::Rgbh).Value();
+    half.Fill(Vec4(0.25f, 2.0f, -1.0f, 1.0f));
+    EXPECT_FLOAT_EQ(half.PixelAt(2, 2).x, 0.25f);
+    EXPECT_FLOAT_EQ(half.PixelAt(1, 2).y, 2.0f);
+    EXPECT_FLOAT_EQ(half.PixelAt(0, 1).z, -1.0f);
+    Image compressed = Dxt1Blocks(4, 4);
+    const std::vector<std::uint8_t> before(compressed.Pixels().begin(), compressed.Pixels().end());
+    compressed.Fill(Vec4(1.0f, 1.0f, 1.0f, 1.0f)); // Godot refuses, and says so
+    EXPECT_TRUE(std::equal(before.begin(), before.end(), compressed.Pixels().begin()));
+    Image empty;
+    empty.Fill(Vec4(1.0f, 1.0f, 1.0f, 1.0f));
+    EXPECT_TRUE(empty.IsEmpty());
+}
+
+TEST(Image, RedAndAlphaBecomeRedAndGreen) {
+    Image image = Image::FromData(2, 1, false, ImageFormat::Rgba8, {10, 20, 30, 40, 50, 60, 70, 80}).Value();
+    image.ConvertRaRgba8ToRg();
+    const std::vector<std::uint8_t> expected = {10, 40, 0, 255, 50, 80, 0, 255};
+    EXPECT_TRUE(std::equal(expected.begin(), expected.end(), image.Pixels().begin()));
+    Image other = Image::Create(2, 2, false, ImageFormat::Rgb8).Value();
+    other.ConvertRaRgba8ToRg(); // only RGBA8: Godot refuses the rest
+    EXPECT_EQ(other.Format(), ImageFormat::Rgb8);
+}
+
+TEST(Image, Validates3dImagesAsGodot) {
+    const auto slices = [](std::uint32_t side, std::size_t count, ImageFormat format = ImageFormat::Rgba8) {
+        std::vector<Image> images;
+        for (std::size_t i = 0; i < count; ++i) {
+            images.push_back(Image::Create(side, side, false, format).Value());
+        }
+        return images;
+    };
+    // 4x4x2 without mipmaps: two slices; with mipmaps: 2 + 1 (2x2x1) + 1 (1x1x1).
+    std::vector<Image> images = slices(4, 2);
+    EXPECT_EQ(Image::Validate3dImage(ImageFormat::Rgba8, 4, 4, 2, false, images), Image3DValidateError::Ok);
+    EXPECT_EQ(Image::Validate3dImage(ImageFormat::Rgba8, 4, 4, 2, true, images), Image3DValidateError::MissingImages);
+    images.push_back(Image::Create(2, 2, false, ImageFormat::Rgba8).Value());
+    images.push_back(Image::Create(1, 1, false, ImageFormat::Rgba8).Value());
+    EXPECT_EQ(Image::Validate3dImage(ImageFormat::Rgba8, 4, 4, 2, true, images), Image3DValidateError::Ok);
+    EXPECT_EQ(Image::Validate3dImage(ImageFormat::Rgba8, 4, 4, 2, false, images), Image3DValidateError::ExtraImages);
+    EXPECT_EQ(Image::Validate3dImage(ImageFormat::Rgb8, 4, 4, 2, false, images),
+              Image3DValidateError::ImageFormatMismatch);
+    EXPECT_EQ(Image::Validate3dImage(ImageFormat::Rgba8, 8, 4, 2, false, images),
+              Image3DValidateError::ImageSizeMismatch);
+    std::vector<Image> withEmpty = slices(4, 1);
+    withEmpty.emplace_back();
+    EXPECT_EQ(Image::Validate3dImage(ImageFormat::Rgba8, 4, 4, 2, false, withEmpty), Image3DValidateError::ImageEmpty);
+    std::vector<Image> withMipmaps = slices(4, 1);
+    withMipmaps.push_back(Image::Create(4, 4, true, ImageFormat::Rgba8).Value());
+    EXPECT_EQ(Image::Validate3dImage(ImageFormat::Rgba8, 4, 4, 2, false, withMipmaps),
+              Image3DValidateError::ImageHasMipmaps);
+    // Block-compressed levels below a block compare as whole blocks (Godot's "hacky solution").
+    std::vector<Image> blocks = {Dxt1Blocks(8, 8), Dxt1Blocks(4, 4), Dxt1Blocks(4, 4), Dxt1Blocks(4, 4)};
+    EXPECT_EQ(Image::Validate3dImage(ImageFormat::Dxt1, 8, 8, 1, true, blocks), Image3DValidateError::Ok);
+    EXPECT_EQ(Image::Get3dImageValidationErrorText(Image3DValidateError::Ok), "Ok");
+    EXPECT_EQ(Image::Get3dImageValidationErrorText(Image3DValidateError::ImageEmpty), "Empty Image found");
+    EXPECT_EQ(Image::Get3dImageValidationErrorText(Image3DValidateError::MissingImages), "Missing Images");
+    EXPECT_EQ(Image::Get3dImageValidationErrorText(Image3DValidateError::ExtraImages), "Too many Images");
+    EXPECT_EQ(Image::Get3dImageValidationErrorText(Image3DValidateError::ImageSizeMismatch), "Image size mismatch");
+    EXPECT_EQ(Image::Get3dImageValidationErrorText(Image3DValidateError::ImageFormatMismatch), "Image format mismatch");
+    EXPECT_EQ(Image::Get3dImageValidationErrorText(Image3DValidateError::ImageHasMipmaps),
+              "Image has included mipmaps");
+}
+
+TEST(Image, MipmapOffsetsShrinkToOnePixel) {
+    // RGBA8 10x6: levels 10x6 (240 bytes), 5x3 (60), 2x1 (8), 1x1.
+    std::uint32_t w = 0;
+    std::uint32_t h = 0;
+    EXPECT_EQ(Image::GetImageMipmapOffset(10, 6, ImageFormat::Rgba8, 0), 0u);
+    EXPECT_EQ(Image::GetImageMipmapOffset(10, 6, ImageFormat::Rgba8, 1), 240u);
+    EXPECT_EQ(Image::GetImageMipmapOffsetAndDimensions(10, 6, ImageFormat::Rgba8, 2, w, h), 300u);
+    EXPECT_EQ(w, 2u);
+    EXPECT_EQ(h, 1u);
+    EXPECT_EQ(Image::GetImageMipmapOffsetAndDimensions(10, 6, ImageFormat::Rgba8, 3, w, h), 308u);
+    EXPECT_EQ(w, 1u);
+    EXPECT_EQ(h, 1u);
+    EXPECT_EQ(Image::GetImageMipmapOffsetAndDimensions(10, 6, ImageFormat::Rgba8, 0, w, h), 0u);
+    EXPECT_EQ(w, 10u);
+    EXPECT_EQ(h, 6u);
+    // DXT1 8x8: whole blocks of 8 bytes; the 2x2 and 1x1 levels still take one block, their size stays 2 and 1.
+    EXPECT_EQ(Image::GetImageMipmapOffsetAndDimensions(8, 8, ImageFormat::Dxt1, 2, w, h), 40u);
+    EXPECT_EQ(w, 2u);
+    EXPECT_EQ(Image::GetImageMipmapOffset(8, 8, ImageFormat::Dxt1, 3), 48u);
+    EXPECT_EQ(Image::GetImageMipmapOffset(8, 8, ImageFormat::Dxt1, 3) + 8,
+              ImageDataSize(8, 8, ImageFormat::Dxt1, true));
 }

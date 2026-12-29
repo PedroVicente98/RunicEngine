@@ -142,7 +142,8 @@ runic_catalog_module(Window
 runic_catalog_module(Renderer
     GROUP Presentation
     ALLOWS Runic::Core Runic::Math Runic::Window Runic::Assets
-    THIRD_PARTY vulkan_headers volk vma glslang spirv_reflect font8x8 zstd smolv respv vulkan_utility
+    THIRD_PARTY vulkan_headers volk vma glslang spirv_reflect font8x8 zstd smolv respv vulkan_utility bcdec
+        etcpak_decode astcenc
     HEADLESS no)
 runic_catalog_module(Text
     GROUP Presentation

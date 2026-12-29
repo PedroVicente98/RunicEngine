@@ -178,7 +178,10 @@ in Godot's `Shader::set_code`, which reports the first directive's line (D85); G
 
 Runic::Core, Runic::Math (public); Runic::Window (private, only from `Source/Boundary/`); Vulkan-Headers, volk, the
 Vulkan Memory Allocator, glslang and SPIRV-Reflect (private); font8x8 (private, public domain: the 8×8 bitmap font
-of the debug text, REN-4). Runic::Assets is allowed by the catalog and used from REN-3.
+of the debug text, REN-4); Godot's image decompressors' libraries (private, REN-6 checkpoint 1, step 5, D92): bcdec
+(MIT or Unlicense, at Godot's commit), Godot's etcpak block decoders (`thirdparty/etcpak/DecodeRGB`, BSD-3-Clause,
+pinned files, D94, over etcpak 2.1's tables) and astc-encoder 5.7.1 (Apache-2.0, the Importer's pin; its context takes
+no parent). Runic::Assets is allowed by the catalog and used from REN-3.
 
 ## Forbidden dependencies
 
@@ -239,7 +242,7 @@ images into textures, parameters into the material), and a material keeps its sh
 | The graph, whole (REN-6 checkpoint 1, step 3): usages, trackers, adjacency, levels, the priority order inside a level, grouped barriers, labels per level with the kind of work, texture slices and partial coverage, discardable attachments, secondary command buffers and the split swap chain command buffer, ray tracing and acceleration structures, timestamps, driver callbacks, workarounds | Nothing |
 | The device, whole (step 3): RID owners and dependencies, deferred frees per frame, staging buffers, transfer workers, linear uniform set pools, vertex formats and index arrays as objects, draw, compute and ray tracing lists, screens, `swap_buffers`, local devices, frames in flight, multiview, VRS, breadcrumbs, the shader and pipeline caches; the uniform set cache, `MultiUmaBuffer`, the shader library interface and the shader include database | Godot's script bindings (`_bind_methods` and the `RD*` resource wrappers): Runic has no scripting of the device |
 | The driver interface and the Vulkan driver, whole (REN-6 checkpoint 1, step 2): the context, the device and its extensions, VMA, buffers (dynamic and persistent ones too), textures and their shared slices, samplers, vertex formats, barriers, fences and semaphores, queues and pools, swap chains, shaders from Godot's container with re-spirv, uniform sets and their linear pools, transfers, render passes and subpasses, pipelines and their cache, compute, ray tracing, timestamps, labels, breadcrumbs and the device fault report | Android's Swappy and pre-rotation (Godot compiles them only on Android); the device's use of the rest (step 3) |
-| The storage and the scene renderer (REN-3): the dependency tracker, the framebuffer and pipeline caches and the forward ids whole (REN-6 checkpoint 1, step 5); Godot's default textures and samplers, texture and render target storage, material storage with the scene shader's ShaderData and MaterialData, mesh storage with Godot's vertex packing, the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the scene shader unchanged, the DFG integration, the tonemapper | RendererSceneCull's BVH (a frustum test per instance stands for it), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), the ubershader and background pipeline compiles, MSAA, decals, GI, sky, fog, particles, multimesh, skeletons and blend shapes, LODs, occlusion culling, the material's next pass, the alpha-scissor path (transparent materials draw from REN-4) |
+| The storage and the scene renderer (REN-3): the dependency tracker, the framebuffer and pipeline caches and the forward ids whole (REN-6 checkpoint 1, step 5); Godot's image decompressors (its bcdec, etcpak and astcenc modules) whole, on Core's Image (step 5, part 2); Godot's default textures and samplers, texture and render target storage, material storage with the scene shader's ShaderData and MaterialData, mesh storage with Godot's vertex packing, the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the scene shader unchanged, the DFG integration, the tonemapper | RendererSceneCull's BVH (a frustum test per instance stands for it), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), the ubershader and background pipeline compiles, MSAA, decals, GI, sky, fog, particles, multimesh, skeletons and blend shapes, LODs, occlusion culling, the material's next pass, the alpha-scissor path (transparent materials draw from REN-4) |
 | The debug drawing (REN-4): the editor gizmos' material settings (unshaded, vertex color as albedo in sRGB, transparency, `no_depth_test` for the overlay), the alpha pass for transparent elements sorted back to front, Godot's overdraw material and its black clear, the unshaded mode (no lights, an ambient light of 1), the wireframe raster state, the render info counted per render list, the blit to a screen | Godot's other 25 view modes (lighting, normal buffer, GI and the cluster views), its MSDF text for labels (the Text module's; a bitmap font stands for it), gizmo handles and picking (the editor's), thick lines as quads |
 | The shading language (REN-2): the preprocessor, the parser with its constant folding, built-ins and warnings, the GLSL compiler, glslang's settings, the reflection of uniform sets and push constants, the pipeline cache's header; ShaderRD whole (REN-6 checkpoint 1, step 4): `glsl_builders.py`'s sections and includes, the stage templates, variants and groups, versions compiled as group tasks, placeholders, the shader cache on disk in Godot's format, the native source code; the editor's side in development builds (step 4, part 3): the preprocessor's editor entry and the parser's code completion with Godot's `EditorLanguage` types | Global shader uniforms (step 5), the SPIR-V container formats of other drivers, the shader include resource (a loader the caller gives stands for it), the compressed embedded code of Godot's generated headers (D82) |
 
@@ -565,6 +568,25 @@ Part 1, the foundations:
   deletion reaches the trackers and forgets them; a destroyed tracker leaves its dependencies),
   `FramebufferCacheRd.GivesOneFramebufferPerSetOfTextures` and `PipelineCacheRd.GivesOnePipelinePerVersion` (on a GPU
   with the validation layer).
+
+Part 2, Godot's `Image` where the runtime reaches it:
+
+- **Godot's Image moves to Core** (D91), where Godot keeps it, from the Importer, which the Renderer may not link
+  (Core's `ARCHITECTURE.md` lists what came and what part 2 added: decompression, `fill`, `convert_ra_rgba8_to_rg`, the
+  3D validation, the static mipmap offsets).
+- **Godot's codec hooks are a table** (`Core::ImageCodecs`, D93): Godot's modules set Image's static function pointers
+  at startup; here the caller passes the table (RunicDocs: no globals). The Importer's `ImageCompressors()` gives the
+  compressors (Godot sets them in editor builds), this module's `Detail::ImageDecompressors()` the decompressors (Godot
+  sets them in every build), which the texture storage hands to `Image::Decompress` (part 3).
+- **Godot's decompressors, whole** (`Source/ImageCodecs/`, D92): `ImageDecompressBcdec.cpp` (modules/bcdec: DXT1,
+  DXT3, DXT5 and RA_AS_RG to RGBA8, RGTC to R8 and RG8, BC6H to RGBH, BC7 to RGBA8), `ImageDecompressEtcpak.cpp`
+  (modules/etcpak's `_decompress_etc`: ETC1, ETC2 and EAC to RGBA8, with Godot's block decoders), and
+  `ImageDecompressAstcenc.cpp` (modules/astcenc's `_decompress_astc`: LDR to RGBA8, HDR to RGBAH). A level that is not
+  whole blocks decodes through a block-sized buffer (Godot's "safe" path); the RA_AS_RG formats swizzle after. Godot's
+  `print_verbose` timings log at the debug level; Godot's `ERR_BREAK_MSG` joins the error checks.
+- **Tests:** `ImageDecompress.*` (9: whole levels and mipmaps; a level that is not whole blocks keeps each block in
+  place; RGTC; DXT5's RA as RG; BC7 and BC6H; ETC1 and ETC2 with Godot's decoders; EAC; ASTC void-extent blocks, LDR,
+  8x8 over 6x6 and HDR; an uncompressed image has no decompressor), from blocks made by hand.
 
 ## The 4.7.2 to 4.8 changes (REN-14)
 

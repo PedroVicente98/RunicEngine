@@ -18,6 +18,7 @@ using namespace Runic::Importer;
 using Runic::Content::ContentId;
 using Runic::Content::ContentNamespace;
 using Runic::Core::AssetId;
+using Runic::Core::ImageFormat;
 using Runic::Math::Vec3;
 namespace fs = std::filesystem;
 

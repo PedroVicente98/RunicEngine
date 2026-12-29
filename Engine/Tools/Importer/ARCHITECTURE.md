@@ -26,8 +26,8 @@ Namespace `Runic::Importer`. Headers are included by their path under `Public/`.
 
 | Header | Holds | Since |
 | --- | --- | --- |
-| `Image.hpp` | `ImageFormat` (Godot 4.8's 49 formats, in its order), `UsedChannels`, `CompressMode`, `CompressSource`, `CompressProfile` (IMP-3; was `AstcFormat`), `Interpolation` (IMP-3); `ImageFormatName`, `FormatPixelSize`, `FormatBlockSize`, `FormatPixelsShifted` (IMP-3), `IsFormatCompressed`, `RequiredMipmaps`, `ImageDataSize`; `MipmapLevel`; `Image` (`Create`, `FromData`, the size, format and levels, `Convert`, `GenerateMipmaps` (with the alpha-test coverage since IMP-3), `Normalize`, `Resize`, `ResizeToPo2`, `IsSizePo2` (IMP-3), `DetectAlpha`, `DetectUsedChannels`, `SrgbToLinear`, `FixAlphaEdges`, `NormalMapToXy`, `Compress`, `CompressFromChannels`, `PixelAt`, `SetPixel`) | IMP-1, IMP-3 |
-| `ImageLoaders.hpp` | `LoadPng`, `LoadJpeg` (bytes into an `Image`, as Godot's loaders read them), `LoadImageFile` (by extension) | IMP-1 |
+| `ImageCompressors.hpp` | `ImageCompressors()`: Godot's compress hooks as Core's `ImageCodecs` table (etcpak for S3TC, ETC and ETC2; ConvectionKernels for BPTC; astc-encoder for ASTC), which `Core::Image::Compress` takes (REN-6, D93). Godot's Image (`Image.hpp`: formats, levels, conversion, mipmaps, resize, detection, the import fixes, compression through the table) is `Runic::Core`'s since REN-6 (D91) | IMP-1, IMP-3, REN-6 |
+| `ImageLoaders.hpp` | `LoadPng`, `LoadJpeg` (bytes into a `Core::Image`, as Godot's loaders read them), `LoadImageFile` (by extension) | IMP-1 |
 | `RunicMeta.hpp` | `AssetSourceKind` (`Mesh`, `Texture`), `CollisionPreset` (`None`, `VisualMesh`, `ConvexHull`, `SimplifiedMesh`), `TextureCompression` (`Lossless`, `GpuCompressed`), `TexturePlatform` (`Desktop`, `Mobile`), `MeshImportSettings`, `TextureImportSettings`, `RunicMeta`; `ReadRunicMeta`, `WriteRunicMeta`, `kRunicMetaExtension` | IMP-1 |
 | `ImporterMesh.hpp` | `MeshLod` (a distance and its indices), `MeshSurfaceArrays` (Godot's surface arrays), `ImporterSurface`, `BoneTransform`, `ImporterMesh` (`GenerateLods`, `CreateShadowMesh`, `OptimizeIndices`, `ShadowMesh`), `LodsAsStored`, `kDefaultLodNormalMergeAngle` | IMP-4 |
 | `ImportedAssets.hpp` | `ImportedMesh` (positions, normals, uvs, indices, and since IMP-4 its `lods`), `CollisionMeshKind` (`Triangles`, `Convex`, `Simplified`), `ImportedCollisionMesh`, `ImportedAsset` (the id, name, source, the visual surfaces and their nodes in the asset's own space, their shadow surfaces (IMP-4), and the collision meshes, each `Triangles`, `Convex` or `Simplified`, from the suffixes or the preset), `ImportedTexture`; `WriteImportedAsset`/`ReadImportedAsset`, `WriteImportedTexture`/`ReadImportedTexture`, `PeekImportStamp` | IMP-1 |
@@ -73,7 +73,8 @@ a normal map in two channels (RGTC or EAC). A first level that is not whole bloc
 ## Owns
 
 - The `.runicmeta` format and its defaults; the cache's `.runicimport` and `.runictexture` formats.
-- Godot's Image code, the part an import needs (and its resize), and the calls into the compressors and decoders.
+- The calls into Godot's compressors (its etcpak, cvtt and astcenc modules) and its PNG and JPEG decoders. Godot's
+  Image itself is Core's (REN-6, D91): the Importer reads and compresses images through it.
 
 ## Does not own
 
@@ -111,9 +112,12 @@ and names of its files) and reads a file each time it is asked.
 
 ## Where the code lives
 
-- `Source/Images/`: `Image.cpp` (Godot's core/io/image.cpp, the part ported), `ImageResize.cpp` (its resize and
-  scalers, IMP-3), `ImageCompress.cpp` (Godot's etcpak, cvtt and astcenc modules' calls), `ImageLoaders.cpp` (Godot's
-  PNG driver and JPEG loader).
+- `Source/Images/`: `ImageCompress.cpp` (Godot's etcpak, cvtt and astcenc modules' compressors, given to
+  `Core::Image::Compress` as the codec table `ImageCompressors()` returns: Godot's modules set Image's static hooks,
+  D93; since REN-6 the destination levels come from Godot's own `get_image_mipmap_offset_and_dimensions`, the same
+  bytes), `ImageLoaders.cpp` (Godot's PNG driver and JPEG loader). `Image.cpp` and `ImageResize.cpp` (Godot's
+  core/io/image.cpp, IMP-1 and IMP-3) moved to Core with REN-6 (`Engine/Foundation/Core/Source/Image/`, D91), and
+  their tests with them (Core's `Tests/ImageTests.cpp`); the compression tests stay here (`Tests/ImageCompressTests.cpp`).
 - `Source/Gltf/`: `GltfImport.cpp` (fastgltf, the suffixes, meshoptimizer), `ImporterMesh.cpp` (Godot's ImporterMesh
   steps, IMP-4).
 - `Source/Meta/`: `RunicMeta.cpp` (the `.runicmeta`, JSON through yyjson).
@@ -128,7 +132,7 @@ and names of its files) and reads a file each time it is asked.
 | IMP-4 | Mesh LODs and shadow meshes at import, as Godot 4.8's ImporterMesh makes them with meshoptimizer | An imported test mesh gets the LOD levels and screen errors Godot 4.8 gives it, and the renderer picks among them | **Implemented** (Phase B, slice 14b): `RunicImporterTests` passes, 44 tests; the LODs are Godot's bit for bit; the renderer's choice among them is REN-6's (see "ImporterMesh (IMP-4)") |
 | IMP-2 | Fonts and audio import | — | Not started |
 
-IMP-1's acceptance tests (`RunicImporterTests`, 31): `Image.*` (the format table: sizes, blocks and levels as Godot
+IMP-1's acceptance tests (`RunicImporterTests`, 31; since REN-6 the `Image.*` cases that need no compressor run in Core's tests and the rest here as `ImageCompress.*`): `Image.*` (the format table: sizes, blocks and levels as Godot
 computes them; wrong sizes and data refused; conversion; mipmaps; alpha and channel detection; alpha edges; sRGB and
 linear; **compression to DXT1, DXT5, RGTC, BC7, ETC2, EAC and ASTC** with the size each format must have, different
 pixels making different blocks; a compressed image refuses a second compression); `ImageLoaders.*` (a PNG and a JPEG

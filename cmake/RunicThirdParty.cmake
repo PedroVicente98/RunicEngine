@@ -9,7 +9,8 @@
 # Declaring a recipe fetches nothing. runic_add_module requires the recipe behind every dependency that names a recipe
 # ID (glm) or one of its targets (glm::glm), when the module's catalog row lists it. A recipe runs once per build tree, whichever repository asks
 # first; its targets are then registered with runic_third_party (the catalog checks) and marked SYSTEM (warnings in
-# third-party headers never fail a Runic build). A third party that no configured target needs is never downloaded.
+# third-party headers never fail a Runic build), and the ones it compiles build with warnings off, as Godot builds its
+# thirdparty folder. A third party that no configured target needs is never downloaded.
 include_guard(GLOBAL)
 include(FetchContent)
 
@@ -67,6 +68,17 @@ function(runic_require_third_party)
             endif()
             _runic_real_target("${target}" real)
             set_target_properties(${real} PROPERTIES SYSTEM TRUE)
+            # Godot builds its thirdparty folder with warnings off (env_thirdparty.disable_warnings()), and Runic never
+            # edits third-party code: a library compiled here compiles its own sources without warnings (D95).
+            get_target_property(type ${real} TYPE)
+            get_target_property(imported ${real} IMPORTED)
+            if(NOT imported AND type MATCHES "^(STATIC|SHARED|MODULE|OBJECT)_LIBRARY$")
+                if(MSVC)
+                    target_compile_options(${real} PRIVATE /w)
+                else()
+                    target_compile_options(${real} PRIVATE -w)
+                endif()
+            endif()
         endforeach()
         set(flags "")
         get_property(presentation GLOBAL PROPERTY "RUNIC_RECIPE_${id}_PRESENTATION")
@@ -143,4 +155,57 @@ function(runic_fetch_archive name)
         ${subdir}
     )
     FetchContent_MakeAvailable(${name})
+endfunction()
+
+# runic_fetch_files(<name> FOLDER <folder> URL <base url> FILES <file> <sha256> [<file> <sha256>...])
+# Pinned single files, for code that comes as files rather than an archive (Godot's own third-party files, decision
+# D94): each is downloaded once from <base url>/<file> into the Engine's external/<FOLDER> (git-ignored; the folder
+# name carries the version) and checked against its SHA-256; a later configure checks the hashes again and downloads
+# only a file that is missing or differs. <name>_SOURCE_DIR is set in the caller's scope. A
+# FETCHCONTENT_SOURCE_DIR_<NAME> outside external/ is the developer's own folder, as for an archive.
+function(runic_fetch_files name)
+    cmake_parse_arguments(A "" "FOLDER;URL" "FILES" ${ARGN})
+    foreach(required FOLDER URL FILES)
+        if(NOT A_${required})
+            runic_fatal("RUNIC: runic_fetch_files(${name}) needs ${required}")
+        endif()
+    endforeach()
+    list(LENGTH A_FILES count)
+    math(EXPR odd "${count} % 2")
+    if(odd)
+        runic_fatal("RUNIC: runic_fetch_files(${name}): FILES takes pairs of a file and its SHA-256")
+    endif()
+    get_filename_component(external "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../external" ABSOLUTE)
+    string(TOUPPER "${name}" key)
+    set(override "$CACHE{FETCHCONTENT_SOURCE_DIR_${key}}")
+    if(NOT override STREQUAL "")
+        cmake_path(IS_PREFIX external "${override}" NORMALIZE inside_external)
+        if(NOT inside_external)
+            message(STATUS "RUNIC: third party ${name} from the override FETCHCONTENT_SOURCE_DIR_${key}=${override}")
+            set(${name}_SOURCE_DIR "${override}" PARENT_SCOPE)
+            return()
+        endif()
+    endif()
+    set(folder "${external}/${A_FOLDER}")
+    math(EXPR last "${count} - 1")
+    foreach(index RANGE 0 ${last} 2)
+        math(EXPR hash_index "${index} + 1")
+        list(GET A_FILES ${index} file)
+        list(GET A_FILES ${hash_index} sha256)
+        set(path "${folder}/${file}")
+        if(EXISTS "${path}")
+            file(SHA256 "${path}" actual)
+            if(actual STREQUAL sha256)
+                continue()
+            endif()
+        endif()
+        file(DOWNLOAD "${A_URL}/${file}" "${path}" EXPECTED_HASH "SHA256=${sha256}" TLS_VERIFY ON STATUS status)
+        list(GET status 0 code)
+        if(NOT code EQUAL 0)
+            list(GET status 1 reason)
+            file(REMOVE "${path}")
+            runic_fatal("RUNIC: could not download ${A_URL}/${file} for ${name}: ${reason}")
+        endif()
+    endforeach()
+    set(${name}_SOURCE_DIR "${folder}" PARENT_SCOPE)
 endfunction()

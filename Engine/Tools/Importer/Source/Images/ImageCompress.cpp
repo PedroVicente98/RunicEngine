@@ -33,7 +33,8 @@
 // (BC1, BC3, BC4, BC5, ETC1, ETC2, EAC), ConvectionKernels (BC7, BC6H) and astc-encoder (ASTC 4x4, 6x6 and 8x8 by the
 // profile, IMP-3); as of 4.8 each resizes a first level that is not whole blocks up to them (nearest). Godot runs
 // ConvectionKernels' rows on its worker pool; here they run one after another (the Importer's jobs run in parallel
-// instead).
+// instead). Godot's modules set Image's compress hooks when the editor starts; here ImageCompressors() gives them as
+// Core's codec table (REN-6 checkpoint 1, step 5, D93).
 
 #include <algorithm>
 #include <cstring>
@@ -46,11 +47,27 @@
 #include <ProcessRGB.hpp>
 #include <astcenc.h>
 
-#include "ImageDetail.hpp"
+#include "Image.hpp"
+#include "ImageCompressors.hpp"
 
-namespace Runic::Importer::Detail {
+namespace Runic::Importer {
 
 namespace {
+
+using Core::CompressProfile;
+using Core::Image;
+using Core::ImageDataSize;
+using Core::ImageFormat;
+using Core::ImageFormatName;
+using Core::Interpolation;
+using Core::MipmapLevel;
+using Core::RequiredMipmaps;
+using Core::UsedChannels;
+
+// A compressed format's block side; ASTC 6x6's and 8x8's.
+constexpr std::uint32_t kBlockSide = 4;
+constexpr std::uint32_t kMediumBlockSide = 6;
+constexpr std::uint32_t kLargeBlockSide = 8;
 
 constexpr std::size_t kRgbaBytes = 4;
 constexpr std::size_t kBlockPixels = kBlockSide * kBlockSide;
@@ -70,6 +87,9 @@ constexpr unsigned int kAstcFlags = 0;
 constexpr std::size_t kAstcBlockBytes = 16;
 // etcpak's ETC2 heuristics, on as Godot calls them.
 constexpr bool kEtcHeuristics = true;
+
+// Godot's EtcpakType, the ones its import uses.
+enum class EtcpakType : std::uint8_t { Etc1, Etc2, Etc2Alpha, Etc2R, Etc2Rg, Dxt1, Dxt5, RgtcR, RgtcRg };
 
 ImageFormat TargetOf(EtcpakType type) {
     switch (type) {
@@ -144,7 +164,12 @@ bool DetectSigned(const Image &image) {
 
 std::string Prefix(std::string_view compressor) { return "image: " + std::string(compressor) + ": "; }
 
-} // namespace
+// Where a level of the target starts and its size (Godot's Image::get_image_mipmap_offset_and_dimensions).
+MipmapLevel TargetLevel(std::uint32_t width, std::uint32_t height, ImageFormat target, std::uint32_t level) {
+    MipmapLevel result;
+    result.offset = Image::GetImageMipmapOffsetAndDimensions(width, height, target, level, result.width, result.height);
+    return result;
+}
 
 EtcpakType DxtTypeFor(UsedChannels channels) {
     switch (channels) {
@@ -208,7 +233,7 @@ Core::Result<void> CompressEtcpak(Image &image, EtcpakType type) {
     std::vector<std::uint8_t> out(ImageDataSize(width, height, target, mipmaps));
     const std::uint32_t levels = mipmaps ? RequiredMipmaps(width, height, target) : 0;
     for (std::uint32_t i = 0; i <= levels; ++i) {
-        const MipmapLevel dst = LevelOf(width, height, target, i);
+        const MipmapLevel dst = TargetLevel(width, height, target, i);
         if (dst.offset % kBlockAlignment != 0) {
             return Core::Fail(Prefix("etcpak") + "level " + std::to_string(i) + " starts off a block");
         }
@@ -292,7 +317,7 @@ Core::Result<void> CompressCvtt(Image &image, UsedChannels channels) {
     std::vector<std::uint8_t> out(ImageDataSize(width, height, target, mipmaps));
     const std::uint32_t levels = mipmaps ? RequiredMipmaps(width, height, target) : 0;
     for (std::uint32_t i = 0; i <= levels; ++i) {
-        const MipmapLevel dst = LevelOf(width, height, target, i);
+        const MipmapLevel dst = TargetLevel(width, height, target, i);
         const MipmapLevel src = image.Level(i);
         const std::uint32_t w = std::max(dst.width, 1u);
         const std::uint32_t h = std::max(dst.height, 1u);
@@ -418,7 +443,7 @@ Core::Result<void> CompressAstc(Image &image, UsedChannels channels, CompressPro
     Core::Result<void> result;
     for (std::uint32_t i = 0; i <= levels; ++i) {
         const MipmapLevel src = image.Level(i);
-        const MipmapLevel dst = LevelOf(width, height, target, i);
+        const MipmapLevel dst = TargetLevel(width, height, target, i);
         if (dst.offset % kBlockAlignment != 0) {
             result = Core::Fail(Prefix("astc-encoder") + "level " + std::to_string(i) + " starts off a block");
             break;
@@ -448,4 +473,20 @@ Core::Result<void> CompressAstc(Image &image, UsedChannels channels, CompressPro
     return result;
 }
 
-} // namespace Runic::Importer::Detail
+} // namespace
+
+// Godot's _compress_bc, _compress_etc1 and _compress_etc2 (modules/etcpak), image_compress_cvtt (modules/cvtt) and
+// _compress_astc (modules/astcenc), the hooks their modules set.
+Core::ImageCodecs ImageCompressors() {
+    Core::ImageCodecs codecs;
+    codecs.compressBc = [](Image &image, UsedChannels channels) { return CompressEtcpak(image, DxtTypeFor(channels)); };
+    codecs.compressEtc1 = [](Image &image) { return CompressEtcpak(image, EtcpakType::Etc1); };
+    codecs.compressEtc2 = [](Image &image, UsedChannels channels) {
+        return CompressEtcpak(image, EtcTypeFor(channels));
+    };
+    codecs.compressBptc = CompressCvtt;
+    codecs.compressAstc = CompressAstc;
+    return codecs;
+}
+
+} // namespace Runic::Importer

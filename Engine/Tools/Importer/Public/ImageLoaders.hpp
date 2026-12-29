@@ -12,9 +12,9 @@
 // JPEG always RGB8 or L8). A file that is not one, or is broken, is an error that says what failed.
 namespace Runic::Importer {
 
-Core::Result<Image> LoadPng(std::span<const std::uint8_t> bytes);
-Core::Result<Image> LoadJpeg(std::span<const std::uint8_t> bytes);
+Core::Result<Core::Image> LoadPng(std::span<const std::uint8_t> bytes);
+Core::Result<Core::Image> LoadJpeg(std::span<const std::uint8_t> bytes);
 // By the file's extension (.png, .jpg, .jpeg, any case).
-Core::Result<Image> LoadImageFile(const std::filesystem::path &file);
+Core::Result<Core::Image> LoadImageFile(const std::filesystem::path &file);
 
 } // namespace Runic::Importer

@@ -84,6 +84,9 @@ Core::Result<std::span<const std::uint8_t>> UnwrapPayload(std::span<const std::u
 
 namespace {
 
+using Core::Image;
+using Core::ImageFormat;
+using Core::kImageFormatCount;
 using Detail::ByteReader;
 using Detail::ByteWriter;
 

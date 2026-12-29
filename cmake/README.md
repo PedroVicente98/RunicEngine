@@ -62,7 +62,7 @@ All helpers live in `cmake/` in this repository. A consumer gets them with `list
 | --- | --- |
 | `cmake/RunicModule.cmake` | `runic_catalog_module`, `runic_catalog_interface`, `runic_third_party`, `runic_add_module`, `runic_add_interface_target`, `runic_add_native_target`, `runic_add_group`, `runic_add_catalog_modules`; includes the four files below |
 | `cmake/RunicChecks.cmake` | `runic_mark_presentation`, `runic_check_headless`, `runic_mark_development`, the deferred end-of-configure checks (unique public header paths, derived code's includes, links) |
-| `cmake/RunicThirdParty.cmake` | `runic_third_party_recipe`, `runic_require_third_party`, `runic_fetch_archive` (third parties by need) |
+| `cmake/RunicThirdParty.cmake` | `runic_third_party_recipe`, `runic_require_third_party`, `runic_fetch_archive`, `runic_fetch_files` (third parties by need) |
 | `cmake/RunicTesting.cmake` | `runic_enable_tests` (GoogleTest pin, CTest discovery) |
 | `cmake/RunicToolchain.cmake` | `runic_apply_toolchain`, `runic_apply_cpu_baseline`, `runic_enable_warnings`, `runic_fatal` |
 | `cmake/RunicModuleCatalog.cmake` | The Engine catalog: one `runic_catalog_module` call per row of RunicDocs › Repositories, build targets and processes › Engine modules (49 rows, the standalone layout since slice 0) |
@@ -191,6 +191,7 @@ GDB-1: RunicClient).
 runic_third_party_recipe(<id> TARGETS <target>... FETCH <function> [PRESENTATION] [INFRASTRUCTURE])
 runic_require_third_party(<id>...)
 runic_fetch_archive(<name> FOLDER <folder> URL <url> SHA256 <hash> [SOURCE_SUBDIR <dir>])
+runic_fetch_files(<name> FOLDER <folder> URL <base url> FILES <file> <sha256>...)
 ```
 
 | Behavior | Rule |
@@ -198,7 +199,9 @@ runic_fetch_archive(<name> FOLDER <folder> URL <url> SHA256 <hash> [SOURCE_SUBDI
 | Recipe | A library ID, the targets it provides and the function that brings it in (`cmake/Dependencies.cmake`: `flecs`, `glm`, `jolt`). Declaring a recipe fetches nothing |
 | By need | `runic_add_module` requires the recipe behind each dependency that names a recipe ID (`PUBLIC_DEPS glm` stands for `glm::glm`) or one of its targets, when the module's row lists the library. A library no configured target needs is never downloaded; one the row does not list is never fetched, and the end-of-configure check reports the link |
 | Once | A recipe runs once per build tree, whichever repository asks first; its targets are then registered with `runic_third_party` and marked `SYSTEM` |
+| Quiet | A third-party library the build compiles (not an interface or imported target) compiles with warnings off (`-w`, `/w` with MSVC), as Godot builds its `thirdparty` folder (`disable_warnings()`): Runic never edits third-party code, so its warnings are not Runic's to fix (REN-6, D95) |
 | Pins | `runic_fetch_archive` downloads a SHA-256 checked archive once into the Engine's `external/<FOLDER>` (the folder carries the version) and reuses it in every build tree of the three repositories. The package that first links a library adds its recipe, pinned the same way |
+| Pinned files | `runic_fetch_files` does the same for code that comes as single files rather than an archive (Godot's own third-party files, such as its etcpak block decoders, REN-6, D94): each file from `<base url>/<file>`, checked against its SHA-256 at every configure and downloaded again only when missing or different; `<name>_SOURCE_DIR` names the folder |
 
 ### Presentation marking and the headless check
 

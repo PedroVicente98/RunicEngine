@@ -11,6 +11,7 @@
 #include "ImageLoaders.hpp"
 
 using namespace Runic::Importer;
+using Runic::Core::ImageFormat;
 
 namespace {
 

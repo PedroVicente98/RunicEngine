@@ -34,22 +34,26 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
 #include "Math.hpp"
 #include "Result.hpp"
 
-// An image as the Importer handles it (IMP-1): Godot's Image, the part an import needs. Its pixel formats, in Godot's
-// order; the size of every mipmap level and where it starts; conversion between the uncompressed formats; mipmaps
+// Godot's Image (core/io/image), in Core where Godot keeps it: the Importer, the Cooker and the Renderer all read it
+// (IMP-1, IMP-3; moved from Runic::Importer by REN-6 checkpoint 1, step 5, D91). Its pixel formats, in Godot's order;
+// the size of every mipmap level and where it starts; conversion between the uncompressed formats; mipmaps
 // (renormalized for normal maps, their alpha-test coverage kept when asked); resizing with Godot's filters; what the
 // alpha and the channels hold; the fixes Godot's texture import applies (sRGB to linear, alpha edges, normal maps to
-// two channels); and compression to the GPU formats through the compressors Godot calls (etcpak, ConvectionKernels,
-// astc-encoder), chosen from the channels in use. Godot 4.8 (IMP-3).
+// two channels); filling; the 3D images' validation; compression to the GPU formats and decompression from them. Godot
+// 4.8.
 //
-// The pixels are the image's own bytes: every level, the largest first, packed as the format says. A colour is RGBA in
-// floats (Math::Vec4: x red, y green, z blue, w alpha).
-namespace Runic::Importer {
+// Godot's codecs are modules that set Image's static hooks when the engine starts (its compressors in editor builds,
+// its decompressors in every build). Here the caller gives them as a table (ImageCodecs, no globals): the Importer's
+// compressors (etcpak, ConvectionKernels, astc-encoder) and the Renderer's decompressors (bcdec, etcpak, astc-encoder).
+//
+namespace Runic::Core {
 
 // Godot's Image::Format, in its order.
 enum class ImageFormat : std::uint8_t {
@@ -152,6 +156,39 @@ struct MipmapLevel {
     std::uint32_t height = 0;
 };
 
+class Image;
+
+// Godot's codec hooks (Image::_image_compress_*_func, _image_decompress_*), as a table the caller gives (D91). An unset
+// entry is a codec the build lacks: Compress fails and Decompress does nothing for its formats, as Godot's do.
+struct ImageCodecs {
+    // Godot's _image_compress_bc_func (DXT1, DXT5, RGTC by the channels), _image_compress_bptc_func (BC7, BC6H),
+    // _image_compress_etc1_func, _image_compress_etc2_func (ETC2 and EAC by the channels) and
+    // _image_compress_astc_func (the block size by the profile).
+    Core::Result<void> (*compressBc)(Image &image, UsedChannels channels) = nullptr;
+    Core::Result<void> (*compressBptc)(Image &image, UsedChannels channels) = nullptr;
+    Core::Result<void> (*compressEtc1)(Image &image) = nullptr;
+    Core::Result<void> (*compressEtc2)(Image &image, UsedChannels channels) = nullptr;
+    Core::Result<void> (*compressAstc)(Image &image, UsedChannels channels, CompressProfile profile) = nullptr;
+    // Godot's _image_decompress_bc (DXT and RGTC), _image_decompress_bptc, _image_decompress_etc1,
+    // _image_decompress_etc2 (ETC2 and EAC) and _image_decompress_astc.
+    void (*decompressBc)(Image &image) = nullptr;
+    void (*decompressBptc)(Image &image) = nullptr;
+    void (*decompressEtc1)(Image &image) = nullptr;
+    void (*decompressEtc2)(Image &image) = nullptr;
+    void (*decompressAstc)(Image &image) = nullptr;
+};
+
+// Godot's Image3DValidateError: why the images of a 3D texture (its depth slices, then each mipmap's) do not fit it.
+enum class Image3DValidateError : std::uint8_t {
+    Ok,
+    ImageEmpty,
+    MissingImages,
+    ExtraImages,
+    ImageSizeMismatch,
+    ImageFormatMismatch,
+    ImageHasMipmaps,
+};
+
 class Image {
   public:
     // Up to 16384 pixels a side (Godot's MAX_WIDTH and MAX_HEIGHT).
@@ -213,12 +250,38 @@ class Image {
     // A normal map's X and Y into red and green (Godot's normal_map_to_xy, for RGTC and EAC two-channel formats).
     void NormalMapToXy();
 
-    // Compresses every level into a GPU format chosen from the mode and the channels (Godot's compress_from_channels).
-    // Fails for an image already compressed, too small, or a mode the build lacks.
-    Core::Result<void> Compress(CompressMode mode, CompressSource source = CompressSource::Generic,
+    // Compresses every level into a GPU format chosen from the mode and the channels (Godot's compress_from_channels),
+    // through the codecs' compressor for the mode. Fails for an image already compressed, too small, or a mode the
+    // codecs lack.
+    Core::Result<void> Compress(const ImageCodecs &codecs, CompressMode mode,
+                                CompressSource source = CompressSource::Generic,
                                 CompressProfile profile = CompressProfile::Automatic);
-    Core::Result<void> CompressFromChannels(CompressMode mode, UsedChannels channels,
+    Core::Result<void> CompressFromChannels(const ImageCodecs &codecs, CompressMode mode, UsedChannels channels,
                                             CompressProfile profile = CompressProfile::Automatic);
+    // Back to an uncompressed format through the codecs' decompressor for the image's format (Godot's decompress):
+    // RGBA8 for DXT, BC7, ETC and ASTC LDR, R8 and RG8 for RGTC, RGBH for BC6H and ASTC HDR. Fails when the image is
+    // not compressed or the codecs lack its decompressor.
+    Core::Result<void> Decompress(const ImageCodecs &codecs);
+
+    // Every pixel of every level the colour (Godot's fill); nothing on an empty image, refused on a compressed one.
+    void Fill(Math::Vec4 color);
+    // A RGBA8 image whose red and alpha hold red and green (the DXT5 and ETC2 "RA as RG" formats decompressed) back
+    // to red and green (Godot's convert_ra_rgba8_to_rg).
+    void ConvertRaRgba8ToRg();
+
+    // Whether the images make a 3D texture of that format and size: depth images, then each mipmap's, each without
+    // mipmaps of its own (Godot's validate_3d_image), and the error's text (get_3d_image_validation_error_text).
+    static Image3DValidateError Validate3dImage(ImageFormat format, std::uint32_t width, std::uint32_t height,
+                                                std::uint32_t depth, bool mipmaps, std::span<const Image> images);
+    static std::string_view Get3dImageValidationErrorText(Image3DValidateError error);
+
+    // Where a mipmap starts in an image of that size and format, and its size (Godot's get_image_mipmap_offset and
+    // get_image_mipmap_offset_and_dimensions: levels shrink down to 1x1, each stored in whole blocks).
+    static std::size_t GetImageMipmapOffset(std::uint32_t width, std::uint32_t height, ImageFormat format,
+                                            std::uint32_t mipmap);
+    static std::size_t GetImageMipmapOffsetAndDimensions(std::uint32_t width, std::uint32_t height, ImageFormat format,
+                                                         std::uint32_t mipmap, std::uint32_t &outWidth,
+                                                         std::uint32_t &outHeight);
 
     // One pixel of the first level of an uncompressed image (Godot's get_pixel and set_pixel).
     Math::Vec4 PixelAt(std::uint32_t x, std::uint32_t y) const;
@@ -249,4 +312,4 @@ class Image {
     std::vector<std::uint8_t> m_Pixels;
 };
 
-} // namespace Runic::Importer
+} // namespace Runic::Core

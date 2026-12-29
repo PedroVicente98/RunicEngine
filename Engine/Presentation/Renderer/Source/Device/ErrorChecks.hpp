@@ -216,6 +216,15 @@ inline Core::Error ErrBug() { return Core::Fail("Bug"); }
     } else                                                                                                             \
         ((void)0)
 
+// Inside a loop: logs the message and leaves the loop.
+#define RUNIC_ERR_BREAK_MSG(cond, message)                                                                             \
+    if (cond) [[unlikely]] {                                                                                           \
+        ::Runic::Renderer::Detail::PrintError(kErrorArea, __func__, "Condition \"" #cond "\" is true. Breaking.",      \
+                                              message);                                                                \
+        break;                                                                                                         \
+    } else                                                                                                             \
+        ((void)0)
+
 #define RUNIC_ERR_PRINT(message) ::Runic::Renderer::Detail::PrintError(kErrorArea, __func__, message)
 
 #define RUNIC_WARN_PRINT(message) RUNIC_LOG_WARNING("RUNIC: {}: {} (at {})", kErrorArea, message, __func__)

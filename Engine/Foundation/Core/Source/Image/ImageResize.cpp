@@ -44,7 +44,7 @@
 
 #include "ImageDetail.hpp"
 
-namespace Runic::Importer {
+namespace Runic::Core {
 
 namespace {
 
@@ -532,4 +532,4 @@ Core::Result<void> Image::Resize(std::uint32_t width, std::uint32_t height, Inte
     return {};
 }
 
-} // namespace Runic::Importer
+} // namespace Runic::Core

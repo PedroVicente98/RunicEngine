@@ -17,9 +17,15 @@
 
 #include "CacheFile.hpp"
 #include "Gltf/GltfImport.hpp"
+#include "ImageCompressors.hpp"
 #include "ImageLoaders.hpp"
 
 namespace Runic::Importer {
+
+using Core::CompressMode;
+using Core::CompressSource;
+using Core::Image;
+using Core::ImageFormat;
 
 namespace {
 
@@ -164,7 +170,7 @@ Core::Result<ImportedTexture> ImportTexture(const fs::path &file, const RunicMet
         const CompressMode mode = desktop ? (settings.highQuality ? CompressMode::Bptc : CompressMode::S3tc)
                                           : (settings.highQuality ? CompressMode::Astc : CompressMode::Etc2);
         const CompressSource source = settings.normalMap ? CompressSource::Normal : CompressSource::Srgb;
-        if (auto compressed = image.Compress(mode, source); !compressed) {
+        if (auto compressed = image.Compress(ImageCompressors(), mode, source); !compressed) {
             return Core::Fail(compressed.GetError().message);
         }
     }

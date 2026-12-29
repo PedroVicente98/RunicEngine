@@ -10,6 +10,8 @@
 using namespace Runic::Importer;
 using Runic::Content::ContentId;
 using Runic::Core::AssetId;
+using Runic::Core::Image;
+using Runic::Core::ImageFormat;
 using Runic::Math::Vec2;
 using Runic::Math::Vec3;
 

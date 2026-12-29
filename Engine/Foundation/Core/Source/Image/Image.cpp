@@ -43,8 +43,9 @@
 #include <utility>
 
 #include "ImageDetail.hpp"
+#include "Log.hpp"
 
-namespace Runic::Importer {
+namespace Runic::Core {
 
 namespace {
 
@@ -617,8 +618,8 @@ void ForEachHalfColor(std::vector<std::uint8_t> &pixels, std::size_t stride, std
 
 } // namespace
 
-float Detail::HalfToFloat(std::uint16_t half) { return Runic::Importer::HalfToFloat(half); }
-std::uint16_t Detail::FloatToHalf(float value) { return Runic::Importer::FloatToHalf(value); }
+float Detail::HalfToFloat(std::uint16_t half) { return Runic::Core::HalfToFloat(half); }
+std::uint16_t Detail::FloatToHalf(float value) { return Runic::Core::FloatToHalf(value); }
 
 std::string_view ImageFormatName(ImageFormat format) noexcept {
     return Index(format) < kImageFormatCount ? kFormatNames[Index(format)] : std::string_view{};
@@ -1303,33 +1304,272 @@ void Image::NormalMapToXy() {
     (void)Convert(ImageFormat::La8);
 }
 
-Core::Result<void> Image::Compress(CompressMode mode, CompressSource source, CompressProfile profile) {
+Core::Result<void> Image::Compress(const ImageCodecs &codecs, CompressMode mode, CompressSource source,
+                                   CompressProfile profile) {
     if (m_Pixels.empty() || IsFormatCompressed(m_Format)) {
-        return CompressFromChannels(mode, UsedChannels::Rgba, profile); // fails with the reason
+        return CompressFromChannels(codecs, mode, UsedChannels::Rgba, profile); // fails with the reason
     }
-    return CompressFromChannels(mode, DetectUsedChannels(source), profile);
+    return CompressFromChannels(codecs, mode, DetectUsedChannels(source), profile);
 }
 
-Core::Result<void> Image::CompressFromChannels(CompressMode mode, UsedChannels channels, CompressProfile profile) {
+Core::Result<void> Image::CompressFromChannels(const ImageCodecs &codecs, CompressMode mode, UsedChannels channels,
+                                               CompressProfile profile) {
     if (m_Pixels.empty()) {
         return Core::Fail("image: cannot compress an empty image");
     }
     if (IsFormatCompressed(m_Format)) {
         return Core::Fail("image: already compressed (" + std::string(ImageFormatName(m_Format)) + ")");
     }
+    // Godot's GPU path (compress_with_gpu: betsy on a RenderingDevice) is not taken: the CPU compressors stand for it.
+    const auto unavailable = [](std::string_view codec) {
+        return Core::Fail("image: no " + std::string(codec) + " compressor in this build");
+    };
     switch (mode) {
     case CompressMode::S3tc:
-        return Detail::CompressEtcpak(*this, Detail::DxtTypeFor(channels));
+        if (!codecs.compressBc) {
+            return unavailable("S3TC");
+        }
+        return codecs.compressBc(*this, channels);
     case CompressMode::Etc:
-        return Detail::CompressEtcpak(*this, Detail::EtcpakType::Etc1);
+        if (!codecs.compressEtc1) {
+            return unavailable("ETC");
+        }
+        return codecs.compressEtc1(*this);
     case CompressMode::Etc2:
-        return Detail::CompressEtcpak(*this, Detail::EtcTypeFor(channels));
+        if (!codecs.compressEtc2) {
+            return unavailable("ETC2");
+        }
+        return codecs.compressEtc2(*this, channels);
     case CompressMode::Bptc:
-        return Detail::CompressCvtt(*this, channels);
+        if (!codecs.compressBptc) {
+            return unavailable("BPTC");
+        }
+        return codecs.compressBptc(*this, channels);
     case CompressMode::Astc:
-        return Detail::CompressAstc(*this, channels, profile);
+        if (!codecs.compressAstc) {
+            return unavailable("ASTC");
+        }
+        return codecs.compressAstc(*this, channels, profile);
     }
     return Core::Fail("image: no compress mode " + std::to_string(int(mode)));
 }
 
-} // namespace Runic::Importer
+Core::Result<void> Image::Decompress(const ImageCodecs &codecs) {
+    const ImageFormat format = m_Format;
+    if (((format >= ImageFormat::Dxt1 && format <= ImageFormat::RgtcRg) || format == ImageFormat::Dxt5RaAsRg) &&
+        codecs.decompressBc) {
+        codecs.decompressBc(*this);
+    } else if (format >= ImageFormat::BptcRgba && format <= ImageFormat::BptcRgbfu && codecs.decompressBptc) {
+        codecs.decompressBptc(*this);
+    } else if (format == ImageFormat::Etc && codecs.decompressEtc1) {
+        codecs.decompressEtc1(*this);
+    } else if (format >= ImageFormat::Etc2R11 && format <= ImageFormat::Etc2RaAsRg && codecs.decompressEtc2) {
+        codecs.decompressEtc2(*this);
+    } else if (((format >= ImageFormat::Astc4x4 && format <= ImageFormat::Astc8x8Hdr) ||
+                (format >= ImageFormat::Astc6x6 && format <= ImageFormat::Astc6x6Hdr)) &&
+               codecs.decompressAstc) {
+        codecs.decompressAstc(*this);
+    } else {
+        return Core::Fail("image: no decompressor for " + std::string(ImageFormatName(format))); // ERR_UNAVAILABLE
+    }
+    return {};
+}
+
+namespace {
+
+// Godot's ERR_FAIL_* text, for the functions that return nothing.
+void PrintImageError(const char *function, std::string_view error) {
+    RUNIC_LOG_ERROR("RUNIC: image: {} (at {})", error, function);
+}
+
+// Godot's _repeat_pixel_over_subsequent_memory: the first pixel copied over the next ones, doubling the copy each time.
+void RepeatPixelOverSubsequentMemory(std::uint8_t *pixel, std::size_t pixelSize, std::size_t count) {
+    std::size_t offset = 1;
+    for (std::size_t stride = 1; offset + stride <= count; stride *= 2) {
+        std::memcpy(pixel + offset * pixelSize, pixel, stride * pixelSize);
+        offset += stride;
+    }
+    if (offset < count) {
+        std::memcpy(pixel + offset * pixelSize, pixel, (count - offset) * pixelSize);
+    }
+}
+
+} // namespace
+
+void Image::Fill(Math::Vec4 color) {
+    if (m_Pixels.empty()) {
+        return;
+    }
+    if (IsFormatCompressed(m_Format)) {
+        PrintImageError("Fill", "Cannot fill in compressed image formats.");
+        return;
+    }
+
+    std::uint8_t *dstDataPtr = m_Pixels.data();
+    const std::size_t pixelSize = FormatPixelSize(m_Format);
+    const std::size_t pixelCount = m_Pixels.size() / pixelSize;
+
+    // Put first pixel with the format-aware API.
+    SetColorAt(dstDataPtr, 0, color);
+
+    RepeatPixelOverSubsequentMemory(dstDataPtr, pixelSize, pixelCount);
+}
+
+void Image::ConvertRaRgba8ToRg() {
+    if (m_Format != ImageFormat::Rgba8) {
+        PrintImageError("ConvertRaRgba8ToRg", "Condition \"format != FORMAT_RGBA8\" is true.");
+        return;
+    }
+    if (m_Pixels.empty()) {
+        PrintImageError("ConvertRaRgba8ToRg", "Condition \"data.is_empty()\" is true.");
+        return;
+    }
+
+    constexpr std::uint8_t kNoBlue = 0;
+    constexpr std::uint8_t kOpaque = 255;
+    const std::size_t s = m_Pixels.size();
+    std::uint8_t *w = m_Pixels.data();
+    for (std::size_t i = 0; i < s; i += 4) {
+        w[i + 1] = w[i + 3];
+        w[i + 2] = kNoBlue;
+        w[i + 3] = kOpaque;
+    }
+}
+
+Image3DValidateError Image::Validate3dImage(ImageFormat format, std::uint32_t width, std::uint32_t height,
+                                            std::uint32_t depth, bool mipmaps, std::span<const Image> images) {
+    std::uint32_t w = width;
+    std::uint32_t h = height;
+    std::uint32_t d = depth;
+
+    std::size_t arrOfs = 0;
+    // We use the format block size to ensure block-compressed images can be used as mipmaps.
+    // This is a hacky solution that should be handled better in the future.
+    const std::uint32_t block = FormatBlockSize(format);
+
+    while (true) {
+        for (std::uint32_t i = 0; i < d; i++) {
+            const std::size_t idx = i + arrOfs;
+            if (idx >= images.size()) {
+                return Image3DValidateError::MissingImages;
+            }
+            if (images[idx].IsEmpty()) {
+                return Image3DValidateError::ImageEmpty;
+            }
+            if (images[idx].Format() != format) {
+                return Image3DValidateError::ImageFormatMismatch;
+            }
+            if (std::max(images[idx].Width(), block) != std::max(w, block) ||
+                std::max(images[idx].Height(), block) != std::max(h, block)) {
+                return Image3DValidateError::ImageSizeMismatch;
+            }
+            if (images[idx].HasMipmaps()) {
+                return Image3DValidateError::ImageHasMipmaps;
+            }
+        }
+
+        arrOfs += d;
+
+        if (!mipmaps) {
+            break;
+        }
+
+        if (w == 1 && h == 1 && d == 1) {
+            break;
+        }
+
+        w = std::max(1u, w >> 1);
+        h = std::max(1u, h >> 1);
+        d = std::max(1u, d >> 1);
+    }
+
+    if (arrOfs != images.size()) {
+        return Image3DValidateError::ExtraImages;
+    }
+
+    return Image3DValidateError::Ok;
+}
+
+std::string_view Image::Get3dImageValidationErrorText(Image3DValidateError error) {
+    switch (error) {
+    case Image3DValidateError::Ok:
+        return "Ok";
+    case Image3DValidateError::ImageEmpty:
+        return "Empty Image found";
+    case Image3DValidateError::MissingImages:
+        return "Missing Images";
+    case Image3DValidateError::ExtraImages:
+        return "Too many Images";
+    case Image3DValidateError::ImageSizeMismatch:
+        return "Image size mismatch";
+    case Image3DValidateError::ImageFormatMismatch:
+        return "Image format mismatch";
+    case Image3DValidateError::ImageHasMipmaps:
+        return "Image has included mipmaps";
+    }
+    return {};
+}
+
+namespace {
+
+// Godot's _get_dst_image_size for a target mipmap: the bytes of the levels before it (mipmap 0 is the first level
+// below the image), each stored in whole blocks, the levels shrinking down to 1x1; the target's size when asked.
+std::size_t DstImageSize(std::uint32_t width, std::uint32_t height, ImageFormat format, std::uint32_t mipmaps,
+                         std::uint32_t *outMmWidth, std::uint32_t *outMmHeight) {
+    std::size_t size = 0;
+    std::uint32_t w = width;
+    std::uint32_t h = height;
+    std::uint32_t mm = 0;
+    const std::uint32_t pixsize = FormatPixelSize(format);
+    const std::uint32_t block = FormatBlockSize(format);
+    // Technically, you can still compress up to 1 px no matter the format.
+    constexpr std::uint32_t kMinSide = 1;
+
+    while (true) {
+        const std::uint64_t bw = w % block != 0 ? w + (block - w % block) : w;
+        const std::uint64_t bh = h % block != 0 ? h + (block - h % block) : h;
+        std::uint64_t s = bw * bh;
+        s *= pixsize;
+        s = FormatPixelsShifted(format, s);
+        size += s;
+
+        w = std::max(kMinSide, w >> 1);
+        h = std::max(kMinSide, h >> 1);
+
+        if (mm == mipmaps) {
+            break;
+        }
+        mm++;
+    }
+
+    if (outMmWidth) {
+        *outMmWidth = w;
+    }
+    if (outMmHeight) {
+        *outMmHeight = h;
+    }
+    return size;
+}
+
+} // namespace
+
+std::size_t Image::GetImageMipmapOffset(std::uint32_t width, std::uint32_t height, ImageFormat format,
+                                        std::uint32_t mipmap) {
+    if (mipmap == 0) {
+        return 0;
+    }
+    return DstImageSize(width, height, format, mipmap - 1, nullptr, nullptr);
+}
+
+std::size_t Image::GetImageMipmapOffsetAndDimensions(std::uint32_t width, std::uint32_t height, ImageFormat format,
+                                                     std::uint32_t mipmap, std::uint32_t &outWidth,
+                                                     std::uint32_t &outHeight) {
+    if (mipmap == 0) {
+        outWidth = width;
+        outHeight = height;
+        return 0;
+    }
+    return DstImageSize(width, height, format, mipmap - 1, &outWidth, &outHeight);
+}
+
+} // namespace Runic::Core

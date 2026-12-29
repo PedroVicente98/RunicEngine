@@ -63,7 +63,7 @@ struct ImportedTexture {
     Content::ContentId name;
     std::string source;
     bool srgb = true; // colour; false for a normal map and linear data
-    Image image;
+    Core::Image image;
 };
 
 std::vector<std::uint8_t> WriteImportedAsset(const ImportedAsset &asset, std::uint64_t stamp);

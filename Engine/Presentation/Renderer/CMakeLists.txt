@@ -2,14 +2,16 @@
 # with the render device: the RenderingDevice, its render graph and the Vulkan driver, a swapchain per window. REN-2
 # (slice 3) adds the shaders: Godot's shading language, preprocessor and compiler, GLSL to SPIR-V through glslang,
 # reflection through SPIRV-Reflect, the pipeline cache, and the built-in shaders compiled at build time.
-# Vulkan, volk, VMA, glslang and SPIRV-Reflect are private: no library type appears in a public header. Derived code
+# Vulkan, volk, VMA, glslang and SPIRV-Reflect are private: no library type appears in a public header. Godot's image
+# decompressors (its bcdec, etcpak and astcenc modules, REN-6 checkpoint 1, step 5) link bcdec, Godot's etcpak block
+# decoders and astc-encoder, privately. Derived code
 # keeps other modules' includes in Public/ and Source/Boundary/ (the configure-time boundary check).
 # Contract: ARCHITECTURE.md.
 runic_add_module(Renderer
     GROUP Presentation
     PUBLIC_DEPS Runic::Core Runic::Math
     PRIVATE_DEPS Runic::Window vulkan_headers volk vma glslang spirv_reflect font8x8 zstd smolv respv
-        vulkan_utility)
+        vulkan_utility bcdec etcpak_decode astcenc)
 # Godot leaves out VMA's Win32 external memory for every Vulkan file (drivers/vulkan/SCsub): it depends on Windows APIs.
 target_compile_definitions(runic_renderer PRIVATE VMA_EXTERNAL_MEMORY_WIN32=0)
 # The debug text's font table is C (Source/Scene/DebugFont.c): the module's glob collects C++ only.

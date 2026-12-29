@@ -620,7 +620,9 @@ runic_third_party_recipe(libjpeg_turbo TARGETS libjpeg-turbo::turbojpeg FETCH _r
 
 # The GPU-format compressors Godot's Image code calls (its modules etcpak, cvtt and astcenc), on the CPU: etcpak 2.1
 # (BSD-3-Clause) for BC1, BC3, BC4, BC5 and ETC2; ConvectionKernels (MIT) for BC6H and BC7; astc-encoder 5.7.1
-# (Apache-2.0) for ASTC. Godot's GPU path (betsy) needs a RenderingDevice, which the Importer may not link.
+# (Apache-2.0) for ASTC. Godot's GPU path (betsy) needs a RenderingDevice, which the Importer may not link. etcpak and
+# astc-encoder also decompress, which Godot does in every build (REN-6 checkpoint 1, step 5, D92): the Renderer links
+# them too, so they are not development-only; ConvectionKernels stays with the Importer.
 function(_runic_recipe_etcpak)
     runic_fetch_archive(etcpak FOLDER etcpak-2.1
         URL https://codeload.github.com/wolfpld/etcpak/tar.gz/refs/tags/2.1
@@ -635,7 +637,24 @@ function(_runic_recipe_etcpak)
     set_target_properties(runic_etcpak PROPERTIES POSITION_INDEPENDENT_CODE ON)
     add_library(etcpak::etcpak ALIAS runic_etcpak)
 endfunction()
-runic_third_party_recipe(etcpak TARGETS etcpak::etcpak FETCH _runic_recipe_etcpak DEVELOPMENT)
+runic_third_party_recipe(etcpak TARGETS etcpak::etcpak FETCH _runic_recipe_etcpak)
+
+# Godot's ETC1, ETC2 and EAC block decoders, which its etcpak module decompresses with: thirdparty/etcpak/DecodeRGB.cpp
+# and .hpp of Godot 4.8-stable (6b1d992), "based on the code from the original repository" (BSD-3-Clause, etcpak's), not
+# in etcpak's own release. They come as pinned files (runic_fetch_files, D94) and use etcpak's tables.
+function(_runic_recipe_etcpak_decode)
+    runic_require_third_party(etcpak)
+    runic_fetch_files(etcpak_decode FOLDER godot-etcpak-decode-6b1d9928
+        URL https://raw.githubusercontent.com/godotengine/godot/6b1d9928daae3867beddb1110a99468b4b09cf34/thirdparty/etcpak
+        FILES DecodeRGB.cpp 206f9ed5fea3608ec57fa8ed6eba65789deb5fad1b49335566cee032de6c2d21
+              DecodeRGB.hpp c74077b99755ad7742e83e0dcf5e7e7d75dfe14d4540ec4bea10a122417abfcf)
+    add_library(runic_etcpak_decode STATIC "${etcpak_decode_SOURCE_DIR}/DecodeRGB.cpp")
+    target_include_directories(runic_etcpak_decode SYSTEM PUBLIC "${etcpak_decode_SOURCE_DIR}")
+    target_link_libraries(runic_etcpak_decode PRIVATE etcpak::etcpak)
+    set_target_properties(runic_etcpak_decode PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(etcpak::decode ALIAS runic_etcpak_decode)
+endfunction()
+runic_third_party_recipe(etcpak_decode TARGETS etcpak::decode FETCH _runic_recipe_etcpak_decode PRESENTATION)
 
 function(_runic_recipe_cvtt)
     runic_fetch_archive(cvtt FOLDER ConvectionKernels-350416daa4e98f1c17ffc273b134d0120a2ef230
@@ -665,4 +684,19 @@ function(_runic_recipe_astcenc)
     set_target_properties(runic_astcenc PROPERTIES POSITION_INDEPENDENT_CODE ON)
     add_library(astcenc::astcenc ALIAS runic_astcenc)
 endfunction()
-runic_third_party_recipe(astcenc TARGETS astcenc::astcenc FETCH _runic_recipe_astcenc DEVELOPMENT)
+runic_third_party_recipe(astcenc TARGETS astcenc::astcenc FETCH _runic_recipe_astcenc)
+
+# bcdec (MIT or Unlicense), the BC1 to BC7 block decoder Godot's bcdec module decompresses with, at the commit Godot
+# 4.8 takes (thirdparty/misc/bcdec.h: 80859ed, 2026, version 0.985). One header; the Renderer's ImageDecompressBcdec.cpp
+# compiles its implementation, as Godot's module does (D92).
+function(_runic_recipe_bcdec)
+    runic_fetch_archive(bcdec FOLDER bcdec-80859ed3b7afb1c527a2a99d70c61457bea72d0c
+        URL https://codeload.github.com/iOrange/bcdec/tar.gz/80859ed3b7afb1c527a2a99d70c61457bea72d0c
+        SHA256 c54b589fd1db768994c8bb4bbe9dbd658fb9401ce56cb7a1c544cb1ca2c0a033
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(bcdec SOURCE_DIR source)
+    add_library(runic_bcdec INTERFACE)
+    target_include_directories(runic_bcdec SYSTEM INTERFACE "${source}")
+    add_library(bcdec::bcdec ALIAS runic_bcdec)
+endfunction()
+runic_third_party_recipe(bcdec TARGETS bcdec::bcdec FETCH _runic_recipe_bcdec PRESENTATION)

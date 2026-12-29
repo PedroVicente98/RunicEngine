@@ -15,7 +15,7 @@ meshoptimizer, libpng, libjpeg-turbo, etcpak, ConvectionKernels, astc-encoder an
 | Folder | Holds | Packages |
 | --- | --- | --- |
 | `Public/` | The module's API: the only headers other modules may include, by their path under `Public/`. No library types. | every package that adds API |
-| [`Source/Images/`](Source/Images/README.md) | Godot's Image code (the part an import needs, and its resize), its calls into the GPU-format compressors, and its PNG and JPEG loaders. | IMP-1 (slice 12), IMP-3 (slice 14a) |
+| [`Source/Images/`](Source/Images/README.md) | Godot's calls into the GPU-format compressors, as Core's codec table (`Public/ImageCompressors.hpp`), and its PNG and JPEG loaders. Godot's Image itself is Core's since REN-6 (`Runic::Core`, D91). | IMP-1 (slice 12), IMP-3 (slice 14a), REN-6 (slice 14b) |
 | [`Source/Gltf/`](Source/Gltf/README.md) | glTF and GLB through fastgltf: the nodes, Godot's naming suffixes, meshoptimizer; Godot's ImporterMesh steps (LODs, shadow meshes, vertex order). | IMP-1 (slice 12), IMP-4 (slice 14b) |
 | [`Source/Meta/`](Source/Meta/README.md) | The .runicmeta, JSON through yyjson. | IMP-1 (slice 12) |
 | [`Source/Cache/`](Source/Cache/README.md) | The cache's file formats, the import rule and the cache's index. | IMP-1 (slice 12) |
@@ -35,9 +35,7 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 
 | Runic file | Godot file |
 | --- | --- |
-| `Public/Image.hpp` | `core/io/image.h` |
 | `Public/ImporterMesh.hpp` | `scene/resources/3d/importer_mesh.h` (and `LodsAsStored`, `servers/rendering/rendering_server.cpp`) |
-| `Source/Images/Image.cpp`, `ImageResize.cpp` | `core/io/image.cpp` |
 | `Source/Images/ImageCompress.cpp` | `modules/etcpak/image_compress_etcpak.cpp`, `modules/cvtt/image_compress_cvtt.cpp`, `modules/astcenc/image_compress_astcenc.cpp` |
 | `Source/Images/ImageLoaders.cpp` | `drivers/png/png_driver_common.cpp`, `modules/jpg/image_loader_libjpeg_turbo.cpp` |
 | `Source/Gltf/GltfImport.cpp` | `editor/import/3d/resource_importer_scene.cpp` (the naming suffixes, `_generate_meshes`' steps), `modules/gltf/gltf_document.cpp` (unused vertices dropped) |

@@ -47,6 +47,9 @@
 
 namespace Runic::Importer {
 
+using Core::Image;
+using Core::ImageFormat;
+
 namespace {
 
 constexpr int kJpegBitsPerSample = 8;
