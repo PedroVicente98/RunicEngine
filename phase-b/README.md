@@ -183,8 +183,11 @@ work). Commits are the contract's and the code's.
 
 Decisions the run takes alone are **provisional**: each says the alternative and what changing it later costs.
 
-- **Godot parts no plan names:** skeleton modifiers and IK, the interactive music streams, the randomizer and generator
-  streams, Theora video. Left out until the owner answers (RunicDocs › Godot parity table › Next to the ported modules).
+- **Godot parts no plan names (provisional, D8):** skeleton modifiers and IK, the interactive music streams, the
+  randomizer and generator streams, Theora video. The owner's "100% of Godot" of 28 December 2026 answers the question
+  RunicDocs › Godot parity table › Next to the ported modules left open: they are ported after ANIM-1, at the end of
+  slice 14b, each with its port map rows added when it starts (about 20,000 more lines; Theora brings libtheora and
+  libogg, which Godot uses). Leaving them out is the other way, against "100%".
 - **One BVH pair per 64 m cell** could mean tens of thousands of trees at long draw distances. REN-6 checkpoint 2
   measures it against blocks of cells and keeps the faster one.
 - **CORE-4 in slice 20:** CLI-6 needs its world anchors, and the plan has CORE-4 in slice 47. The run brings that part
