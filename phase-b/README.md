@@ -15,6 +15,9 @@ keeps only `main`, `phase/a` and `phase/b`; and RunicDocs' `main` › Active dev
 timeline, decisions, problems, metrics, commits). Work that does not build yet is committed as a patch under
 `phase-b/wip-<package>/`, which no build reads, instead of on a package branch.
 
+**The owner's stop point of 29 December 2026** ("continue up to material editor"): the run goes on through the port and
+the slices after it up to slice 18 · Material editor (EDT-25, RunicEngine#298), and stops there with its report.
+
 ## Start here
 
 1. `phase-b/setup.sh` (Godot's source and binary, the tools).
@@ -42,9 +45,14 @@ and committed on its own:
       (D103); the scene renderer frees what its users leave (D104).
    5. `material_storage` with `storage/material_storage`: shaders, materials, samplers, the global and instance shader
       uniforms (`instance_uniforms`), the shading language's three Variant helpers and the compiler's global shader
-      uniform type on Runic's typed shader value, `variant_converters`. **Next.**
+      uniform type on Runic's typed shader value, `variant_converters`. **Done** (c40efbe): Godot's
+      Variant is a typed shader value (D105), Godot's Color the Renderer's (D106), `Vector4i` Math's `IVec4` (D107),
+      `PropertyInfo` the shaders' (D108); no singletons (D109); the compiler reads the global uniforms' types from the
+      storage it is given (D110); the texture blit comes forward from step 6 (D111); the scene path runs on the storage
+      and Phase A's `MaterialShader` is gone (D112). A render graph bug of Godot's found by the new tests is fixed
+      (P54).
    6. `mesh_storage` with `storage/mesh_storage` (the multimesh interpolation) and `rendering_server.cpp`'s surface
-      packing; `storage_rd/utilities`.
+      packing; `storage_rd/utilities`. **Next.**
    7. `render_scene_buffers_rd`, `render_scene_data_rd`, `render_data_rd`, `render_buffer_custom_data_rd` and their
       bases.
 
@@ -91,7 +99,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) in progress: 2 of 7 done (the foundations; Godot's Image in Core and its decompressors) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) in progress: 5 of 7 done (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -256,8 +264,8 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   directives kept so GLSL errors name their file and line (D83); Godot's editor-only code (`TOOLS_ENABLED`: the
   preprocessor's editor entry, the code completion, `EditorLanguage`) compiles in development builds (D84; compiling it
   always is the other way, one condition in five files); a material's preprocessor error goes on to the parser, as in
-  Godot's `Shader::set_code` (D85; Phase A's preprocessor message is the other way, a few lines in
-  `TranslateMaterialShader`); the completion in Runic types: the cursor and the call hint's marks are the byte 0xFF,
+  Godot's `Shader::set_code` (D85; Phase A's preprocessor message is the other way, a few lines in the facade's
+  `CreateMaterialShader`); the completion in Runic types: the cursor and the call hint's marks are the byte 0xFF,
   an identifier's options come sorted by name, no Variant default value (D86; one header and one constant). The shader
   language's three Variant helpers (`constant_value_to_variant`, `get_default_datatype_value`,
   `uniform_to_property_info`) and the compiler's global shader uniform type read the material storage, so they come
@@ -297,6 +305,22 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   textures; changing costs a constructor parameter); the scene renderer frees the textures and render targets its users
   leave, after the materials and before the storage (D104; Godot's way, leaks reported at exit, is the other; changing
   costs one member).
+- **REN-6 step 5, part 5's decisions (provisional; D105 to D112 in RunicDocs › Active development decisions):** Godot's
+  Variant is `ShaderValue`, a typed shader value with Godot's whole type list (D105; Phase A's `std::variant` or a whole
+  Variant are the other ways; changing costs the parameter API's type); Godot's Color is the Renderer's public type
+  where a value tells a color from a vector, and the device and texture storage keep `Math::Vec4` (D106; converting
+  them now is the other way, a mechanical signature change); Godot's `Vector4i` is Math's `IVec4`, a change outside the
+  module (D107); `PropertyInfo` lives with the shaders, without Godot's Dictionary and GDExtension parts (D108); no
+  singletons: the request functions are `std::function`s, the storage is built over the device and the texture
+  storage with Godot's settings as values, the editor hint a setter, the instance uniforms take the storage per call
+  (D109; Godot's globals are against RunicDocs' rule); the compiler reads the global uniforms' types from the storage
+  it is given, only with the editor hint (D110; an editor flag in the compile info is the other way, one field); the
+  texture blit (`tex_blit.glsl`, its shader, default material, the drawable blit, the canvas texture info) comes
+  forward from step 6, with its time from a source the compositor gives (D111; leaving the blit to step 6 is the other
+  way, the texture blit shader data with no shader until then); the scene path runs on the storage, the facade is
+  Godot's `Shader` resource, `SetMaterialParameter` takes the uniform's property type (a `source_color` uniform takes a
+  `Color`), and Phase A's `MaterialShader` is gone (D112; keeping Phase A's path beside the storage is the other way,
+  two material systems until step 6).
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
