@@ -1,0 +1,8 @@
+# Runic::Core › Source/Crypto
+
+Godot's CryptoCore (`Public/CryptoCore.hpp`): MD5, SHA-1 and SHA-256, AES in CBC, CFB and ECB, random bytes and base64 on Mbed TLS's PSA API, the operating system's entropy (Godot's `OS::get_entropy`) and the hash texts Godot's String offers (`md5_text`, `sha1_text`, `sha256_text` and their buffers). Mbed TLS 4.1.2 is Godot 4.8's own copy, built as Godot's core builds it without its mbedtls module (the "light" set of `core/crypto/SCsub`), under Godot's configuration (decision D79).
+
+- **Filled by:** REN-6 (Phase B, slice 14b, checkpoint 1, step 4): Godot's shader cache names its files with SHA-1 and SHA-256.
+- **Status:** `CryptoCore.cpp` (core/crypto/crypto_core.cpp, and the hash texts of core/string/ustring.cpp), `Entropy.cpp` (the get_entropy of Godot's Linux and BSD, Windows and macOS platforms), `MbedtlsPlatform.cpp` (thirdparty/mbedtls/godot/godot_mbedtls_platform.cpp: zeroize, the entropy source and the threading layer on std::mutex and std::condition_variable), and Mbed TLS's configuration: `RunicPsaConfig.h` and `RunicMbedtlsConfig.h` (Godot's godot_psa_config.h and godot_mbedtls_config.h) and `threading_alt.h` (Godot's, named as Mbed TLS includes it). The mbedtls recipe (`cmake/Dependencies.cmake`) points the library's configuration macros at this folder; its objects join Core's archive.
+
+Private to `Runic::Core`: other modules reach this code only through the module's public headers. Files here use namespace `Runic::Core` (or `Runic::Core::Detail` for helpers several files of the module share); a helper used by one file sits in an unnamed namespace inside that file. Layout and rules: [the module's README](../../README.md).

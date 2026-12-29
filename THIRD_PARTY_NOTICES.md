@@ -13,6 +13,9 @@ lists its files in its Origin table):
 
 - `core/math` (aabb, plane, projection, rect2, basis, vector3, math_funcs) in Runic::Math and the Renderer's scene
   math;
+- `core/templates` (rid, rid_owner, paged_allocator, hashfuncs), `core/os` (spin_lock), `core/crypto` (crypto_core),
+  `core/string` (ustring's hash texts), `thirdparty/mbedtls/godot` (the Mbed TLS configuration and platform functions)
+  and the platforms' get_entropy (`platform/linuxbsd`, `platform/windows`, `platform/macos`) in Runic::Core;
 - `servers/rendering` (rendering_device, rendering_device_graph, rendering_device_driver, rendering_device_commons,
   shader_language, shader_preprocessor, shader_compiler, shader_types, shader_warnings, rendering_shader_container,
   renderer_scene_cull), `servers/rendering/renderer_rd` (shader_rd, renderer_compositor_rd, the forward_clustered
@@ -73,6 +76,7 @@ Downloaded on configure at pinned versions (cmake/Dependencies.cmake, cmake/Runi
 | GLM | 1.0.3 | MIT (the Happy Bunny License is the alternative) | Runic::Math |
 | Flecs | 4.2.0 | MIT | Runic::ECS |
 | yyjson | 0.12.0 | MIT | Runic::Core (the settings files' JSON, CORE-8) |
+| Mbed TLS (with TF-PSA-Crypto) | 4.1.2 | Apache-2.0 (GPL-2.0-or-later is the alternative) | Runic::Core (Godot's CryptoCore: the hashes that name the shader cache's files, AES, random bytes, base64; REN-6) |
 | Jolt Physics | 5.6.0 | MIT | Runic::Physics |
 | SDL | 3.4.22 | zlib | Runic::Window |
 | Vulkan-Headers | 1.4.363 (Vulkan SDK 1.4.363.0) | Apache-2.0 OR MIT | Runic::Renderer |

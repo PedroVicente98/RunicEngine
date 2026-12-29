@@ -1,9 +1,10 @@
 // The body of the Engine's main(), which RUNIC_ENTRY_POINT() defines (EntryPoint.hpp): the console
-// log sink, the stop signals and the host.
+// log sink, Core's process-wide setup, the stop signals and the host.
 
 #include "EntryPoint.hpp"
 
 #include "ApplicationHost.hpp"
+#include "CryptoCore.hpp"
 #include "Log.hpp"
 
 #include <atomic>
@@ -38,10 +39,21 @@ void ConsoleSink(const Core::LogRecord &record, void *) {
                  record.message.data());
 }
 
+// What Godot's register_core_types and unregister_core_types do for the Core code Runic takes from Godot: CryptoCore
+// is initialized once for the process, before the program is created, and finalized after it ends (decision D80).
+class CoreTypesScope {
+  public:
+    CoreTypesScope() { Core::CryptoCore::Initialize(); }
+    ~CoreTypesScope() { Core::CryptoCore::Finalize(); }
+    CoreTypesScope(const CoreTypesScope &) = delete;
+    CoreTypesScope &operator=(const CoreTypesScope &) = delete;
+};
+
 } // namespace
 
 int RunMain(int argc, char **argv) {
     Core::SetLogSink(&ConsoleSink, nullptr);
+    const CoreTypesScope coreTypes;
     CommandLine command = CommandLine::FromMain(argc, argv);
     std::unique_ptr<Application> application = CreateApplication(command);
     if (application == nullptr) {

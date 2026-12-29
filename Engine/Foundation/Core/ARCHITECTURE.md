@@ -75,6 +75,7 @@ included by their path under `Public/` (`#include "WorldSpace.hpp"`, `#include "
 | `PagedAllocator.hpp` | Godot's `PagedAllocator` whole (`core/templates/paged_allocator.h`): objects allocated in pages of a power-of-two size and their slots reused, thread-safe on request (a `SpinLock`); the Vulkan driver's resources live in one. With Godot's `get_shift_from_power_of_2` and `nearest_power_of_2_templated` (`GetShiftFromPowerOf2`, `NearestPowerOf2Templated`). |
 | `SpinLock.hpp` | Godot's `SpinLock` (`core/os/spin_lock.h`): an atomic flag spun on with the CPU's pause, padded to a cache line. |
 | `HashFunctions.hpp` | The part of Godot's `hashfuncs.h` the derived code calls: `HashMurmur3One32`, `HashMurmur3One64`, `HashFmix32` and Godot's seed, with Godot's values (the render device's uniform set and framebuffer keys). |
+| `CryptoCore.hpp` | Godot's `CryptoCore` whole (`core/crypto/crypto_core.h`): `Initialize` and `Finalize` (once per process: the entry point calls them, D80), `Md5Context`, `Sha1Context`, `Sha256Context` (`Start`, `Update`, `Finish`), `AesContext` (`Setup` with a mode and a cipher, `Update`, `Finish`), `GenerateRandom`, `B64EncodeStr`, `B64Encode`, `B64Decode`, `Md5`, `Sha1`, `Sha256`, `EncryptCfb`, `DecryptCfb`; Godot's errors as `Result` with Godot's text. Beside it: `GetEntropy` (Godot's `OS::get_entropy`), `HexEncodeBuffer`, `Md5Text`, `Sha1Text`, `Sha256Text` and their `...Buffer` forms (Godot's String helpers); `kMd5HashSize`, `kSha1HashSize`, `kSha256HashSize`, `kAesIvSize` |
 | `DebugStreamRegistry.hpp` | `DebugStreamSpec`, `DebugStreamId`, `DebugRecordRead`, `DebugStreamInfo`, `DebugStreamRegistry` (`Add`, `SetEnabled`, `IsEnabled`, `Publish`, `Read`, `Count`, `IdAt`, `Find`, `Describe`), `kFirstDebugRecord`, `kDefaultDebugStreamCapacity`, `kDefaultDebugStreamBytes` | CORE-2 |
 
 RenderData (`Public/RenderData/`, namespace `Runic::RenderData`): plain data, no Flecs, Jolt or Godot types, and
@@ -164,13 +165,16 @@ under `kMaxLocalOffsetM` (10 km, where the float step is about 1 mm).
 ## Allowed dependencies
 
 Catalog row: Runic::Math (PUBLIC: the world-space and RenderData headers use its types). Third parties: yyjson
-(PRIVATE, CORE-8: the settings files' JSON; pinned in `cmake/Dependencies.cmake`; no yyjson type in a public header)
-and the C++ standard library, with the platform's thread library where it is a separate one (`Threads::Threads`,
+(PRIVATE, CORE-8: the settings files' JSON; pinned in `cmake/Dependencies.cmake`; no yyjson type in a public header),
+Mbed TLS 4.1.2 (PRIVATE, REN-6, decision D79: Godot's CryptoCore; Godot 4.8's own version, built from the official
+release file as Godot's light core build, an object library whose objects join Core's archive; no Mbed TLS type in a
+public header: `CryptoCore.hpp` holds its contexts as `void *`, as Godot's does) and the C++ standard library, with the platform's thread library where it is a separate one (`Threads::Threads`,
 PUBLIC, for the worker pool). GLM reaches Core only through Math.
 
 Tracy (PRIVATE, DEV-4, development builds only: linked when `RUNIC_ENGINE_DEVELOPMENT` is ON, marked development so
 the shipping check proves no shipping executable reaches it; no Tracy type in a public header) is the other third
-party of the row.
+party of the row. `GetEntropy` links the operating system's random source where it is a separate library (`bcrypt` on
+Windows, the Security framework on macOS).
 
 ## Forbidden dependencies
 
@@ -241,7 +245,9 @@ crosses.
 ## Data ownership
 
 Core keeps three pieces of process-wide state the host sets: the log sink with its user pointer, the minimum log level,
-and the assert handler; and one nobody sets: the RID pools' id counter (`RidAllocBase`, Godot's `base_id`), an atomic
+and the assert handler; CryptoCore's, which the entry point sets up (Mbed TLS's PSA state, its random generator
+and the threading functions Core gives it, from `CryptoCore::Initialize` to `Finalize`); and one nobody sets: the RID
+pools' id counter (`RidAllocBase`, Godot's `base_id`), an atomic
 that only counts up, so validators differ across every pool of the process (REN-6, provisional: a counter object handed
 to each pool is the alternative). Everything else is a value owned by whoever holds it. A `RidOwner` owns its chunks
 and the values in them; a pointer from `GetOrNull` stays valid until that id is freed, and a pool destroyed with live
@@ -288,6 +294,17 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
   tests/core/templates/test_rid.cpp (its thread-safety case included) and adds the cases the device relies on.
   `Tests/PagedAllocatorTests.cpp` checks the allocator (its thread-safe use from several threads), the spin lock and the
   hash values against Godot's. The pools' reports go through the log as `RUNIC: rid: …`, with Godot's wording.
+- Godot's CryptoCore (REN-6, Phase B, checkpoint 1, step 4; decision D79): `Public/CryptoCore.hpp` and
+  `Source/Crypto/` (`CryptoCore.cpp` from core/crypto/crypto_core.cpp and the hash texts of core/string/ustring.cpp;
+  `Entropy.cpp` from the get_entropy of Godot's linuxbsd, windows and macos platforms; `MbedtlsPlatform.cpp` from
+  thirdparty/mbedtls/godot/godot_mbedtls_platform.cpp; `RunicPsaConfig.h`, `RunicMbedtlsConfig.h` and `threading_alt.h`
+  from Godot's configuration headers). Godot's BinaryMutex and ConditionVariable are std::mutex and
+  std::condition_variable; Godot's `/dev/urandom` fallback, compiled only where getentropy is missing, keeps Godot's
+  loop (it reads into the start of the buffer each time and never closes its descriptor: P33). The hash texts zero
+  their array first, where Godot leaves it uninitialized for a hash that fails (none does: TF-PSA-Crypto hashes before
+  initialization). `Tests/CryptoCoreTests.cpp` ports Godot's hashing, AES and string-hash tests onto CryptoCore and adds
+  FIPS 180, RFC 4648 and NIST SP 800-38A vectors and the random sources. Its reports go through the log as
+  `RUNIC: crypto: …`, with Godot's wording.
 - CORE-2's code: `Source/WorkerPool/` (the pool), `Source/Memory/` (`TickArena`), `Source/Metrics/` and
   `Source/DebugStreams/` (the registries). `PerWorker` and the template part of `ParallelFor` are header-only.
 - DEV-4's code: `Source/CpuTimeline/CpuTimeline.cpp` (the timeline and the zone) and `TracyBridge.hpp/.cpp` (the one

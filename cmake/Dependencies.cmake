@@ -77,6 +77,43 @@ function(_runic_recipe_tracy)
 endfunction()
 runic_third_party_recipe(tracy TARGETS Tracy::TracyClient FETCH _runic_recipe_tracy DEVELOPMENT)
 
+# ---- Mbed TLS 4.1.2 (Apache-2.0): Godot's CryptoCore (hashes, AES, random bytes, base64), private to Runic::Core ----
+# Godot 4.8's own version (thirdparty/README.md), built as Godot's core builds it without its mbedtls module: the
+# "light" set of core/crypto/SCsub (the PSA core and the built-in drivers for MD5, SHA-1, SHA-256, AES and CTR-DRBG)
+# under Godot's configuration, rewritten as Core's Source/Crypto/RunicPsaConfig.h and RunicMbedtlsConfig.h (with
+# threading_alt.h). The official release file is fetched: it carries TF-PSA-Crypto and the generated files, which the
+# GitHub tag archive does not. An object library: its objects go into Core's archive, where the platform functions
+# Core gives Mbed TLS (zeroize, entropy, mutexes: Source/Crypto/MbedtlsPlatform.cpp) and the library resolve each other,
+# as in Godot's core (decision D79).
+function(_runic_recipe_mbedtls)
+    runic_fetch_archive(mbedtls FOLDER mbedtls-4.1.2
+        URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.1.2/mbedtls-4.1.2.tar.bz2
+        SHA256 392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(mbedtls SOURCE_DIR source)
+    set(psa "${source}/tf-psa-crypto")
+    set(files core/psa_crypto core/psa_crypto_client core/psa_crypto_driver_wrappers_no_static core/psa_crypto_random
+        core/psa_crypto_slot_management utilities/base64 utilities/constant_time platform/threading extras/md
+        drivers/builtin/src/aes drivers/builtin/src/ctr_drbg drivers/builtin/src/cipher drivers/builtin/src/cipher_wrap
+        drivers/builtin/src/entropy drivers/builtin/src/entropy_poll drivers/builtin/src/md5
+        drivers/builtin/src/psa_crypto_cipher drivers/builtin/src/psa_crypto_hash drivers/builtin/src/psa_crypto_rsa
+        drivers/builtin/src/psa_util_internal drivers/builtin/src/sha1 drivers/builtin/src/sha256)
+    list(TRANSFORM files PREPEND "${psa}/")
+    list(TRANSFORM files APPEND ".c")
+    get_filename_component(config "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../Engine/Foundation/Core/Source/Crypto"
+        ABSOLUTE)
+    add_library(runic_mbedtls OBJECT ${files})
+    target_include_directories(runic_mbedtls SYSTEM PUBLIC "${config}" "${source}/include" "${psa}/include"
+        "${psa}/drivers/builtin/include")
+    target_include_directories(runic_mbedtls PRIVATE "${psa}/core" "${psa}/dispatch" "${psa}/extras"
+        "${psa}/platform" "${psa}/utilities" "${psa}/drivers/builtin/src")
+    target_compile_definitions(runic_mbedtls PUBLIC "TF_PSA_CRYPTO_CONFIG_FILE=\"RunicPsaConfig.h\""
+        "MBEDTLS_CONFIG_FILE=\"RunicMbedtlsConfig.h\"" RUNIC_MBEDTLS_LIGHT)
+    set_target_properties(runic_mbedtls PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(mbedtls::mbedtls ALIAS runic_mbedtls)
+endfunction()
+runic_third_party_recipe(mbedtls TARGETS mbedtls::mbedtls FETCH _runic_recipe_mbedtls)
+
 # ---- Jolt 5.6.0: headless static library in double precision (private to Runic::Physics) ----
 # The architecture's pin (RunicDocs › Simulation core › Jolt rules), from PHYS-1 (slice 7): v5.6.0 with
 # JPH_DOUBLE_PRECISION, so bodies sit at 64-bit world positions, and with RTTI. Jolt's asserts, floating-point

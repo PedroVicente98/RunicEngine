@@ -44,8 +44,10 @@ source file, while its body stays the Engine's (`Detail::RunMain`) and `EntryPoi
 
 ## Owns
 
-- `main()`'s behavior: the console log sink (Info and below to stdout, warnings and errors to stderr), SIGINT and
-  SIGTERM as a stop request, `CreateApplication`, then the host.
+- `main()`'s behavior: the console log sink (Info and below to stdout, warnings and errors to stderr), Core's
+  process-wide setup (Godot's register_core_types: `Core::CryptoCore::Initialize`, and `Finalize` once the program
+  has ended; REN-6 checkpoint 1, decision D80), SIGINT and SIGTERM as a stop request, `CreateApplication`, then the
+  host.
 - The frame: every `OnBeginFrame` bottom-up (the window layer posts the frame's input here), the queued events
   top-down, every `OnUpdate` bottom-up, every `OnRender` bottom-up, then the EndOfFrame: the layer changes, the only
   place layers change, then the MainThreadQueue's tasks. A stop request ends the loop after the current frame's
