@@ -68,8 +68,10 @@ class SceneRenderer {
     void SetEnvironment(const EnvironmentSpec &environment);
 
     // ---- render targets ----------------------------------------------------------------------
+    // Godot's render target, made and sized for one view as Godot's viewports do; none for an empty size.
     RenderTargetId CreateRenderTarget(Extent size);
-    // The target's color texture (R8G8B8A8, sRGB-encoded values): read it back, or sample it.
+    // The target's color texture (R8G8B8A8, sRGB-encoded values; Godot's render_target_get_rd_texture): read it back,
+    // or sample it.
     TextureId GetRenderTargetTexture(RenderTargetId target) const;
 
     // Records the scene seen by camera into the target: cell offsets from camera.origin (REN-5), cull, shadows,

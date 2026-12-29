@@ -11,6 +11,7 @@
 #include "Scene/SceneShaderForwardClustered.hpp"
 #include "Scene/ScreenBlit.hpp"
 #include "Scene/ShapeMeshes.hpp"
+#include "Storage/FramebufferCacheRd.hpp"
 #include "Storage/HandlePool.hpp"
 #include "Storage/MaterialStorage.hpp"
 #include "Storage/MeshStorage.hpp"
@@ -23,6 +24,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Runic::Renderer {
@@ -89,19 +91,41 @@ struct SceneRenderer::Impl {
     };
 
     explicit Impl(RenderDevice &device)
-        : device(device), textures(device.GetRenderingDevice()), materials(device), meshes(device), sceneShader(device),
-          forward(device, textures, materials, sceneShader), debugLayers(device, sceneShader, textures, meshes),
-          physicsLayer(device, sceneShader, textures, meshes), blit(device) {
+        : device(device), framebufferCache(device.GetRenderingDevice()),
+          textures(device.GetRenderingDevice(), framebufferCache), userResources(textures), materials(device),
+          meshes(device), sceneShader(device), forward(device, textures, materials, sceneShader),
+          debugLayers(device, sceneShader, textures, meshes), physicsLayer(device, sceneShader, textures, meshes),
+          blit(device) {
         layersVisible.fill(kLayerVisible);
     }
 
-    // The members go in reverse order: materials and shaders before the storage they use.
-    ~Impl() {
-        renderTargets.Drain([&](RenderTargetId &id) { textures.Free(id); });
-    }
+    // The texture storage's textures and render targets the renderer's users made and have not freed (Godot's
+    // RenderingServer leaves that to its users): freed when the renderer goes, after the materials and passes that use
+    // them, before the storage.
+    struct UserResources {
+        explicit UserResources(Detail::TextureStorage &storage) : storage(storage) {}
+        ~UserResources() {
+            for (const Core::Rid &renderTarget : renderTargets) {
+                storage.Free(renderTarget);
+            }
+            for (const Core::Rid &texture : textures2d) {
+                storage.Free(texture);
+            }
+        }
+        UserResources(const UserResources &) = delete;
+        UserResources &operator=(const UserResources &) = delete;
 
+        Detail::TextureStorage &storage;
+        std::unordered_set<Core::Rid, Core::RidHash> textures2d;
+        std::unordered_set<Core::Rid, Core::RidHash> renderTargets;
+    };
+
+    // The members go in reverse order: materials and shaders before the storage they use, the framebuffer cache
+    // after the render targets whose framebuffers it holds.
     RenderDevice &device;
+    Detail::FramebufferCacheRd framebufferCache; // Godot's FramebufferCacheRD singleton
     Detail::TextureStorage textures;
+    UserResources userResources;
     Detail::MaterialStorage materials;
     Detail::MeshStorage meshes;
     SceneShaderForwardClustered sceneShader;
@@ -114,7 +138,6 @@ struct SceneRenderer::Impl {
     HandlePool<std::unique_ptr<SceneShaderForwardClustered::MaterialData>> materialData;
     HandlePool<Instance> instances;
     HandlePool<Light> lights;
-    HandlePool<RenderTargetId> renderTargets; // the storage's handle, kept to free it
     EnvironmentSpec environment;
     RenderStats stats;
     std::array<bool, kDebugLayerCount> layersVisible{};
@@ -233,6 +256,7 @@ Texture2DId SceneRenderer::CreateTexture2D(const Core::Image &image) {
     if (!m_Impl->textures.TextureGetRdTexture(texture)) {
         return {};
     }
+    m_Impl->userResources.textures2d.insert(texture);
     return Texture2DId{texture.GetId()};
 }
 
@@ -288,31 +312,38 @@ void SceneRenderer::SetEnvironment(const EnvironmentSpec &environment) { m_Impl-
 // ---- render targets ---------------------------------------------------------------------------
 
 RenderTargetId SceneRenderer::CreateRenderTarget(Extent size) {
-    const RenderTargetId id = m_Impl->textures.CreateRenderTarget(size);
-    if (!id) {
+    if (size.width == 0 || size.height == 0) {
         return {};
     }
-    return RenderTargetId{m_Impl->renderTargets.Insert(id)};
+    // Godot's RenderingServer viewport: the render target is made, then sized; none when its color was refused.
+    Detail::TextureStorage &textures = m_Impl->textures;
+    const Core::Rid renderTarget = textures.RenderTargetCreate();
+    textures.RenderTargetSetSize(renderTarget, int(size.width), int(size.height), kSingleView);
+    if (!textures.RenderTargetGetRdTexture(renderTarget)) {
+        textures.Free(renderTarget);
+        return {};
+    }
+    m_Impl->userResources.renderTargets.insert(renderTarget);
+    return RenderTargetId{renderTarget.GetId()};
 }
 
 TextureId SceneRenderer::GetRenderTargetTexture(RenderTargetId target) const {
-    const RenderTargetId *stored = m_Impl->renderTargets.Get(target.value);
-    if (stored == nullptr) {
+    const Core::Rid renderTarget = Core::Rid::FromUint64(target.value);
+    if (!m_Impl->userResources.renderTargets.contains(renderTarget)) {
         return {};
     }
-    const Detail::TextureStorage::RenderTarget *renderTarget = m_Impl->textures.GetRenderTarget(*stored);
-    return renderTarget != nullptr ? renderTarget->color : TextureId{};
+    return m_Impl->textures.RenderTargetGetRdTexture(renderTarget);
 }
 
 void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
     Impl &d = *m_Impl;
     d.stats = {};
-    const RenderTargetId *stored = d.renderTargets.Get(target.value);
-    const Detail::TextureStorage::RenderTarget *renderTarget =
-        stored != nullptr ? d.textures.GetRenderTarget(*stored) : nullptr;
-    if (renderTarget == nullptr) {
+    const Core::Rid renderTarget = Core::Rid::FromUint64(target.value);
+    if (!d.userResources.renderTargets.contains(renderTarget)) {
         return;
     }
+    const Math::IVec2 targetSize = d.textures.RenderTargetGetSize(renderTarget);
+    const Extent size{std::uint32_t(targetSize.x), std::uint32_t(targetSize.y)};
     // REN-5: one offset per cell within the camera's reach, worked out in 64 bits from its origin; an instance is
     // its cell's offset plus its transform inside the cell. Instances in cells out of reach are culled here.
     d.cellOffsets.Begin(camera.origin, static_cast<double>(camera.zFar) + kCellReachMarginM);
@@ -331,7 +362,7 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
     });
     std::vector<Detail::SceneCull::Light> lights;
     d.lights.ForEach([&](std::uint64_t, const Impl::Light &light) { lights.push_back({light.spec, light.transform}); });
-    Detail::RenderData data = Detail::SceneCull::Cull(instances, lights, camera, renderTarget->size, d.environment,
+    Detail::RenderData data = Detail::SceneCull::Cull(instances, lights, camera, size, d.environment,
                                                       [&](MaterialId id) { return d.Material(id); });
     d.stats.visibleInstances = data.visibleInstances;
     d.stats.culledInstances = data.culledInstances + outOfReach;
@@ -341,12 +372,12 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
         data.lights.clear();
     }
     if (d.layersVisible[static_cast<std::size_t>(DebugLayer::Shapes)]) {
-        d.debugLayers.AppendElements(camera, renderTarget->size, data.alpha, d.stats);
+        d.debugLayers.AppendElements(camera, size, data.alpha, d.stats);
     }
     if (d.layersVisible[static_cast<std::size_t>(DebugLayer::Physics)]) {
-        d.physicsLayer.AppendElements(camera, renderTarget->size, data.alpha, d.stats);
+        d.physicsLayer.AppendElements(camera, size, data.alpha, d.stats);
     }
-    d.forward.Render(data, *renderTarget, d.viewMode, d.stats);
+    d.forward.Render(data, renderTarget, d.viewMode, d.stats);
 }
 
 // ---- the presenter (REN-5) ------------------------------------------------------------------------
@@ -516,8 +547,9 @@ const RenderStats &SceneRenderer::LastRenderStats() const { return m_Impl->stats
 void SceneRenderer::Free(MaterialShaderId id) { m_Impl->shaderData.Remove(id.value); }
 void SceneRenderer::Free(MaterialId id) { m_Impl->materialData.Remove(id.value); }
 void SceneRenderer::Free(Texture2DId id) {
-    if (id) {
-        m_Impl->textures.Free(Core::Rid::FromUint64(id.value));
+    const Core::Rid texture = Core::Rid::FromUint64(id.value);
+    if (m_Impl->userResources.textures2d.erase(texture) != 0) {
+        m_Impl->textures.Free(texture);
     }
 }
 void SceneRenderer::Free(MeshId id) { m_Impl->meshes.Free(id); }
@@ -525,13 +557,13 @@ void SceneRenderer::Free(InstanceId id) { m_Impl->instances.Remove(id.value); }
 void SceneRenderer::Free(LightId id) { m_Impl->lights.Remove(id.value); }
 
 void SceneRenderer::Free(RenderTargetId id) {
-    if (std::optional<RenderTargetId> stored = m_Impl->renderTargets.Remove(id.value)) {
-        if (const Detail::TextureStorage::RenderTarget *target = m_Impl->textures.GetRenderTarget(*stored)) {
-            m_Impl->forward.ForgetRenderTarget(target->color);
-            m_Impl->blit.Forget(target->color);
-        }
-        m_Impl->textures.Free(*stored);
+    const Core::Rid renderTarget = Core::Rid::FromUint64(id.value);
+    if (m_Impl->userResources.renderTargets.erase(renderTarget) == 0) {
+        return;
     }
+    m_Impl->forward.ForgetRenderTarget(renderTarget);
+    m_Impl->blit.Forget(m_Impl->textures.RenderTargetGetRdTexture(renderTarget));
+    m_Impl->textures.Free(renderTarget);
 }
 
 } // namespace Runic::Renderer

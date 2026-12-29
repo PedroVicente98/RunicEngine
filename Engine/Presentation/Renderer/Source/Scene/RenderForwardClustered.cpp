@@ -527,7 +527,7 @@ struct RenderForwardClustered::Impl {
     Pass alphaPass;
     std::vector<Pass> shadowPasses;
 
-    std::unordered_map<TextureId, RenderBuffers> buffers; // by render target color texture
+    std::unordered_map<Core::Rid, RenderBuffers, Core::RidHash> buffers; // by the texture storage's render target
     std::array<float, kKernelSize> directionalPenumbraKernel{};
     std::array<float, kKernelSize> directionalSoftKernel{};
     std::array<float, kKernelSize> penumbraKernel{};
@@ -726,23 +726,28 @@ Core::Result<void> RenderForwardClustered::Initialize() {
     return {};
 }
 
-RenderForwardClustered::RenderBuffers *RenderForwardClustered::BuffersFor(const TextureStorage::RenderTarget &target) {
+RenderForwardClustered::RenderBuffers *RenderForwardClustered::BuffersFor(Core::Rid renderTarget, Extent size) {
     Impl &d = *m_Impl;
-    if (const auto found = d.buffers.find(target.color); found != d.buffers.end()) {
-        return &found->second;
+    if (const auto found = d.buffers.find(renderTarget); found != d.buffers.end()) {
+        if (found->second.size == size) {
+            return &found->second;
+        }
+        // The render target was resized: its buffers are made again, as Godot configures its render buffers again.
+        found->second.Free(m_Device);
+        d.buffers.erase(found);
     }
     RenderBuffers buffers;
-    buffers.size = target.size;
+    buffers.size = size;
     TextureFormat color;
     color.format = DataFormat::R16G16B16A16Sfloat; // get_base_data_format
-    color.width = target.size.width;
-    color.height = target.size.height;
+    color.width = size.width;
+    color.height = size.height;
     color.usageBits = TextureUsageBits(TextureUsage::Sampling | TextureUsage::ColorAttachment);
     buffers.color = m_Device.TextureCreate(color, TextureView());
     TextureFormat depth;
     depth.format = DataFormat::D32Sfloat; // Godot's D32_SFLOAT_S8_UINT without the stencil Stage A does not use
-    depth.width = target.size.width;
-    depth.height = target.size.height;
+    depth.width = size.width;
+    depth.height = size.height;
     depth.usageBits = TextureUsageBits(TextureUsage::Sampling | TextureUsage::DepthStencilAttachment);
     buffers.depth = m_Device.TextureCreate(depth, TextureView());
     if (buffers.color && buffers.depth) {
@@ -760,12 +765,12 @@ RenderForwardClustered::RenderBuffers *RenderForwardClustered::BuffersFor(const 
         buffers.Free(m_Device);
         return nullptr;
     }
-    return &d.buffers.emplace(target.color, buffers).first->second;
+    return &d.buffers.emplace(renderTarget, buffers).first->second;
 }
 
-void RenderForwardClustered::ForgetRenderTarget(TextureId color) {
+void RenderForwardClustered::ForgetRenderTarget(Core::Rid renderTarget) {
     Impl &d = *m_Impl;
-    if (const auto found = d.buffers.find(color); found != d.buffers.end()) {
+    if (const auto found = d.buffers.find(renderTarget); found != d.buffers.end()) {
         found->second.Free(m_Device);
         d.buffers.erase(found);
     }
@@ -1109,8 +1114,7 @@ static void CountRenderInfo(const std::vector<RenderSurface> &surfaces, RenderIn
     }
 }
 
-void RenderForwardClustered::Render(const RenderData &data, const TextureStorage::RenderTarget &target, ViewMode mode,
-                                    RenderStats &stats) {
+void RenderForwardClustered::Render(const RenderData &data, Core::Rid renderTarget, ViewMode mode, RenderStats &stats) {
     Impl &d = *m_Impl;
     m_Wireframe = mode == ViewMode::Wireframe;
     // VIEWPORT_DEBUG_DRAW_OVERDRAW: every element in the alpha list with the overdraw material.
@@ -1128,11 +1132,12 @@ void RenderForwardClustered::Render(const RenderData &data, const TextureStorage
     std::stable_sort(alpha.begin(), alpha.end(), [](const RenderSurface &a, const RenderSurface &b) {
         return a.priority == b.priority ? a.depth > b.depth : a.priority < b.priority;
     });
-    RenderBuffers *buffers = BuffersFor(target);
+    const Math::IVec2 targetSize = m_Textures.RenderTargetGetSize(renderTarget);
+    const Extent screen{std::uint32_t(targetSize.x), std::uint32_t(targetSize.y)};
+    RenderBuffers *buffers = BuffersFor(renderTarget, screen);
     if (buffers == nullptr || !UpdateLights(data)) {
         return;
     }
-    const Extent screen = target.size;
     const std::uint32_t lightCount = std::uint32_t(data.lights.size());
     const float zNear = ZNear(data.camProjection);
     const float zFar = ZFar(data.camProjection);
@@ -1240,11 +1245,12 @@ void RenderForwardClustered::Render(const RenderData &data, const TextureStorage
     push.pixelSize[0] = 1.0f / float(screen.width);
     push.pixelSize[1] = 1.0f / float(screen.height);
     push.flags = kTonemapFlagConvertToSrgb;
-    const RenderPipelineId tonemapPipeline = TonemapPipeline(m_Device.FramebufferGetFormat(target.framebuffer));
+    const FramebufferId targetFramebuffer = m_Textures.RenderTargetGetRdFramebuffer(renderTarget);
+    const RenderPipelineId tonemapPipeline = TonemapPipeline(m_Device.FramebufferGetFormat(targetFramebuffer));
     if (!tonemapPipeline) {
         return;
     }
-    m_CurrentList = m_Device.DrawListBegin(target.framebuffer);
+    m_CurrentList = m_Device.DrawListBegin(targetFramebuffer);
     m_Device.DrawListBindRenderPipeline(m_CurrentList, tonemapPipeline);
     m_Device.DrawListBindUniformSet(m_CurrentList, buffers->tonemapSource, kTonemapSourceSet);
     for (std::uint32_t set = kTonemapExposureSet; set < kTonemapSetCount; set++) {

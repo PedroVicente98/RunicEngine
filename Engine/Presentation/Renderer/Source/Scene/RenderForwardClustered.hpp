@@ -61,19 +61,20 @@ class RenderForwardClustered {
     // uniform set, the tonemapper.
     Core::Result<void> Initialize();
 
-    // Records the frame: shadows, depth prepass, opaque pass, alpha pass, tonemap into target, in the
-    // view mode (the lights are the caller's to empty for unshaded and overdraw, as Godot's
-    // render_scene does). Counts Godot's render info into stats.
-    void Render(const RenderData &data, const TextureStorage::RenderTarget &target, ViewMode mode, RenderStats &stats);
+    // Records the frame: shadows, depth prepass, opaque pass, alpha pass, tonemap into the texture storage's render
+    // target (its framebuffer, as Godot's tonemapper writes render_target_get_rd_framebuffer), in the view mode (the
+    // lights are the caller's to empty for unshaded and overdraw, as Godot's render_scene does). Counts Godot's render
+    // info into stats.
+    void Render(const RenderData &data, Core::Rid renderTarget, ViewMode mode, RenderStats &stats);
 
-    // Drops the render buffers made for a render target (its texture is going away).
-    void ForgetRenderTarget(TextureId color);
+    // Drops the render buffers made for a render target (it is going away).
+    void ForgetRenderTarget(Core::Rid renderTarget);
 
   private:
     struct Pass;
     struct RenderBuffers;
 
-    RenderBuffers *BuffersFor(const TextureStorage::RenderTarget &target);
+    RenderBuffers *BuffersFor(Core::Rid renderTarget, Extent size);
     bool UpdateLights(const RenderData &data);
     void DrawList(const Pass &pass, const std::vector<RenderSurface> &surfaces, std::size_t first, std::size_t count,
                   SceneShaderForwardClustered::PipelineVersion version, bool reverseCull, FramebufferFormatId format,

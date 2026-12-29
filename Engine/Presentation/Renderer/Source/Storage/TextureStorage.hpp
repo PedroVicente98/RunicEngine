@@ -32,25 +32,26 @@
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/storage_rd/texture_storage.h; rewritten in Runic types.
 
 // Godot's RendererRD::TextureStorage: the default textures, the canvas textures, the textures (2D, layered, 3D,
-// proxies, drawables, textures over the device's own) with Godot's table of image formats to device formats, and the
-// atlases' texture lists. Godot's file is shared by REN-6's parts (D97): checkpoint 1's step 5, part 3 brings the
-// above; the render targets and their SDF come with part 4 (until then Phase A's render targets stay here, under "Phase
-// A"), the canvas texture info, the texture blit shader and the drawable textures' blit and default material with the
-// material storage (part 5), the drawable textures' mipmaps with the copy effects (checkpoint 5), the area light
-// atlas's update with the lights (checkpoint 3), the decals, their atlas's update and their data with checkpoint 6.
-// Godot's singleton becomes a storage the renderer context holds (no singletons): it is given the device. Godot's
-// Ref<Image> is a Core::Image (D96), its HashMap and HashSet std::unordered_map and std::unordered_set, its Size2i a
-// Math::IVec2, its Rect2 a Math::Rect, its TOOLS_ENABLED code is in development builds (D84), and
+// proxies, drawables, textures over the device's own) with Godot's table of image formats to device formats, the
+// atlases' texture lists and the render targets. Godot's file is shared by REN-6's parts (D97): checkpoint 1's step 5,
+// part 3 brings the textures, part 4 the render targets; the canvas texture info, the texture blit shader and the
+// drawable textures' blit and default material come with the material storage (part 5), the drawable textures'
+// mipmaps and the render targets' back buffer effects with the copy effects (checkpoint 5), the area light atlas's
+// update with the lights (checkpoint 3), the decals, their atlas's update and their data with checkpoint 6, the render
+// targets' signed distance field with the canvas's SDF shader (REN-7). Godot's singleton becomes a storage the renderer
+// context holds (no singletons): it is given the device and the framebuffer cache. Godot's Ref<Image> is a Core::Image
+// (D96), its HashMap and HashSet std::unordered_map and std::unordered_set, its Size2i and Point2i a Math::IVec2, its
+// Rect2 a Math::Rect, its Rect2i a Math::Rect2i, its TOOLS_ENABLED code is in development builds (D84), and
 // Engine::is_editor_hint() is the storage's editor hint, which the editor sets. Contract: ARCHITECTURE.md.
 
 #include "Device/RenderingDevice.hpp"
+#include "HashFunctions.hpp"
 #include "Image.hpp"
 #include "Rect.hpp"
+#include "Rect2i.hpp"
 #include "RenderingServerEnums.hpp"
 #include "Rid.hpp"
 #include "RidOwner.hpp"
-#include "SceneTypes.hpp"
-#include "Storage/HandlePool.hpp"
 #include "Storage/RendererTextureStorage.hpp"
 
 #include <cstdint>
@@ -63,6 +64,7 @@
 
 namespace Runic::Renderer::Detail {
 
+class FramebufferCacheRd;
 class LightStorage;
 class MaterialStorage;
 
@@ -157,6 +159,8 @@ class TextureStorage : public RendererTextureStorage {
 
     /* Texture API */
 
+    struct RenderTarget;
+
     class Texture {
       public:
         TextureType type;
@@ -192,8 +196,7 @@ class TextureStorage : public RendererTextureStorage {
         std::vector<BufferSlice3D> bufferSlices3d;
         std::uint32_t bufferSize3d = 0;
 
-        // Godot's RenderTarget *render_target: Phase A's render targets have no texture of the storage yet (part 4).
-        void *renderTarget = nullptr;
+        RenderTarget *renderTarget = nullptr;
         bool isRenderTarget;
         bool isProxy;
 
@@ -357,6 +360,127 @@ class TextureStorage : public RendererTextureStorage {
         Math::IVec2 size{};
     } m_DecalAtlas;
 
+    /* RENDER TARGET API */
+
+    static constexpr Math::Vec4 kDefaultColor{0.0f, 0.0f, 0.0f, 1.0f}; // Godot's Color(): opaque black
+
+    struct RenderTarget {
+        Math::IVec2 size{};
+        std::uint32_t viewCount;
+        TextureId color;
+        std::vector<TextureId> colorSlices;
+        TextureId colorMultisample; // Needed when 2D MSAA is enabled.
+
+        RSE::ViewportMSAA msaa = RSE::VIEWPORT_MSAA_DISABLED; // 2D MSAA mode
+        bool msaaNeedsResolve = false;                        // 2D MSAA needs resolved
+
+        // used for retrieving from CPU
+        DataFormat colorFormat = DataFormat::R4G4UnormPack8;
+        DataFormat colorFormatSrgb = DataFormat::R4G4UnormPack8;
+        Core::ImageFormat imageFormat = Core::ImageFormat::L8;
+
+        bool isTransparent = false;
+        bool useHdr = false;
+        bool useDebanding = false;
+
+        bool sdfEnabled = false;
+
+        TextureId backbuffer; // used for effects
+        FramebufferId backbufferFb;
+        TextureId backbufferMipmap0;
+
+        std::vector<TextureId> backbufferMipmaps;
+
+        UniformSetId framebufferUniformSet;
+        UniformSetId backbufferUniformSet;
+
+        TextureId sdfBufferWrite;
+        FramebufferId sdfBufferWriteFb;
+        TextureId sdfBufferProcess[2];
+        TextureId sdfBufferRead;
+        UniformSetId sdfBufferProcessUniformSets[2];
+        RSE::ViewportSDFOversize sdfOversize = RSE::VIEWPORT_SDF_OVERSIZE_120_PERCENT;
+        RSE::ViewportSDFScale sdfScale = RSE::VIEWPORT_SDF_SCALE_50_PERCENT;
+        Math::IVec2 processSize{};
+
+        // VRS
+        RSE::ViewportVRSMode vrsMode = RSE::VIEWPORT_VRS_DISABLED;
+        RSE::ViewportVRSUpdateMode vrsUpdateMode = RSE::VIEWPORT_VRS_UPDATE_ONCE;
+        Core::Rid vrsTexture;
+
+        Math::Rect2i renderRegion;
+        bool subsampledEnabled = false;
+        bool subsampledAllowed = true;
+
+        // overridden textures
+        struct RTOverridden {
+            TextureId color;
+            TextureId depth;
+            TextureId velocity;
+            TextureId velocityDepth;
+
+            // In a multiview scenario, which is the most likely where we
+            // override our destination textures, we need to obtain slices
+            // for each layer of these textures.
+            // These are likely changing every frame as we loop through
+            // texture chains hence we add a cache to manage these slices.
+            // For this we define a key using the RID of the texture and
+            // the layer for which we create a slice.
+            struct SliceKey {
+                TextureId rid;
+                std::uint32_t layer = 0;
+
+                bool operator==(const SliceKey &val) const { return (rid == val.rid) && (layer == val.layer); }
+
+                static std::uint32_t Hash(const SliceKey &val) {
+                    std::uint32_t h = val.rid.Hash(); // Godot's hash_one_uint64 on the RID's id
+                    h = Core::HashMurmur3One32(val.layer, h);
+                    return Core::HashFmix32(h);
+                }
+
+                SliceKey() {}
+                SliceKey(TextureId newRid, std::uint32_t newLayer) {
+                    rid = newRid;
+                    layer = newLayer;
+                }
+            };
+            // Godot's HashMap takes the key's hash function as its hasher.
+            struct SliceKeyHasher {
+                std::size_t operator()(const SliceKey &key) const { return SliceKey::Hash(key); }
+            };
+
+            mutable std::unordered_map<SliceKey, TextureId, SliceKeyHasher> cachedSlices;
+        } overridden;
+
+        // texture generated for this owner (nor RD).
+        Core::Rid texture;
+        bool wasUsed;
+
+        // clear request
+        bool clearRequested;
+        Math::Vec4 clearColor = kDefaultColor;
+
+        // Godot's get_framebuffer, which reads the framebuffer cache's singleton: here it is given the cache.
+        FramebufferId GetFramebuffer(FramebufferCacheRd &framebufferCache);
+    };
+
+    mutable Core::RidOwner<RenderTarget> m_RenderTargetOwner;
+    RenderTarget *GetRenderTarget(Core::Rid rid) const { return m_RenderTargetOwner.GetOrNull(rid); }
+
+    void ClearRenderTarget(RenderTarget *rt);
+    void UpdateRenderTarget(RenderTarget *rt);
+    void CreateRenderTargetBackbuffer(RenderTarget *rt);
+    // Godot's _render_target_allocate_sdf runs the canvas's SDF shader (RenderTargetSDF, canvas_sdf.glsl): it comes
+    // with the canvas (REN-7), with the shader.
+    void RenderTargetClearSdf(RenderTarget *rt);
+    Math::Rect2i RenderTargetGetSdfRectInternal(const RenderTarget *rt) const;
+
+    // Godot's RenderTargetSDF (the canvas's SDF shader and its pipelines) comes with the canvas (REN-7); Godot's
+    // TextureBlitShader with the material storage (part 5).
+
+    // Godot's FramebufferCacheRD singleton, which the render targets' framebuffers come from.
+    FramebufferCacheRd &m_FramebufferCache;
+
     // Godot's Engine::is_editor_hint(): whether the program is the editor (development builds keep a texture's image
     // for it).
     bool m_EditorHint = false;
@@ -365,7 +489,7 @@ class TextureStorage : public RendererTextureStorage {
     static constexpr Core::ImageFormat kImageFormatMax = Core::ImageFormat(Core::kImageFormatCount);
 
   public:
-    explicit TextureStorage(RenderingDevice &device);
+    TextureStorage(RenderingDevice &device, FramebufferCacheRd &framebufferCache);
     virtual ~TextureStorage();
     TextureStorage(const TextureStorage &) = delete;
     TextureStorage &operator=(const TextureStorage &) = delete;
@@ -518,23 +642,105 @@ class TextureStorage : public RendererTextureStorage {
     void TextureAddToDecalAtlas(Core::Rid texture, bool panoramaToDp = false) override;
     void TextureRemoveFromDecalAtlas(Core::Rid texture, bool panoramaToDp = false) override;
 
+    /* RENDER TARGET API */
+
+    bool OwnsRenderTarget(Core::Rid rid) const { return m_RenderTargetOwner.Owns(rid); }
+
+    Core::Rid RenderTargetCreate() override;
+    void RenderTargetFree(Core::Rid rid) override;
+
+    void RenderTargetSetPosition(Core::Rid renderTarget, int x, int y) override;
+    Math::IVec2 RenderTargetGetPosition(Core::Rid renderTarget) const override;
+    void RenderTargetSetSize(Core::Rid renderTarget, int width, int height, std::uint32_t viewCount) override;
+    Math::IVec2 RenderTargetGetSize(Core::Rid renderTarget) const override;
+    void RenderTargetSetTransparent(Core::Rid renderTarget, bool isTransparent) override;
+    bool RenderTargetGetTransparent(Core::Rid renderTarget) const override;
+    void RenderTargetSetDirectToScreen(Core::Rid renderTarget, bool directToScreen) override;
+    bool RenderTargetGetDirectToScreen(Core::Rid renderTarget) const override;
+    bool RenderTargetWasUsed(Core::Rid renderTarget) const override;
+    void RenderTargetSetAsUnused(Core::Rid renderTarget) override;
+    void RenderTargetSetMsaa(Core::Rid renderTarget, RSE::ViewportMSAA msaa) override;
+    RSE::ViewportMSAA RenderTargetGetMsaa(Core::Rid renderTarget) const override;
+    void RenderTargetSetMsaaNeedsResolve(Core::Rid renderTarget, bool needsResolve) override;
+    bool RenderTargetGetMsaaNeedsResolve(Core::Rid renderTarget) const override;
+    void RenderTargetDoMsaaResolve(Core::Rid renderTarget) override;
+    void RenderTargetSetUseHdr(Core::Rid renderTarget, bool useHdr) override;
+    bool RenderTargetIsUsingHdr(Core::Rid renderTarget) const override;
+    void RenderTargetSetUseDebanding(Core::Rid renderTarget, bool useDebanding) override;
+    bool RenderTargetIsUsingDebanding(Core::Rid renderTarget) const override;
+
+    // Godot's render_target_copy_to_back_buffer, render_target_clear_back_buffer and
+    // render_target_gen_back_buffer_mipmaps run the copy effects: they come with them (checkpoint 5). Godot declares
+    // render_target_get_back_buffer_uniform_set and defines it nowhere.
+
+    void RenderTargetRequestClear(Core::Rid renderTarget, const Math::Vec4 &clearColor) override;
+    bool RenderTargetIsClearRequested(Core::Rid renderTarget) override;
+    Math::Vec4 RenderTargetGetClearRequestColor(Core::Rid renderTarget) override;
+    void RenderTargetDisableClearRequest(Core::Rid renderTarget) override;
+    void RenderTargetDoClearRequest(Core::Rid renderTarget) override;
+
+    void RenderTargetSetSdfSizeAndScale(Core::Rid renderTarget, RSE::ViewportSDFOversize size,
+                                        RSE::ViewportSDFScale scale) override;
+    TextureId RenderTargetGetSdfTexture(Core::Rid renderTarget);
+    // Godot's render_target_get_sdf_framebuffer and render_target_sdf_process run the canvas's SDF shader: they come
+    // with the canvas (REN-7).
+    Math::Rect2i RenderTargetGetSdfRect(Core::Rid renderTarget) const override;
+    void RenderTargetMarkSdfEnabled(Core::Rid renderTarget, bool enabled) override;
+    bool RenderTargetIsSdfEnabled(Core::Rid renderTarget) const;
+
+    void RenderTargetSetVrsMode(Core::Rid renderTarget, RSE::ViewportVRSMode mode) override;
+    RSE::ViewportVRSMode RenderTargetGetVrsMode(Core::Rid renderTarget) const override;
+    void RenderTargetSetVrsUpdateMode(Core::Rid renderTarget, RSE::ViewportVRSUpdateMode mode) override;
+    RSE::ViewportVRSUpdateMode RenderTargetGetVrsUpdateMode(Core::Rid renderTarget) const override;
+    void RenderTargetSetVrsTexture(Core::Rid renderTarget, Core::Rid texture) override;
+    Core::Rid RenderTargetGetVrsTexture(Core::Rid renderTarget) const override;
+
+    void RenderTargetSetOverride(Core::Rid renderTarget, TextureId colorTexture, TextureId depthTexture,
+                                 TextureId velocityTexture, TextureId velocityDepthTexture) override;
+    TextureId RenderTargetGetOverrideColor(Core::Rid renderTarget) const override;
+    TextureId RenderTargetGetOverrideDepth(Core::Rid renderTarget) const override;
+    TextureId RenderTargetGetOverrideDepthSlice(Core::Rid renderTarget, const std::uint32_t layer) const;
+    TextureId RenderTargetGetOverrideVelocity(Core::Rid renderTarget) const override;
+    TextureId RenderTargetGetOverrideVelocitySlice(Core::Rid renderTarget, const std::uint32_t layer) const;
+    TextureId RenderTargetGetOverrideVelocityDepth(Core::Rid renderTarget) const override;
+
+    void RenderTargetSetRenderRegion(Core::Rid renderTarget, const Math::Rect2i &renderRegion) override;
+    Math::Rect2i RenderTargetGetRenderRegion(Core::Rid renderTarget) const override;
+
+    void RenderTargetSetSubsampledEnabled(Core::Rid renderTarget, bool enabled) override;
+    bool RenderTargetIsSubsampledEnabled(Core::Rid renderTarget) const override;
+
+    void RenderTargetSetSubsampledAllowed(Core::Rid renderTarget, bool allowed) override;
+    bool RenderTargetIsSubsampledAllowed(Core::Rid renderTarget) const override;
+
+    Core::Rid RenderTargetGetTexture(Core::Rid renderTarget) override;
+
+    void RenderTargetSetVelocityTargetSize([[maybe_unused]] Core::Rid renderTarget,
+                                           [[maybe_unused]] const Math::IVec2 &targetSize) override {}
+    Math::IVec2 RenderTargetGetVelocityTargetSize([[maybe_unused]] Core::Rid renderTarget) const override {
+        return Math::IVec2(0, 0);
+    }
+
+    FramebufferId RenderTargetGetRdFramebuffer(Core::Rid renderTarget);
+    TextureId RenderTargetGetRdTexture(Core::Rid renderTarget);
+    TextureId RenderTargetGetRdTextureSlice(Core::Rid renderTarget, std::uint32_t layer);
+    TextureId RenderTargetGetRdTextureMsaa(Core::Rid renderTarget);
+    TextureId RenderTargetGetRdBackbuffer(Core::Rid renderTarget);
+    FramebufferId RenderTargetGetRdBackbufferFramebuffer(Core::Rid renderTarget);
+
+    UniformSetId RenderTargetGetFramebufferUniformSet(Core::Rid renderTarget);
+    UniformSetId RenderTargetGetBackbufferUniformSet(Core::Rid renderTarget);
+
+    void RenderTargetSetFramebufferUniformSet(Core::Rid renderTarget, UniformSetId uniformSet);
+    void RenderTargetSetBackbufferUniformSet(Core::Rid renderTarget, UniformSetId uniformSet);
+
+    static DataFormat RenderTargetGetColorFormat(bool useHdr, bool srgb);
+    static std::uint32_t RenderTargetGetColorUsageBits(bool msaa);
+    // Godot's static reads the device's singleton: here it is given the device.
+    static RSE::ViewportMSAA RenderTargetGetNearestSupportedMsaa(RenderingDevice &device, RSE::ViewportMSAA msaa,
+                                                                 bool useHdr);
+
     void Texture2dAttachStreamingState(Core::Rid texture, Core::Rid streamingState) override;
-
-    // ---- Phase A ---------------------------------------------------------------------------------
-    // Phase A's render targets: the color texture the scene's tonemapper writes and its framebuffer, until part 4
-    // brings Godot's (render_target_create and the rest).
-    struct RenderTarget {
-        Extent size;
-        TextureId color; // R8G8B8A8 UNORM, sRGB-encoded values
-        FramebufferId framebuffer;
-    };
-
-    RenderTargetId CreateRenderTarget(Extent size);
-    const RenderTarget *GetRenderTarget(RenderTargetId id) const { return m_RenderTargets.Get(id.value); }
-    void Free(RenderTargetId id);
-
-  private:
-    HandlePool<RenderTarget> m_RenderTargets;
 };
 
 } // namespace Runic::Renderer::Detail

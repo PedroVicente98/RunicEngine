@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/projection.cpp, core/math/vector3.cpp, servers/rendering/renderer_rd/storage_rd/material_storage.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/projection.cpp, core/math/vector3.cpp, core/math/color.h, servers/rendering/renderer_rd/storage_rd/material_storage.h; rewritten in Runic types.
 // The math the scene renderer takes from Godot (REN-3), on Runic's Math types: Godot's Projection functions the
 // renderer calls (perspective, orthogonal, depth correction, the light bias and atlas matrices, the z planes, the fov),
 // the octahedral normal encoding of its meshes, the store_* functions that lay matrices out for its shaders, and the
@@ -189,17 +189,23 @@ inline Math::Vec2 OctahedronTangentEncode(const Math::Vec3 &tangent, float sign)
     return res;
 }
 
-// Color::srgb_to_linear on one channel.
+// Color::srgb_to_linear on one channel, in Godot's arithmetic: the offset's sum and scale in double, the power in
+// float.
 inline float SrgbToLinear(float c) {
     constexpr float kLinearLimit = 0.04045f;
     constexpr float kLinearSlope = 1.0f / 12.92f;
-    constexpr float kOffset = 0.055f;
+    constexpr double kOffset = 0.055;
     constexpr float kGamma = 2.4f;
-    return c < kLinearLimit ? c * kLinearSlope : std::pow((c + kOffset) * (1.0f / (1.0f + kOffset)), kGamma);
+    return c < kLinearLimit ? c * kLinearSlope : std::pow(float((c + kOffset) * (1.0 / (1.0 + kOffset))), kGamma);
 }
 
 inline Math::Vec3 SrgbToLinear(const Math::Vec3 &c) {
     return {SrgbToLinear(c.x), SrgbToLinear(c.y), SrgbToLinear(c.z)};
+}
+
+// Color::srgb_to_linear on a color: its alpha is kept.
+inline Math::Vec4 SrgbToLinear(const Math::Vec4 &c) {
+    return {SrgbToLinear(c.x), SrgbToLinear(c.y), SrgbToLinear(c.z), c.w};
 }
 
 // ---- MaterialStorage's store_* ----------------------------------------------------------------

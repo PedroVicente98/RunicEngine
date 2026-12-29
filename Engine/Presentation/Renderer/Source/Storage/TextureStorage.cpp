@@ -34,6 +34,9 @@
 #include "Device/ErrorChecks.hpp"
 #include "HalfFloat.hpp"
 #include "ImageCodecs/ImageDecompressors.hpp"
+#include "Scene/SceneMath.hpp"
+#include "Storage/FramebufferCacheRd.hpp"
+#include "Storage/RenderSceneBuffersRd.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -186,7 +189,8 @@ void TextureStorage::Texture::Cleanup(RenderingDevice &device) {
 ///////////////////////////////////////////////////////////////////////////
 // TextureStorage
 
-TextureStorage::TextureStorage(RenderingDevice &device) : m_Device(device) {
+TextureStorage::TextureStorage(RenderingDevice &device, FramebufferCacheRd &framebufferCache)
+    : m_Device(device), m_FramebufferCache(framebufferCache) {
     { // create default textures
 
         TextureFormat tformat;
@@ -734,7 +738,7 @@ TextureStorage::TextureStorage(RenderingDevice &device) : m_Device(device) {
         }
     }
 
-    // Godot's render target SDF shader (rt_sdf) is made here; it comes with the render targets (step 5, part 4).
+    // Godot's render target SDF shader (rt_sdf, canvas_sdf.glsl) is made here; it comes with the canvas (REN-7).
 
     // Initialize texture placeholder data for the `texture_*_placeholder_initialize()` methods.
 
@@ -763,7 +767,8 @@ TextureStorage::TextureStorage(RenderingDevice &device) : m_Device(device) {
 }
 
 TextureStorage::~TextureStorage() {
-    // Godot frees the render target SDF shader here (part 4) and the decal data (free_decal_data, checkpoint 6).
+    // Godot frees the render target SDF shader here (the canvas, REN-7) and the decal data (free_decal_data,
+    // checkpoint 6).
 
     if (m_DecalAtlas.textures.size()) {
         RUNIC_ERR_PRINT("Decal Atlas: " + std::to_string(m_DecalAtlas.textures.size()) +
@@ -783,12 +788,6 @@ TextureStorage::~TextureStorage() {
         m_Device.FreeRid(m_AreaLightAtlas.texture);
     }
 
-    // Phase A's render targets, until part 4 brings Godot's.
-    m_RenderTargets.Drain([&](RenderTarget &target) {
-        m_Device.FreeRid(target.framebuffer);
-        m_Device.FreeRid(target.color);
-    });
-
     // def textures
     for (int i = 0; i < DEFAULT_RD_TEXTURE_MAX; i++) {
         if (m_DefaultRdTextures[i].IsValid()) {
@@ -804,8 +803,11 @@ bool TextureStorage::Free(Core::Rid rid) {
     } else if (OwnsCanvasTexture(rid)) {
         CanvasTextureFree(rid);
         return true;
+    } else if (OwnsRenderTarget(rid)) {
+        RenderTargetFree(rid);
+        return true;
     }
-    // Godot's decals and decal instances (checkpoint 6) and render targets (part 4) are freed here too.
+    // Godot's decals and decal instances (checkpoint 6) are freed here too, before the render targets.
 
     return false;
 }
@@ -3377,53 +3379,842 @@ void TextureStorage::TextureRemoveFromDecalAtlas(Core::Rid texture, bool panoram
     }
 }
 
+/* RENDER TARGET API */
+
+namespace {
+// The path the texture storage's lists give a render target's texture.
+constexpr const char *kRenderTargetTexturePath = "Render Target (Internal)";
+// GPU debug names (tools such as RenderDoc show them).
+constexpr const char *kRenderTargetBackBufferName = "Render Target Back Buffer";
+constexpr const char *kBackBufferMipmap0Name = "Back Buffer slice mipmap 0";
+constexpr const char *kBackBufferMipmapNamePrefix = "Back Buffer slice mip: ";
+// A render target's color has one layer per view (an array past one); slices are taken from the first mipmap.
+constexpr std::uint32_t kSingleLayer = 1;
+constexpr std::uint32_t kBaseMipmap = 0;
+// render_target_get_color_format's sRGB choice and render_target_get_color_usage_bits' MSAA choice.
+constexpr bool kLinearFormat = false;
+constexpr bool kSrgbFormat = true;
+constexpr bool kSingleSampled = false;
+constexpr bool kMultisampled = true;
+// _render_target_get_sdf_rect's oversizes, in percent of the render target's size.
+constexpr int kWholePercent = 100;
+constexpr int kOversize120Percent = 120;
+constexpr int kOversize150Percent = 150;
+constexpr int kOversize200Percent = 200;
+// render_target_get_sdf_texture's dummy texture: 4 by 4 texels, all zero.
+constexpr std::uint32_t kSdfDummySide = 4;
+} // namespace
+
+FramebufferId TextureStorage::RenderTarget::GetFramebuffer(FramebufferCacheRd &framebufferCache) {
+    // We can't resolve into our overridden buffer as it won't be marked as a resolve buffer.
+    // This is only applicable when OpenXR is used and 2D rendering is skipped.
+
+    if (msaa != RSE::VIEWPORT_MSAA_DISABLED && overridden.color.IsNull()) {
+        // Render into our MSAA buffer and resolve into our color buffer.
+        return framebufferCache.GetCacheMultiview(viewCount, colorMultisample, color);
+    } else {
+        // Note that if we're using an overridden color buffer, we're likely cycling through a texture chain.
+        // this is where our framebuffer cache comes in clutch..
+
+        return framebufferCache.GetCacheMultiview(viewCount, overridden.color.IsValid() ? overridden.color : color);
+    }
+}
+
+void TextureStorage::ClearRenderTarget(RenderTarget *rt) {
+    // clear overrides, we assume these are freed by the object that created them
+    rt->overridden.color = TextureId();
+    rt->overridden.depth = TextureId();
+    rt->overridden.velocity = TextureId();
+    // these are automatically freed when their parent textures are freed so just clear
+    rt->overridden.cachedSlices.clear();
+
+    // free in reverse dependency order
+    if (rt->framebufferUniformSet.IsValid()) {
+        rt->framebufferUniformSet = UniformSetId(); // chain deleted
+    }
+
+    if (rt->color.IsValid()) {
+        m_Device.FreeRid(rt->color);
+    }
+    rt->colorSlices.clear(); // these are automatically freed.
+
+    if (rt->colorMultisample.IsValid()) {
+        m_Device.FreeRid(rt->colorMultisample);
+    }
+
+    if (rt->backbuffer.IsValid()) {
+        m_Device.FreeRid(rt->backbuffer);
+        rt->backbuffer = TextureId();
+        rt->backbufferMipmaps.clear();
+        rt->backbufferUniformSet = UniformSetId(); // chain deleted
+    }
+
+    RenderTargetClearSdf(rt);
+
+    rt->color = TextureId();
+    rt->colorMultisample = TextureId();
+    if (rt->texture.IsValid()) {
+        Texture *tex = GetTexture(rt->texture);
+        tex->renderTarget = nullptr;
+    }
+}
+
+void TextureStorage::UpdateRenderTarget(RenderTarget *rt) {
+    if (rt->overridden.color.IsValid()) {
+        return;
+    }
+
+    if (rt->texture.IsNull()) {
+        // create a placeholder until updated
+        rt->texture = TextureAllocate();
+        Texture2dPlaceholderInitialize(rt->texture);
+        Texture *tex = GetTexture(rt->texture);
+        tex->isRenderTarget = true;
+        tex->path = kRenderTargetTexturePath;
+    }
+
+    ClearRenderTarget(rt);
+
+    if (rt->size.x == 0 || rt->size.y == 0) {
+        return;
+    }
+
+    rt->colorFormat = RenderTargetGetColorFormat(rt->useHdr, kLinearFormat);
+    rt->colorFormatSrgb = RenderTargetGetColorFormat(rt->useHdr, kSrgbFormat);
+    rt->msaa = RenderTargetGetNearestSupportedMsaa(m_Device, rt->msaa, rt->useHdr);
+
+    if (rt->useHdr) {
+        rt->imageFormat = rt->isTransparent ? Core::ImageFormat::Rgbah : Core::ImageFormat::Rgbh;
+    } else {
+        rt->imageFormat = rt->isTransparent ? Core::ImageFormat::Rgba8 : Core::ImageFormat::Rgb8;
+    }
+
+    TextureFormat rdColorAttachmentFormat;
+    TextureView rdView;
+    { // attempt register
+        rdColorAttachmentFormat.format = rt->colorFormat;
+        rdColorAttachmentFormat.width = std::uint32_t(rt->size.x);
+        rdColorAttachmentFormat.height = std::uint32_t(rt->size.y);
+        rdColorAttachmentFormat.depth = kFlatDepth;
+        // for stereo we create two (or more) layers, need to see if we can make fallback work like this too if we don't
+        // have multiview
+        rdColorAttachmentFormat.arrayLayers = rt->viewCount;
+        rdColorAttachmentFormat.mipmaps = kOneMipmap;
+        if (rdColorAttachmentFormat.arrayLayers > kSingleLayer) { // why are we not using rt->texture_type ??
+            rdColorAttachmentFormat.textureType = Renderer::TextureType::Texture2DArray;
+        } else {
+            rdColorAttachmentFormat.textureType = Renderer::TextureType::Texture2D;
+        }
+        rdColorAttachmentFormat.samples = TextureSamples::Samples1;
+        rdColorAttachmentFormat.usageBits = RenderTargetGetColorUsageBits(kSingleSampled);
+        rdColorAttachmentFormat.shareableFormats.push_back(rt->colorFormat);
+        rdColorAttachmentFormat.shareableFormats.push_back(rt->colorFormatSrgb);
+        if (rt->msaa != RSE::VIEWPORT_MSAA_DISABLED) {
+            rdColorAttachmentFormat.isResolveBuffer = true;
+        }
+    }
+
+    // TODO see if we can lazy create this once we actually use it as we may not need to create this if we have an
+    // overridden color buffer...
+    rt->color = m_Device.TextureCreate(rdColorAttachmentFormat, rdView);
+    RUNIC_ERR_FAIL_COND(rt->color.IsNull());
+
+    if (rt->msaa != RSE::VIEWPORT_MSAA_DISABLED) {
+        // Use the texture format of the color attachment for the multisample color attachment.
+        TextureFormat rdColorMultisampleFormat = rdColorAttachmentFormat;
+        const TextureSamples textureSamples[RSE::VIEWPORT_MSAA_MAX] = {
+            TextureSamples::Samples1,
+            TextureSamples::Samples2,
+            TextureSamples::Samples4,
+            TextureSamples::Samples8,
+        };
+        rdColorMultisampleFormat.samples = textureSamples[rt->msaa];
+        rdColorMultisampleFormat.usageBits = RenderTargetGetColorUsageBits(kMultisampled);
+        TextureView rdViewMultisample;
+        rdColorMultisampleFormat.isResolveBuffer = false;
+        rdColorMultisampleFormat.isDiscardable = true;
+        rt->colorMultisample = m_Device.TextureCreate(rdColorMultisampleFormat, rdViewMultisample);
+        RUNIC_ERR_FAIL_COND(rt->colorMultisample.IsNull());
+    }
+
+    { // update texture
+
+        Texture *tex = GetTexture(rt->texture);
+
+        // free existing textures
+        if (m_Device.TextureIsValid(tex->rdTexture)) {
+            m_Device.FreeRid(tex->rdTexture);
+        }
+        if (m_Device.TextureIsValid(tex->rdTextureSrgb)) {
+            m_Device.FreeRid(tex->rdTextureSrgb);
+        }
+
+        tex->rdTexture = TextureId();
+        tex->rdTextureSrgb = TextureId();
+        tex->renderTarget = rt;
+
+        // create shared textures to the color buffer,
+        // so transparent can be supported
+        TextureView view;
+        view.format = rt->colorFormat;
+        if (!rt->isTransparent) {
+            view.swizzleA = TextureSwizzle::One;
+        }
+        tex->rdTexture = m_Device.TextureCreateShared(view, rt->color);
+        if (rt->colorFormatSrgb != DataFormat::Undefined) {
+            view.format = rt->colorFormatSrgb;
+            tex->rdTextureSrgb = m_Device.TextureCreateShared(view, rt->color);
+        }
+        tex->rdView = view;
+        tex->width = rt->size.x;
+        tex->height = rt->size.y;
+        tex->width2d = rt->size.x;
+        tex->height2d = rt->size.y;
+        tex->rdFormat = rt->colorFormat;
+        tex->rdFormatSrgb = rt->colorFormatSrgb;
+        tex->format = rt->imageFormat;
+        tex->validatedFormat = rt->useHdr ? Core::ImageFormat::Rgbah : Core::ImageFormat::Rgba8;
+
+        std::vector<Core::Rid> proxies = tex->proxies; // make a copy, since update may change it
+        for (std::size_t i = 0; i < proxies.size(); i++) {
+            TextureProxyUpdate(proxies[i], rt->texture);
+        }
+    }
+}
+
+void TextureStorage::CreateRenderTargetBackbuffer(RenderTarget *rt) {
+    RUNIC_ERR_FAIL_COND(rt->backbuffer.IsValid());
+
+    std::uint32_t mipmapsRequired =
+        Core::RequiredMipmaps(std::uint32_t(rt->size.x), std::uint32_t(rt->size.y), Core::ImageFormat::Rgba8);
+    TextureFormat tf;
+    tf.format = rt->colorFormat;
+    tf.width = std::uint32_t(rt->size.x);
+    tf.height = std::uint32_t(rt->size.y);
+    tf.textureType = Renderer::TextureType::Texture2D;
+    tf.usageBits = TextureUsageBits(TextureUsage::ColorAttachment | TextureUsage::Storage | TextureUsage::Sampling |
+                                    TextureUsage::CanCopyTo);
+    tf.mipmaps = mipmapsRequired;
+
+    rt->backbuffer = m_Device.TextureCreate(tf, TextureView());
+    m_Device.SetResourceName(rt->backbuffer, kRenderTargetBackBufferName);
+    rt->backbufferMipmap0 =
+        m_Device.TextureCreateSharedFromSlice(TextureView(), rt->backbuffer, kFirstLayer, kBaseMipmap);
+    m_Device.SetResourceName(rt->backbufferMipmap0, kBackBufferMipmap0Name);
+
+    {
+        std::vector<TextureId> fbTex;
+        fbTex.push_back(rt->backbufferMipmap0);
+        rt->backbufferFb = m_Device.FramebufferCreate(fbTex);
+    }
+
+    if (rt->framebufferUniformSet.IsValid() && m_Device.UniformSetIsValid(rt->framebufferUniformSet)) {
+        // the new one will require the backbuffer.
+        m_Device.FreeRid(rt->framebufferUniformSet);
+        rt->framebufferUniformSet = UniformSetId();
+    }
+    // create mipmaps
+    for (std::uint32_t i = 1; i < mipmapsRequired; i++) {
+        TextureId mipmap = m_Device.TextureCreateSharedFromSlice(TextureView(), rt->backbuffer, kFirstLayer, i);
+        m_Device.SetResourceName(mipmap, kBackBufferMipmapNamePrefix + std::to_string(i));
+
+        rt->backbufferMipmaps.push_back(mipmap);
+    }
+}
+
+Core::Rid TextureStorage::RenderTargetCreate() {
+    RenderTarget renderTarget;
+
+    renderTarget.wasUsed = false;
+    renderTarget.clearRequested = false;
+
+    UpdateRenderTarget(&renderTarget);
+    return m_RenderTargetOwner.MakeRid(renderTarget);
+}
+
+void TextureStorage::RenderTargetFree(Core::Rid rid) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(rid);
+
+    ClearRenderTarget(rt);
+
+    if (rt->texture.IsValid()) {
+        Texture *tex = GetTexture(rt->texture);
+        tex->isRenderTarget = false;
+        TextureFree(rt->texture);
+    }
+
+    m_RenderTargetOwner.Free(rid);
+}
+
+void TextureStorage::RenderTargetSetPosition([[maybe_unused]] Core::Rid renderTarget, [[maybe_unused]] int x,
+                                             [[maybe_unused]] int y) {
+    // unused for this render target
+}
+
+Math::IVec2 TextureStorage::RenderTargetGetPosition([[maybe_unused]] Core::Rid renderTarget) const {
+    // unused for this render target
+    return Math::IVec2();
+}
+
+void TextureStorage::RenderTargetSetSize(Core::Rid renderTarget, int width, int height, std::uint32_t viewCount) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+    if (rt->size.x != width || rt->size.y != height || rt->viewCount != viewCount) {
+        rt->size.x = width;
+        rt->size.y = height;
+        rt->viewCount = viewCount;
+        UpdateRenderTarget(rt);
+    }
+}
+
+Math::IVec2 TextureStorage::RenderTargetGetSize(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, Math::IVec2());
+
+    return rt->size;
+}
+
+Core::Rid TextureStorage::RenderTargetGetTexture(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, Core::Rid());
+
+    return rt->texture;
+}
+
+void TextureStorage::RenderTargetSetOverride(Core::Rid renderTarget, TextureId colorTexture, TextureId depthTexture,
+                                             TextureId velocityTexture, TextureId velocityDepthTexture) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+
+    rt->overridden.color = colorTexture;
+    rt->overridden.depth = depthTexture;
+    rt->overridden.velocity = velocityTexture;
+    rt->overridden.velocityDepth = velocityDepthTexture;
+}
+
+TextureId TextureStorage::RenderTargetGetOverrideColor(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, TextureId());
+
+    return rt->overridden.color;
+}
+
+TextureId TextureStorage::RenderTargetGetOverrideDepth(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, TextureId());
+
+    return rt->overridden.depth;
+}
+
+TextureId TextureStorage::RenderTargetGetOverrideDepthSlice(Core::Rid renderTarget, const std::uint32_t layer) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, TextureId());
+
+    if (rt->overridden.depth.IsNull()) {
+        return TextureId();
+    } else if (rt->viewCount == kSingleView) {
+        return rt->overridden.depth;
+    } else {
+        RenderTarget::RTOverridden::SliceKey key(rt->overridden.depth, layer);
+
+        if (!rt->overridden.cachedSlices.contains(key)) {
+            rt->overridden.cachedSlices[key] =
+                m_Device.TextureCreateSharedFromSlice(TextureView(), rt->overridden.depth, layer, kBaseMipmap);
+        }
+
+        return rt->overridden.cachedSlices[key];
+    }
+}
+
+TextureId TextureStorage::RenderTargetGetOverrideVelocity(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, TextureId());
+
+    return rt->overridden.velocity;
+}
+
+TextureId TextureStorage::RenderTargetGetOverrideVelocitySlice(Core::Rid renderTarget,
+                                                               const std::uint32_t layer) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, TextureId());
+
+    if (rt->overridden.velocity.IsNull()) {
+        return TextureId();
+    } else if (rt->viewCount == kSingleView) {
+        return rt->overridden.velocity;
+    } else {
+        RenderTarget::RTOverridden::SliceKey key(rt->overridden.velocity, layer);
+
+        if (!rt->overridden.cachedSlices.contains(key)) {
+            rt->overridden.cachedSlices[key] =
+                m_Device.TextureCreateSharedFromSlice(TextureView(), rt->overridden.velocity, layer, kBaseMipmap);
+        }
+
+        return rt->overridden.cachedSlices[key];
+    }
+}
+
+TextureId TextureStorage::RenderTargetGetOverrideVelocityDepth(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, TextureId());
+
+    return rt->overridden.velocityDepth;
+}
+
+void TextureStorage::RenderTargetSetRenderRegion(Core::Rid renderTarget, const Math::Rect2i &renderRegion) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+
+    rt->renderRegion = renderRegion;
+}
+
+Math::Rect2i TextureStorage::RenderTargetGetRenderRegion(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, Math::Rect2i());
+
+    return rt->renderRegion;
+}
+
+void TextureStorage::RenderTargetSetSubsampledEnabled(Core::Rid renderTarget, bool enabled) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+
+    rt->subsampledEnabled = enabled;
+}
+
+bool TextureStorage::RenderTargetIsSubsampledEnabled(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, false);
+
+    return rt->subsampledEnabled;
+}
+
+void TextureStorage::RenderTargetSetSubsampledAllowed(Core::Rid renderTarget, bool allowed) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+
+    rt->subsampledAllowed = allowed;
+}
+
+bool TextureStorage::RenderTargetIsSubsampledAllowed(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, false);
+
+    return rt->subsampledAllowed;
+}
+
+void TextureStorage::RenderTargetSetTransparent(Core::Rid renderTarget, bool isTransparent) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+    rt->isTransparent = isTransparent;
+    UpdateRenderTarget(rt);
+}
+
+bool TextureStorage::RenderTargetGetTransparent(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, false);
+
+    return rt->isTransparent;
+}
+
+void TextureStorage::RenderTargetSetDirectToScreen([[maybe_unused]] Core::Rid renderTarget,
+                                                   [[maybe_unused]] bool directToScreen) {}
+
+bool TextureStorage::RenderTargetGetDirectToScreen([[maybe_unused]] Core::Rid renderTarget) const { return false; }
+
+bool TextureStorage::RenderTargetWasUsed(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, false);
+    return rt->wasUsed;
+}
+
+void TextureStorage::RenderTargetSetAsUnused(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+    rt->wasUsed = false;
+}
+
+void TextureStorage::RenderTargetSetMsaa(Core::Rid renderTarget, RSE::ViewportMSAA msaa) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+    if (msaa == rt->msaa) {
+        return;
+    }
+
+    rt->msaa = msaa;
+    UpdateRenderTarget(rt);
+}
+
+RSE::ViewportMSAA TextureStorage::RenderTargetGetMsaa(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, RSE::VIEWPORT_MSAA_DISABLED);
+
+    return rt->msaa;
+}
+
+void TextureStorage::RenderTargetSetMsaaNeedsResolve(Core::Rid renderTarget, bool needsResolve) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+
+    rt->msaaNeedsResolve = needsResolve;
+}
+
+bool TextureStorage::RenderTargetGetMsaaNeedsResolve(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, false);
+
+    return rt->msaaNeedsResolve;
+}
+
+void TextureStorage::RenderTargetDoMsaaResolve(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+    if (!rt->msaaNeedsResolve) {
+        return;
+    }
+    m_Device.DrawListBegin(rt->GetFramebuffer(m_FramebufferCache));
+    m_Device.DrawListEnd();
+    rt->msaaNeedsResolve = false;
+}
+
+void TextureStorage::RenderTargetSetUseHdr(Core::Rid renderTarget, bool useHdr) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+
+    if (useHdr == rt->useHdr) {
+        return;
+    }
+
+    rt->useHdr = useHdr;
+    UpdateRenderTarget(rt);
+}
+
+bool TextureStorage::RenderTargetIsUsingHdr(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, false);
+
+    return rt->useHdr;
+}
+
+void TextureStorage::RenderTargetSetUseDebanding(Core::Rid renderTarget, bool useDebanding) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+
+    rt->useDebanding = useDebanding;
+}
+
+bool TextureStorage::RenderTargetIsUsingDebanding(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, false);
+
+    return rt->useDebanding;
+}
+
+FramebufferId TextureStorage::RenderTargetGetRdFramebuffer(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, FramebufferId());
+
+    return rt->GetFramebuffer(m_FramebufferCache);
+}
+
+TextureId TextureStorage::RenderTargetGetRdTexture(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, TextureId());
+
+    if (rt->overridden.color.IsValid()) {
+        return rt->overridden.color;
+    } else {
+        return rt->color;
+    }
+}
+
+TextureId TextureStorage::RenderTargetGetRdTextureSlice(Core::Rid renderTarget, std::uint32_t layer) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, TextureId());
+
+    if (rt->viewCount == kSingleView) {
+        return rt->color;
+    } else {
+        RUNIC_ERR_FAIL_UNSIGNED_INDEX_V(layer, rt->viewCount, TextureId());
+        if (rt->colorSlices.empty()) {
+            for (std::uint32_t v = 0; v < rt->viewCount; v++) {
+                TextureId slice = m_Device.TextureCreateSharedFromSlice(TextureView(), rt->color, v, kBaseMipmap);
+                rt->colorSlices.push_back(slice);
+            }
+        }
+        return rt->colorSlices[layer];
+    }
+}
+
+TextureId TextureStorage::RenderTargetGetRdTextureMsaa(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, TextureId());
+
+    return rt->colorMultisample;
+}
+
+TextureId TextureStorage::RenderTargetGetRdBackbuffer(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, TextureId());
+    return rt->backbuffer;
+}
+
+FramebufferId TextureStorage::RenderTargetGetRdBackbufferFramebuffer(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, FramebufferId());
+
+    if (!rt->backbuffer.IsValid()) {
+        CreateRenderTargetBackbuffer(rt);
+    }
+
+    return rt->backbufferFb;
+}
+
+void TextureStorage::RenderTargetRequestClear(Core::Rid renderTarget, const Math::Vec4 &clearColor) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+    rt->clearRequested = true;
+    rt->clearColor = clearColor;
+}
+
+bool TextureStorage::RenderTargetIsClearRequested(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, false);
+    return rt->clearRequested;
+}
+
+Math::Vec4 TextureStorage::RenderTargetGetClearRequestColor(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, kDefaultColor);
+    return rt->clearColor;
+}
+
+void TextureStorage::RenderTargetDisableClearRequest(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+    rt->clearRequested = false;
+}
+
+void TextureStorage::RenderTargetDoClearRequest(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+    if (!rt->clearRequested) {
+        return;
+    }
+    std::vector<ClearColor> clearColors;
+    clearColors.push_back(rt->useHdr ? SrgbToLinear(rt->clearColor) : rt->clearColor);
+    m_Device.DrawListBegin(rt->GetFramebuffer(m_FramebufferCache), DrawFlags::ClearColor0, clearColors);
+    m_Device.DrawListEnd();
+    rt->clearRequested = false;
+    rt->msaaNeedsResolve = false;
+}
+
+void TextureStorage::RenderTargetSetSdfSizeAndScale(Core::Rid renderTarget, RSE::ViewportSDFOversize size,
+                                                    RSE::ViewportSDFScale scale) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+    if (rt->sdfOversize == size && rt->sdfScale == scale) {
+        return;
+    }
+
+    rt->sdfOversize = size;
+    rt->sdfScale = scale;
+
+    RenderTargetClearSdf(rt);
+}
+
+Math::Rect2i TextureStorage::RenderTargetGetSdfRectInternal(const RenderTarget *rt) const {
+    Math::IVec2 margin;
+    int scale;
+    switch (rt->sdfOversize) {
+    case RSE::VIEWPORT_SDF_OVERSIZE_100_PERCENT: {
+        scale = kWholePercent;
+    } break;
+    case RSE::VIEWPORT_SDF_OVERSIZE_120_PERCENT: {
+        scale = kOversize120Percent;
+    } break;
+    case RSE::VIEWPORT_SDF_OVERSIZE_150_PERCENT: {
+        scale = kOversize150Percent;
+    } break;
+    case RSE::VIEWPORT_SDF_OVERSIZE_200_PERCENT: {
+        scale = kOversize200Percent;
+    } break;
+    default: {
+        RUNIC_ERR_PRINT("Invalid viewport SDF oversize, defaulting to 100%.");
+        scale = kWholePercent;
+    } break;
+    }
+
+    margin = (rt->size * scale / kWholePercent) - rt->size;
+
+    Math::Rect2i r(Math::IVec2(), rt->size);
+    r.position -= margin;
+    r.size += margin * 2;
+
+    return r;
+}
+
+Math::Rect2i TextureStorage::RenderTargetGetSdfRect(Core::Rid renderTarget) const {
+    const RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, Math::Rect2i());
+
+    return RenderTargetGetSdfRectInternal(rt);
+}
+
+void TextureStorage::RenderTargetMarkSdfEnabled(Core::Rid renderTarget, bool enabled) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+
+    rt->sdfEnabled = enabled;
+}
+
+bool TextureStorage::RenderTargetIsSdfEnabled(Core::Rid renderTarget) const {
+    const RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, false);
+
+    return rt->sdfEnabled;
+}
+
+TextureId TextureStorage::RenderTargetGetSdfTexture(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, TextureId());
+    if (rt->sdfBufferRead.IsNull()) {
+        // no texture, create a dummy one for the 2D uniform set
+        TextureFormat tformat;
+        tformat.format = DataFormat::R8G8B8A8Unorm;
+        tformat.width = kSdfDummySide;
+        tformat.height = kSdfDummySide;
+        tformat.usageBits = TextureUsageBits(TextureUsage::Sampling);
+        tformat.textureType = Renderer::TextureType::Texture2D;
+
+        std::vector<std::uint8_t> pv;
+        pv.resize(kSdfDummySide * kSdfDummySide * kRgba8PixelSize);
+        std::memset(pv.data(), kChannelNone, kSdfDummySide * kSdfDummySide * kRgba8PixelSize);
+        std::vector<std::vector<std::uint8_t>> vpv;
+        vpv.push_back(pv);
+        rt->sdfBufferRead = m_Device.TextureCreate(tformat, TextureView(), vpv);
+    }
+
+    return rt->sdfBufferRead;
+}
+
+// Godot's _render_target_allocate_sdf comes here, with the canvas's SDF shader (REN-7).
+
+void TextureStorage::RenderTargetClearSdf(RenderTarget *rt) {
+    if (rt->sdfBufferRead.IsValid()) {
+        m_Device.FreeRid(rt->sdfBufferRead);
+        rt->sdfBufferRead = TextureId();
+    }
+    if (rt->sdfBufferWriteFb.IsValid()) {
+        m_Device.FreeRid(rt->sdfBufferWrite);
+        m_Device.FreeRid(rt->sdfBufferProcess[0]);
+        m_Device.FreeRid(rt->sdfBufferProcess[1]);
+        rt->sdfBufferWrite = TextureId();
+        rt->sdfBufferWriteFb = FramebufferId();
+        rt->sdfBufferProcess[0] = TextureId();
+        rt->sdfBufferProcess[1] = TextureId();
+        rt->sdfBufferProcessUniformSets[0] = UniformSetId();
+        rt->sdfBufferProcessUniformSets[1] = UniformSetId();
+    }
+}
+
+// Godot's render_target_get_sdf_framebuffer and render_target_sdf_process come here, with the canvas's SDF shader
+// (REN-7); render_target_copy_to_back_buffer, render_target_clear_back_buffer and
+// render_target_gen_back_buffer_mipmaps with the copy effects (checkpoint 5).
+
+UniformSetId TextureStorage::RenderTargetGetFramebufferUniformSet(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, UniformSetId());
+    return rt->framebufferUniformSet;
+}
+UniformSetId TextureStorage::RenderTargetGetBackbufferUniformSet(Core::Rid renderTarget) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, UniformSetId());
+    return rt->backbufferUniformSet;
+}
+
+void TextureStorage::RenderTargetSetFramebufferUniformSet(Core::Rid renderTarget, UniformSetId uniformSet) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+    rt->framebufferUniformSet = uniformSet;
+}
+
+void TextureStorage::RenderTargetSetBackbufferUniformSet(Core::Rid renderTarget, UniformSetId uniformSet) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+    rt->backbufferUniformSet = uniformSet;
+}
+
+void TextureStorage::RenderTargetSetVrsMode(Core::Rid renderTarget, RSE::ViewportVRSMode mode) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+
+    rt->vrsMode = mode;
+}
+
+RSE::ViewportVRSMode TextureStorage::RenderTargetGetVrsMode(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, RSE::VIEWPORT_VRS_DISABLED);
+
+    return rt->vrsMode;
+}
+
+void TextureStorage::RenderTargetSetVrsUpdateMode(Core::Rid renderTarget, RSE::ViewportVRSUpdateMode mode) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+
+    rt->vrsUpdateMode = mode;
+}
+
+RSE::ViewportVRSUpdateMode TextureStorage::RenderTargetGetVrsUpdateMode(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, RSE::VIEWPORT_VRS_UPDATE_DISABLED);
+
+    return rt->vrsUpdateMode;
+}
+
+void TextureStorage::RenderTargetSetVrsTexture(Core::Rid renderTarget, Core::Rid texture) {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL(rt);
+
+    rt->vrsTexture = texture;
+}
+
+Core::Rid TextureStorage::RenderTargetGetVrsTexture(Core::Rid renderTarget) const {
+    RenderTarget *rt = m_RenderTargetOwner.GetOrNull(renderTarget);
+    RUNIC_ERR_FAIL_NULL_V(rt, Core::Rid());
+
+    return rt->vrsTexture;
+}
+
+DataFormat TextureStorage::RenderTargetGetColorFormat(bool useHdr, bool srgb) {
+    if (useHdr) {
+        return DataFormat::R16G16B16A16Sfloat;
+    } else {
+        return srgb ? DataFormat::R8G8B8A8Srgb : DataFormat::R8G8B8A8Unorm;
+    }
+}
+
+std::uint32_t TextureStorage::RenderTargetGetColorUsageBits(bool msaa) {
+    if (msaa) {
+        return TextureUsageBits(TextureUsage::ColorAttachment);
+    } else {
+        // FIXME: Storage bit should only be requested when FSR is required.
+        return TextureUsageBits(TextureUsage::Sampling | TextureUsage::ColorAttachment | TextureUsage::CanCopyFrom |
+                                TextureUsage::Storage);
+    }
+}
+
+RSE::ViewportMSAA TextureStorage::RenderTargetGetNearestSupportedMsaa(RenderingDevice &device, RSE::ViewportMSAA msaa,
+                                                                      bool useHdr) {
+    return RenderSceneBuffersRd::GetNearestSupportedMsaa(
+        device, msaa, RenderTargetGetColorFormat(useHdr, kLinearFormat), RenderTargetGetColorUsageBits(kMultisampled));
+}
+
 void TextureStorage::Texture2dAttachStreamingState(Core::Rid texture, Core::Rid streamingState) {
     Texture *tex = m_TextureOwner.GetOrNull(texture);
     RUNIC_ERR_FAIL_NULL_MSG(tex, "Invalid texture RID.");
     tex->streamingState = streamingState;
-}
-
-// ---- Phase A ---------------------------------------------------------------------------------------------------
-// Phase A's render targets, until part 4 brings Godot's render_target_create and _update_render_target: the color
-// texture the scene's tonemapper writes (sampled by whatever shows it, read back by a test) and its framebuffer.
-
-namespace {
-// GPU debug names (tools such as RenderDoc show them).
-constexpr const char *kRenderTargetColorName = "render target color";
-constexpr const char *kRenderTargetName = "render target";
-} // namespace
-
-RenderTargetId TextureStorage::CreateRenderTarget(Extent size) {
-    if (size.width == 0 || size.height == 0) {
-        return {};
-    }
-    RenderTarget target;
-    target.size = size;
-    TextureFormat format;
-    format.format = DataFormat::R8G8B8A8Unorm;
-    format.width = size.width;
-    format.height = size.height;
-    format.usageBits = TextureUsageBits(TextureUsage::Sampling | TextureUsage::ColorAttachment |
-                                        TextureUsage::CanCopyFrom | TextureUsage::CanUpdate);
-    target.color = m_Device.TextureCreate(format, TextureView());
-    if (!target.color) {
-        return {};
-    }
-    m_Device.SetResourceName(target.color, kRenderTargetColorName);
-    target.framebuffer = m_Device.FramebufferCreate({target.color});
-    if (!target.framebuffer) {
-        m_Device.FreeRid(target.color);
-        return {};
-    }
-    m_Device.SetResourceName(target.framebuffer, kRenderTargetName);
-    return RenderTargetId{m_RenderTargets.Insert(target)};
-}
-
-void TextureStorage::Free(RenderTargetId id) {
-    if (std::optional<RenderTarget> target = m_RenderTargets.Remove(id.value)) {
-        m_Device.FreeRid(target->framebuffer);
-        m_Device.FreeRid(target->color);
-    }
 }
 
 } // namespace Runic::Renderer::Detail

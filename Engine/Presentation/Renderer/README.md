@@ -96,10 +96,11 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Shaders/BuiltIn/tonemap.glsl` | `servers/rendering/renderer_rd/shaders/effects/tonemap.glsl` (unchanged) |
 | `Source/Shaders/BuiltIn/integrate_dfg.glsl` | `servers/rendering/renderer_rd/shaders/forward_clustered/integrate_dfg.glsl` (unchanged) |
 | `Source/Shaders/Scene/` | `servers/rendering/renderer_rd/shaders/` (the files the scene shader includes, unchanged; see its README) |
-| `Source/Storage/TextureStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/texture_storage.h`, `.cpp` (the textures since REN-6 checkpoint 1, step 5, part 3; the render targets in part 4) |
+| `Source/Storage/TextureStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/texture_storage.h`, `.cpp` (the textures since REN-6 checkpoint 1, step 5, part 3; the render targets since part 4) |
+| `Source/Storage/RenderSceneBuffersRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h`, `.cpp` (the MSAA helpers since REN-6 checkpoint 1, step 5, part 4; the rest in part 7) |
 | `Source/Storage/MaterialStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/material_storage.cpp` |
 | `Source/Storage/MeshStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp`, `servers/rendering/rendering_server.cpp` |
-| `Source/Scene/SceneMath.hpp` | `core/math/projection.cpp`, `core/math/vector3.cpp`, `servers/rendering/renderer_rd/storage_rd/material_storage.h` |
+| `Source/Scene/SceneMath.hpp` | `core/math/projection.cpp`, `core/math/vector3.cpp`, `core/math/color.h` (`srgb_to_linear`), `servers/rendering/renderer_rd/storage_rd/material_storage.h` |
 | `Source/Scene/SceneCull.hpp`, `.cpp` | `servers/rendering/renderer_scene_cull.cpp`, `servers/rendering/renderer_rd/storage_rd/light_storage.cpp` |
 | `Source/Scene/SceneShaderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp` |
 | `Source/Scene/DebugLayerRenderer.hpp`, `.cpp` | `scene/resources/material.cpp` (the code BaseMaterial3D writes for the gizmo and label materials); the upload is Runic's |

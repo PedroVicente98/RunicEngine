@@ -1,18 +1,24 @@
-// REN-6 (checkpoint 1, step 5, part 3): Godot's texture storage (storage_rd/texture_storage.cpp). Its default
+// REN-6 (checkpoint 1, step 5, parts 3 and 4): Godot's texture storage (storage_rd/texture_storage.cpp). Its default
 // textures; 2D, layered and 3D textures from images and back, through Godot's table of image formats to device
 // formats; updates, proxies, replacement, the placeholders, drawable textures, textures over the device's own, the
-// debug usage, the atlases' texture lists and the canvas textures.
+// debug usage, the atlases' texture lists and the canvas textures (part 3); the render targets, their color, MSAA,
+// clear requests, overrides, back buffer, settings and texture (part 4).
 
 #include "Device/RenderingDevice.hpp"
 #include "GpuTestSupport.hpp"
+#include "HalfFloat.hpp"
 #include "Image.hpp"
 #include "RenderDevice.hpp"
+#include "Storage/FramebufferCacheRd.hpp"
+#include "Storage/RenderSceneBuffersRd.hpp"
 #include "Storage/TextureStorage.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <vector>
 
@@ -57,7 +63,8 @@ TEST(TextureStorage, MakesGodotsDefaultTextures) {
     RUNIC_REQUIRE_TEST_DEVICE(test);
     RenderingDevice &device = test.device->GetRenderingDevice();
     {
-        TextureStorage storage(device);
+        FramebufferCacheRd framebuffers(device);
+        TextureStorage storage(device, framebuffers);
         for (int i = 0; i < TextureStorage::DEFAULT_RD_TEXTURE_MAX; ++i) {
             EXPECT_TRUE(storage.TextureRdGetDefault(TextureStorage::DefaultRDTexture(i)).IsValid()) << i;
         }
@@ -94,7 +101,8 @@ TEST(TextureStorage, TwoDTexturesGiveTheirImageBack) {
     TestDevice test = MakeTestDevice();
     RUNIC_REQUIRE_TEST_DEVICE(test);
     {
-        TextureStorage storage(test.device->GetRenderingDevice());
+        FramebufferCacheRd framebuffers(test.device->GetRenderingDevice());
+        TextureStorage storage(test.device->GetRenderingDevice(), framebuffers);
         // Every uncompressed format: those the device cannot sample (RGB8 always, the RGB float and 16-bit ones
         // where unsupported) are converted for it and back.
         const Core::ImageFormat formats[] = {
@@ -155,7 +163,8 @@ TEST(TextureStorage, LayeredTexturesAndCubemaps) {
     TestDevice test = MakeTestDevice();
     RUNIC_REQUIRE_TEST_DEVICE(test);
     {
-        TextureStorage storage(test.device->GetRenderingDevice());
+        FramebufferCacheRd framebuffers(test.device->GetRenderingDevice());
+        TextureStorage storage(test.device->GetRenderingDevice(), framebuffers);
         std::vector<Core::Image> layers;
         for (int i = 0; i < 3; ++i) {
             layers.push_back(Steps(4, 4, Core::ImageFormat::Rgba8, i * 11));
@@ -200,7 +209,8 @@ TEST(TextureStorage, ThreeDTexturesKeepTheirSlices) {
     TestDevice test = MakeTestDevice();
     RUNIC_REQUIRE_TEST_DEVICE(test);
     {
-        TextureStorage storage(test.device->GetRenderingDevice());
+        FramebufferCacheRd framebuffers(test.device->GetRenderingDevice());
+        TextureStorage storage(test.device->GetRenderingDevice(), framebuffers);
         std::vector<Core::Image> slices;
         for (int i = 0; i < 4; ++i) {
             slices.push_back(Steps(4, 4, Core::ImageFormat::Rgba8, i * 5));
@@ -259,7 +269,8 @@ TEST(TextureStorage, ProxiesFollowTheirTexture) {
     TestDevice test = MakeTestDevice();
     RUNIC_REQUIRE_TEST_DEVICE(test);
     {
-        TextureStorage storage(test.device->GetRenderingDevice());
+        FramebufferCacheRd framebuffers(test.device->GetRenderingDevice());
+        TextureStorage storage(test.device->GetRenderingDevice(), framebuffers);
         const Core::Image first = Steps(4, 4, Core::ImageFormat::Rgba8, 1);
         const Core::Image second = Steps(4, 4, Core::ImageFormat::Rgba8, 2);
         const Core::Rid base = Create2d(storage, first);
@@ -294,7 +305,8 @@ TEST(TextureStorage, ReplacingATextureKeepsItsRid) {
     TestDevice test = MakeTestDevice();
     RUNIC_REQUIRE_TEST_DEVICE(test);
     {
-        TextureStorage storage(test.device->GetRenderingDevice());
+        FramebufferCacheRd framebuffers(test.device->GetRenderingDevice());
+        TextureStorage storage(test.device->GetRenderingDevice(), framebuffers);
         const Core::Image small = Steps(4, 4, Core::ImageFormat::Rgba8, 1);
         const Core::Image large = Steps(8, 8, Core::ImageFormat::Rgba8, 2);
         const Core::Rid texture = Create2d(storage, small);
@@ -334,7 +346,8 @@ TEST(TextureStorage, PlaceholdersAreGodotsCheckerboard) {
     TestDevice test = MakeTestDevice();
     RUNIC_REQUIRE_TEST_DEVICE(test);
     {
-        TextureStorage storage(test.device->GetRenderingDevice());
+        FramebufferCacheRd framebuffers(test.device->GetRenderingDevice());
+        TextureStorage storage(test.device->GetRenderingDevice(), framebuffers);
         const Math::Vec4 magenta(1, 0, 1, 1);
         const Math::Vec4 black(0, 0, 0, 1);
 
@@ -377,7 +390,8 @@ TEST(TextureStorage, DrawableTexturesStartFilled) {
     TestDevice test = MakeTestDevice();
     RUNIC_REQUIRE_TEST_DEVICE(test);
     {
-        TextureStorage storage(test.device->GetRenderingDevice());
+        FramebufferCacheRd framebuffers(test.device->GetRenderingDevice());
+        TextureStorage storage(test.device->GetRenderingDevice(), framebuffers);
         const Math::Vec4 red(1, 0, 0, 1);
         const Core::Rid drawable = storage.TextureAllocate();
         storage.TextureDrawableInitialize(drawable, 8, 4, RSE::TEXTURE_DRAWABLE_FORMAT_RGBA8, red, true);
@@ -416,7 +430,8 @@ TEST(TextureStorage, TexturesOverTheDevicesOwn) {
     RUNIC_REQUIRE_TEST_DEVICE(test);
     RenderingDevice &device = test.device->GetRenderingDevice();
     {
-        TextureStorage storage(device);
+        FramebufferCacheRd framebuffers(device);
+        TextureStorage storage(device, framebuffers);
         TextureFormat format;
         format.format = DataFormat::R8G8B8A8Unorm;
         format.width = 4;
@@ -479,7 +494,8 @@ TEST(TextureStorage, ReportsItsTexturesAndKeepsTheAtlasLists) {
     TestDevice test = MakeTestDevice();
     RUNIC_REQUIRE_TEST_DEVICE(test);
     {
-        TextureStorage storage(test.device->GetRenderingDevice());
+        FramebufferCacheRd framebuffers(test.device->GetRenderingDevice());
+        TextureStorage storage(test.device->GetRenderingDevice(), framebuffers);
         const Core::Rid flat = Create2d(storage, Steps(8, 4, Core::ImageFormat::Rgba8));
         std::vector<Core::Image> layers(2, Steps(4, 4, Core::ImageFormat::Rgba8));
         const Core::Rid array = storage.TextureAllocate();
@@ -526,7 +542,8 @@ TEST(TextureStorage, CanvasTexturesTellOfTheirChanges) {
     TestDevice test = MakeTestDevice();
     RUNIC_REQUIRE_TEST_DEVICE(test);
     {
-        TextureStorage storage(test.device->GetRenderingDevice());
+        FramebufferCacheRd framebuffers(test.device->GetRenderingDevice());
+        TextureStorage storage(test.device->GetRenderingDevice(), framebuffers);
         struct Heard {
             int changed = 0;
             int deleted = 0;
@@ -560,7 +577,8 @@ TEST(TextureStorage, TheEditorKeepsATexturesImageUntilItChanges) {
     TestDevice test = MakeTestDevice();
     RUNIC_REQUIRE_TEST_DEVICE(test);
     {
-        TextureStorage storage(test.device->GetRenderingDevice());
+        FramebufferCacheRd framebuffers(test.device->GetRenderingDevice());
+        TextureStorage storage(test.device->GetRenderingDevice(), framebuffers);
         storage.SetEditorHint(true);
         const Core::Image first = Steps(4, 4, Core::ImageFormat::Rgba8, 1);
         const Core::Rid texture = Create2d(storage, first);
@@ -574,3 +592,419 @@ TEST(TextureStorage, TheEditorKeepsATexturesImageUntilItChanges) {
     ExpectValidationClean(*test.device);
 }
 #endif
+
+// ---- REN-6 (checkpoint 1, step 5, part 4): Godot's render targets ------------------------------------------------
+
+namespace {
+
+TextureFormat FormatOf(RenderingDevice &device, TextureId texture) { return device.TextureGetFormat(texture); }
+
+// The first texel of a layer read back, as bytes.
+std::vector<std::uint8_t> FirstTexel(RenderingDevice &device, TextureId texture, std::size_t texelSize) {
+    const std::vector<std::uint8_t> data = device.TextureGetData(texture, 0);
+    return {data.begin(), data.begin() + std::ptrdiff_t(std::min(texelSize, data.size()))};
+}
+
+} // namespace
+
+TEST(TextureStorage, RenderTargetsAreGodots) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    RenderingDevice &device = test.device->GetRenderingDevice();
+    {
+        FramebufferCacheRd framebuffers(device);
+        TextureStorage storage(device, framebuffers);
+
+        // render_target_create: a texture of the storage (a placeholder until it has a size), no color yet.
+        const Core::Rid target = storage.RenderTargetCreate();
+        ASSERT_TRUE(storage.OwnsRenderTarget(target));
+        const Core::Rid texture = storage.RenderTargetGetTexture(target);
+        ASSERT_TRUE(storage.OwnsTexture(texture));
+        EXPECT_TRUE(storage.TextureGetRdTexture(texture).IsValid()); // the placeholder's
+        EXPECT_FALSE(storage.RenderTargetGetRdTexture(target).IsValid());
+        EXPECT_EQ(storage.RenderTargetGetSize(target), Math::IVec2(0, 0));
+
+        // Sized: Godot's color, an RGBA8 texture with an sRGB view possible, sampled, drawn, read and stored to.
+        storage.RenderTargetSetSize(target, 64, 32, 1);
+        EXPECT_EQ(storage.RenderTargetGetSize(target), Math::IVec2(64, 32));
+        const TextureId color = storage.RenderTargetGetRdTexture(target);
+        ASSERT_TRUE(color.IsValid());
+        TextureFormat format = FormatOf(device, color);
+        EXPECT_EQ(format.format, DataFormat::R8G8B8A8Unorm);
+        EXPECT_EQ(format.width, 64u);
+        EXPECT_EQ(format.height, 32u);
+        EXPECT_EQ(format.arrayLayers, 1u);
+        EXPECT_EQ(format.textureType, Renderer::TextureType::Texture2D);
+        EXPECT_EQ(format.samples, TextureSamples::Samples1);
+        EXPECT_EQ(format.usageBits, TextureUsageBits(TextureUsage::Sampling | TextureUsage::ColorAttachment |
+                                                     TextureUsage::CanCopyFrom | TextureUsage::Storage));
+        EXPECT_EQ(format.shareableFormats,
+                  (std::vector<DataFormat>{DataFormat::R8G8B8A8Unorm, DataFormat::R8G8B8A8Srgb}));
+        EXPECT_FALSE(format.isResolveBuffer);
+        EXPECT_EQ(storage.RenderTargetGetRdTextureSlice(target, 0), color); // one view: the color itself
+        EXPECT_FALSE(storage.RenderTargetGetRdTextureMsaa(target).IsValid());
+
+        // Its texture now shows the color through shared views, with the render target's size and image format.
+        EXPECT_TRUE(device.TextureIsShared(storage.TextureGetRdTexture(texture)));
+        EXPECT_TRUE(device.TextureIsShared(storage.TextureGetRdTexture(texture, true)));
+        EXPECT_EQ(storage.TextureSizeWithProxy(texture), Math::Vec2(64.0f, 32.0f));
+        EXPECT_EQ(storage.TextureGetFormat(texture), Core::ImageFormat::Rgb8); // opaque
+        storage.RenderTargetSetTransparent(target, true);
+        EXPECT_TRUE(storage.RenderTargetGetTransparent(target));
+        EXPECT_EQ(storage.TextureGetFormat(texture), Core::ImageFormat::Rgba8);
+
+        // HDR: half floats, with no sRGB format of their own.
+        storage.RenderTargetSetUseHdr(target, true);
+        EXPECT_TRUE(storage.RenderTargetIsUsingHdr(target));
+        format = FormatOf(device, storage.RenderTargetGetRdTexture(target));
+        EXPECT_EQ(format.format, DataFormat::R16G16B16A16Sfloat);
+        EXPECT_EQ(storage.TextureGetFormat(texture), Core::ImageFormat::Rgbah);
+        storage.RenderTargetSetTransparent(target, false);
+        EXPECT_EQ(storage.TextureGetFormat(texture), Core::ImageFormat::Rgbh);
+        storage.RenderTargetSetUseHdr(target, false);
+
+        // Two views: an array of two layers, a slice per view.
+        storage.RenderTargetSetSize(target, 16, 16, 2);
+        const TextureId views = storage.RenderTargetGetRdTexture(target);
+        format = FormatOf(device, views);
+        EXPECT_EQ(format.textureType, Renderer::TextureType::Texture2DArray);
+        EXPECT_EQ(format.arrayLayers, 2u);
+        const TextureId first = storage.RenderTargetGetRdTextureSlice(target, 0);
+        const TextureId second = storage.RenderTargetGetRdTextureSlice(target, 1);
+        EXPECT_TRUE(first.IsValid());
+        EXPECT_TRUE(second.IsValid());
+        EXPECT_NE(first, second);
+        EXPECT_EQ(storage.RenderTargetGetRdTextureSlice(target, 0), first); // made once
+        EXPECT_FALSE(storage.RenderTargetGetRdTextureSlice(target, 2).IsValid());
+
+        // No size: no color.
+        storage.RenderTargetSetSize(target, 0, 0, 1);
+        EXPECT_FALSE(storage.RenderTargetGetRdTexture(target).IsValid());
+
+        // Its texture is the render target's to free: free() refuses it, and frees it with the render target.
+        EXPECT_TRUE(storage.Free(texture));
+        EXPECT_TRUE(storage.OwnsTexture(texture));
+        EXPECT_TRUE(storage.Free(target));
+        EXPECT_FALSE(storage.OwnsRenderTarget(target));
+        EXPECT_FALSE(storage.OwnsTexture(texture));
+    }
+    ExpectValidationClean(*test.device);
+}
+
+TEST(TextureStorage, RenderTargetsClearAsRequested) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    RenderingDevice &device = test.device->GetRenderingDevice();
+    {
+        FramebufferCacheRd framebuffers(device);
+        TextureStorage storage(device, framebuffers);
+        const Core::Rid target = storage.RenderTargetCreate();
+        storage.RenderTargetSetSize(target, 8, 8, 1);
+
+        // The framebuffer comes from the framebuffer cache: the same one each time.
+        const FramebufferId framebuffer = storage.RenderTargetGetRdFramebuffer(target);
+        ASSERT_TRUE(framebuffer.IsValid());
+        EXPECT_EQ(storage.RenderTargetGetRdFramebuffer(target), framebuffer);
+
+        // A request is kept until done; done, it clears the color with the color asked for.
+        const Math::Vec4 clear(0.2f, 0.4f, 1.0f, 0.6f);
+        EXPECT_FALSE(storage.RenderTargetIsClearRequested(target));
+        storage.RenderTargetRequestClear(target, clear);
+        EXPECT_TRUE(storage.RenderTargetIsClearRequested(target));
+        EXPECT_EQ(storage.RenderTargetGetClearRequestColor(target), clear);
+        storage.RenderTargetSetMsaaNeedsResolve(target, true);
+        storage.RenderTargetDoClearRequest(target);
+        EXPECT_FALSE(storage.RenderTargetIsClearRequested(target));
+        EXPECT_FALSE(storage.RenderTargetGetMsaaNeedsResolve(target)); // the clear resolved it
+        const std::vector<std::uint8_t> texel = FirstTexel(device, storage.RenderTargetGetRdTexture(target), 4);
+        ASSERT_EQ(texel.size(), 4u);
+        EXPECT_NEAR(texel[0], 51, 1);
+        EXPECT_NEAR(texel[1], 102, 1);
+        EXPECT_NEAR(texel[2], 255, 1);
+        EXPECT_NEAR(texel[3], 153, 1);
+
+        // Disabled, a request does nothing.
+        storage.RenderTargetRequestClear(target, Math::Vec4(1.0f));
+        storage.RenderTargetDisableClearRequest(target);
+        storage.RenderTargetDoClearRequest(target);
+        EXPECT_NEAR(FirstTexel(device, storage.RenderTargetGetRdTexture(target), 4)[0], 51, 1);
+
+        // HDR: the color asked for is sRGB, the buffer linear (Color::srgb_to_linear, its alpha kept).
+        storage.RenderTargetSetUseHdr(target, true);
+        storage.RenderTargetRequestClear(target, Math::Vec4(0.5f, 0.5f, 0.0f, 0.5f));
+        storage.RenderTargetDoClearRequest(target);
+        const std::vector<std::uint8_t> half = FirstTexel(device, storage.RenderTargetGetRdTexture(target), 8);
+        ASSERT_EQ(half.size(), 8u);
+        std::uint16_t halves[4];
+        std::memcpy(halves, half.data(), sizeof(halves));
+        const float linear = std::pow((0.5f + 0.055f) / 1.055f, 2.4f);
+        EXPECT_NEAR(Core::HalfToFloat(halves[0]), linear, 1e-3f);
+        EXPECT_NEAR(Core::HalfToFloat(halves[1]), linear, 1e-3f);
+        EXPECT_EQ(Core::HalfToFloat(halves[2]), 0.0f);
+        EXPECT_EQ(Core::HalfToFloat(halves[3]), 0.5f);
+        EXPECT_TRUE(storage.Free(target));
+    }
+    ExpectValidationClean(*test.device);
+}
+
+TEST(TextureStorage, RenderTargetsTakeTheNearestMsaa) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    RenderingDevice &device = test.device->GetRenderingDevice();
+    {
+        // RenderSceneBuffersRD's helpers, both ways.
+        for (const RSE::ViewportMSAA msaa :
+             {RSE::VIEWPORT_MSAA_DISABLED, RSE::VIEWPORT_MSAA_2X, RSE::VIEWPORT_MSAA_4X, RSE::VIEWPORT_MSAA_8X}) {
+            EXPECT_EQ(RenderSceneBuffersRd::SamplesToMsaa(RenderSceneBuffersRd::MsaaToSamples(msaa)), msaa);
+        }
+        // What the device supports for the color, as a multisampled attachment.
+        EXPECT_EQ(TextureStorage::RenderTargetGetNearestSupportedMsaa(device, RSE::VIEWPORT_MSAA_DISABLED, false),
+                  RSE::VIEWPORT_MSAA_DISABLED);
+        TextureFormat query;
+        query.format = DataFormat::R8G8B8A8Unorm;
+        query.usageBits = TextureUsageBits(TextureUsage::ColorAttachment);
+        query.samples = TextureSamples::Samples4;
+        const RSE::ViewportMSAA nearest =
+            RenderSceneBuffersRd::SamplesToMsaa(device.TextureGetNearestSupportedSamples(query));
+        EXPECT_EQ(TextureStorage::RenderTargetGetNearestSupportedMsaa(device, RSE::VIEWPORT_MSAA_4X, false), nearest);
+        EXPECT_EQ(TextureStorage::RenderTargetGetColorUsageBits(true), TextureUsageBits(TextureUsage::ColorAttachment));
+        EXPECT_EQ(TextureStorage::RenderTargetGetColorFormat(false, true), DataFormat::R8G8B8A8Srgb);
+        EXPECT_EQ(TextureStorage::RenderTargetGetColorFormat(true, true), DataFormat::R16G16B16A16Sfloat);
+
+        FramebufferCacheRd framebuffers(device);
+        TextureStorage storage(device, framebuffers);
+        const Core::Rid target = storage.RenderTargetCreate();
+        storage.RenderTargetSetSize(target, 16, 16, 1);
+        storage.RenderTargetSetMsaa(target, RSE::VIEWPORT_MSAA_4X);
+        EXPECT_EQ(storage.RenderTargetGetMsaa(target), nearest);
+        if (nearest != RSE::VIEWPORT_MSAA_DISABLED) {
+            // A discardable multisampled color, resolved into the color.
+            const TextureId multisample = storage.RenderTargetGetRdTextureMsaa(target);
+            ASSERT_TRUE(multisample.IsValid());
+            const TextureFormat format = FormatOf(device, multisample);
+            EXPECT_EQ(format.samples, RenderSceneBuffersRd::MsaaToSamples(nearest));
+            EXPECT_EQ(format.usageBits, TextureUsageBits(TextureUsage::ColorAttachment));
+            EXPECT_TRUE(format.isDiscardable);
+            EXPECT_FALSE(format.isResolveBuffer);
+            EXPECT_TRUE(FormatOf(device, storage.RenderTargetGetRdTexture(target)).isResolveBuffer);
+
+            // The clear draws into the multisampled color; the pass resolves it.
+            storage.RenderTargetRequestClear(target, Math::Vec4(0.2f, 0.4f, 1.0f, 0.6f));
+            storage.RenderTargetDoClearRequest(target);
+            const std::vector<std::uint8_t> texel = FirstTexel(device, storage.RenderTargetGetRdTexture(target), 4);
+            ASSERT_EQ(texel.size(), 4u);
+            EXPECT_NEAR(texel[0], 51, 1);
+            EXPECT_NEAR(texel[3], 153, 1);
+
+            // A resolve asked for runs once.
+            storage.RenderTargetSetMsaaNeedsResolve(target, true);
+            EXPECT_TRUE(storage.RenderTargetGetMsaaNeedsResolve(target));
+            storage.RenderTargetDoMsaaResolve(target);
+            EXPECT_FALSE(storage.RenderTargetGetMsaaNeedsResolve(target));
+        }
+        storage.RenderTargetSetMsaa(target, RSE::VIEWPORT_MSAA_DISABLED);
+        EXPECT_FALSE(storage.RenderTargetGetRdTextureMsaa(target).IsValid());
+        EXPECT_FALSE(FormatOf(device, storage.RenderTargetGetRdTexture(target)).isResolveBuffer);
+        EXPECT_TRUE(storage.Free(target));
+    }
+    ExpectValidationClean(*test.device);
+}
+
+TEST(TextureStorage, RenderTargetsKeepTheirOverridesAndSlices) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    RenderingDevice &device = test.device->GetRenderingDevice();
+    {
+        FramebufferCacheRd framebuffers(device);
+        TextureStorage storage(device, framebuffers);
+        // Textures of the caller (OpenXR's swapchain images, in Godot): two layers, one a view.
+        TextureFormat layered;
+        layered.format = DataFormat::R8G8B8A8Unorm;
+        layered.width = 8;
+        layered.height = 8;
+        layered.arrayLayers = 2;
+        layered.textureType = Renderer::TextureType::Texture2DArray;
+        layered.usageBits = TextureUsageBits(TextureUsage::Sampling | TextureUsage::ColorAttachment);
+        const TextureId color = device.TextureCreate(layered, TextureView());
+        const TextureId depth = device.TextureCreate(layered, TextureView());
+        const TextureId velocity = device.TextureCreate(layered, TextureView());
+        const TextureId velocityDepth = device.TextureCreate(layered, TextureView());
+        ASSERT_TRUE(color.IsValid() && depth.IsValid() && velocity.IsValid() && velocityDepth.IsValid());
+
+        const Core::Rid target = storage.RenderTargetCreate();
+        storage.RenderTargetSetOverride(target, color, depth, velocity, velocityDepth);
+        EXPECT_EQ(storage.RenderTargetGetOverrideColor(target), color);
+        EXPECT_EQ(storage.RenderTargetGetOverrideDepth(target), depth);
+        EXPECT_EQ(storage.RenderTargetGetOverrideVelocity(target), velocity);
+        EXPECT_EQ(storage.RenderTargetGetOverrideVelocityDepth(target), velocityDepth);
+
+        // Overridden, the render target makes no color of its own: its texture is the caller's.
+        storage.RenderTargetSetSize(target, 8, 8, 1);
+        EXPECT_EQ(storage.RenderTargetGetRdTexture(target), color);
+        EXPECT_EQ(storage.RenderTargetGetOverrideDepthSlice(target, 0), depth); // one view: the texture itself
+        EXPECT_EQ(storage.RenderTargetGetOverrideVelocitySlice(target, 0), velocity);
+
+        // Two views: a slice per layer, made once (the cache of slices).
+        storage.RenderTargetSetSize(target, 8, 8, 2);
+        const TextureId depthSlice = storage.RenderTargetGetOverrideDepthSlice(target, 1);
+        EXPECT_TRUE(depthSlice.IsValid());
+        EXPECT_NE(depthSlice, depth);
+        EXPECT_EQ(storage.RenderTargetGetOverrideDepthSlice(target, 1), depthSlice);
+        EXPECT_NE(storage.RenderTargetGetOverrideDepthSlice(target, 0), depthSlice);
+        const TextureId velocitySlice = storage.RenderTargetGetOverrideVelocitySlice(target, 1);
+        EXPECT_TRUE(velocitySlice.IsValid());
+        EXPECT_NE(velocitySlice, depthSlice);
+
+        // No override: no slice, and the render target's own color again once it is updated.
+        storage.RenderTargetSetOverride(target, TextureId(), TextureId(), TextureId(), TextureId());
+        EXPECT_FALSE(storage.RenderTargetGetOverrideDepthSlice(target, 1).IsValid());
+        storage.RenderTargetSetSize(target, 4, 4, 1);
+        EXPECT_TRUE(storage.RenderTargetGetRdTexture(target).IsValid());
+        EXPECT_NE(storage.RenderTargetGetRdTexture(target), color);
+
+        EXPECT_TRUE(storage.Free(target));
+        device.FreeRid(color);
+        device.FreeRid(depth);
+        device.FreeRid(velocity);
+        device.FreeRid(velocityDepth);
+    }
+    ExpectValidationClean(*test.device);
+}
+
+TEST(TextureStorage, RenderTargetsMakeTheirBackBufferWhenAsked) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    RenderingDevice &device = test.device->GetRenderingDevice();
+    {
+        FramebufferCacheRd framebuffers(device);
+        TextureStorage storage(device, framebuffers);
+        const Core::Rid target = storage.RenderTargetCreate();
+        storage.RenderTargetSetSize(target, 16, 8, 1);
+        EXPECT_FALSE(storage.RenderTargetGetRdBackbuffer(target).IsValid());
+
+        // Its framebuffer asked for, the back buffer is made: the color's format, with Godot's mipmaps.
+        const FramebufferId framebuffer = storage.RenderTargetGetRdBackbufferFramebuffer(target);
+        EXPECT_TRUE(framebuffer.IsValid());
+        const TextureId backbuffer = storage.RenderTargetGetRdBackbuffer(target);
+        ASSERT_TRUE(backbuffer.IsValid());
+        const TextureFormat format = FormatOf(device, backbuffer);
+        EXPECT_EQ(format.format, DataFormat::R8G8B8A8Unorm);
+        EXPECT_EQ(format.width, 16u);
+        EXPECT_EQ(format.height, 8u);
+        EXPECT_EQ(format.mipmaps, Core::RequiredMipmaps(16, 8, Core::ImageFormat::Rgba8));
+        EXPECT_EQ(format.usageBits, TextureUsageBits(TextureUsage::ColorAttachment | TextureUsage::Storage |
+                                                     TextureUsage::Sampling | TextureUsage::CanCopyTo));
+        EXPECT_EQ(storage.RenderTargetGetRdBackbufferFramebuffer(target), framebuffer); // made once
+
+        // A new size frees it.
+        storage.RenderTargetSetSize(target, 8, 8, 1);
+        EXPECT_FALSE(storage.RenderTargetGetRdBackbuffer(target).IsValid());
+        EXPECT_TRUE(storage.Free(target));
+    }
+    ExpectValidationClean(*test.device);
+}
+
+TEST(TextureStorage, RenderTargetsKeepGodotsSettings) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    RenderingDevice &device = test.device->GetRenderingDevice();
+    {
+        FramebufferCacheRd framebuffers(device);
+        TextureStorage storage(device, framebuffers);
+        const Core::Rid target = storage.RenderTargetCreate();
+        storage.RenderTargetSetSize(target, 100, 50, 1);
+
+        // Godot's defaults.
+        EXPECT_FALSE(storage.RenderTargetWasUsed(target));
+        EXPECT_FALSE(storage.RenderTargetIsSubsampledEnabled(target));
+        EXPECT_TRUE(storage.RenderTargetIsSubsampledAllowed(target));
+        EXPECT_FALSE(storage.RenderTargetGetDirectToScreen(target));
+        EXPECT_FALSE(storage.RenderTargetIsUsingDebanding(target));
+        EXPECT_EQ(storage.RenderTargetGetVrsMode(target), RSE::VIEWPORT_VRS_DISABLED);
+        EXPECT_EQ(storage.RenderTargetGetVrsUpdateMode(target), RSE::VIEWPORT_VRS_UPDATE_ONCE);
+        EXPECT_FALSE(storage.RenderTargetGetVrsTexture(target).IsValid());
+        EXPECT_EQ(storage.RenderTargetGetPosition(target), Math::IVec2(0, 0));
+        EXPECT_EQ(storage.RenderTargetGetVelocityTargetSize(target), Math::IVec2(0, 0));
+        EXPECT_FALSE(storage.RenderTargetGetFramebufferUniformSet(target).IsValid());
+        EXPECT_FALSE(storage.RenderTargetGetBackbufferUniformSet(target).IsValid());
+
+        // Kept as set.
+        storage.RenderTargetSetRenderRegion(target, Math::Rect2i(1, 2, 30, 40));
+        EXPECT_EQ(storage.RenderTargetGetRenderRegion(target), Math::Rect2i(1, 2, 30, 40));
+        storage.RenderTargetSetSubsampledEnabled(target, true);
+        EXPECT_TRUE(storage.RenderTargetIsSubsampledEnabled(target));
+        storage.RenderTargetSetSubsampledAllowed(target, false);
+        EXPECT_FALSE(storage.RenderTargetIsSubsampledAllowed(target));
+        storage.RenderTargetSetDirectToScreen(target, true); // not for this renderer
+        EXPECT_FALSE(storage.RenderTargetGetDirectToScreen(target));
+        storage.RenderTargetSetUseDebanding(target, true);
+        EXPECT_TRUE(storage.RenderTargetIsUsingDebanding(target));
+        storage.RenderTargetSetVrsMode(target, RSE::VIEWPORT_VRS_TEXTURE);
+        EXPECT_EQ(storage.RenderTargetGetVrsMode(target), RSE::VIEWPORT_VRS_TEXTURE);
+        storage.RenderTargetSetVrsUpdateMode(target, RSE::VIEWPORT_VRS_UPDATE_ALWAYS);
+        EXPECT_EQ(storage.RenderTargetGetVrsUpdateMode(target), RSE::VIEWPORT_VRS_UPDATE_ALWAYS);
+        const Core::Rid vrs = storage.TextureAllocate();
+        storage.Texture2dPlaceholderInitialize(vrs);
+        storage.RenderTargetSetVrsTexture(target, vrs);
+        EXPECT_EQ(storage.RenderTargetGetVrsTexture(target), vrs);
+        storage.RenderTargetSetAsUnused(target);
+        EXPECT_FALSE(storage.RenderTargetWasUsed(target));
+
+        // The SDF's rect: the render target grown on each side by the oversize.
+        EXPECT_EQ(storage.RenderTargetGetSdfRect(target), Math::Rect2i(-20, -10, 140, 70)); // 120 % by default
+        storage.RenderTargetSetSdfSizeAndScale(target, RSE::VIEWPORT_SDF_OVERSIZE_100_PERCENT,
+                                               RSE::VIEWPORT_SDF_SCALE_50_PERCENT);
+        EXPECT_EQ(storage.RenderTargetGetSdfRect(target), Math::Rect2i(0, 0, 100, 50));
+        storage.RenderTargetSetSdfSizeAndScale(target, RSE::VIEWPORT_SDF_OVERSIZE_150_PERCENT,
+                                               RSE::VIEWPORT_SDF_SCALE_50_PERCENT);
+        EXPECT_EQ(storage.RenderTargetGetSdfRect(target), Math::Rect2i(-50, -25, 200, 100));
+        storage.RenderTargetSetSdfSizeAndScale(target, RSE::VIEWPORT_SDF_OVERSIZE_200_PERCENT,
+                                               RSE::VIEWPORT_SDF_SCALE_25_PERCENT);
+        EXPECT_EQ(storage.RenderTargetGetSdfRect(target), Math::Rect2i(-100, -50, 300, 150));
+        EXPECT_FALSE(storage.RenderTargetIsSdfEnabled(target));
+        storage.RenderTargetMarkSdfEnabled(target, true);
+        EXPECT_TRUE(storage.RenderTargetIsSdfEnabled(target));
+
+        // With no SDF made, the 2D uniform set gets a dummy texture, made once and freed with the SDF's settings.
+        const TextureId dummy = storage.RenderTargetGetSdfTexture(target);
+        ASSERT_TRUE(dummy.IsValid());
+        EXPECT_EQ(FormatOf(device, dummy).format, DataFormat::R8G8B8A8Unorm);
+        EXPECT_EQ(storage.RenderTargetGetSdfTexture(target), dummy);
+        storage.RenderTargetSetSdfSizeAndScale(target, RSE::VIEWPORT_SDF_OVERSIZE_120_PERCENT,
+                                               RSE::VIEWPORT_SDF_SCALE_50_PERCENT);
+        EXPECT_FALSE(device.TextureIsValid(dummy));
+
+        // A render target the storage does not own: Godot's defaults, with an error.
+        EXPECT_EQ(storage.RenderTargetGetSize(Core::Rid()), Math::IVec2(0, 0));
+        EXPECT_FALSE(storage.RenderTargetGetTexture(Core::Rid()).IsValid());
+
+        EXPECT_TRUE(storage.Free(target));
+        storage.TextureFree(vrs);
+    }
+    ExpectValidationClean(*test.device);
+}
+
+TEST(TextureStorage, RenderTargetTexturesKeepTheirProxies) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    RenderingDevice &device = test.device->GetRenderingDevice();
+    {
+        FramebufferCacheRd framebuffers(device);
+        TextureStorage storage(device, framebuffers);
+        const Core::Rid target = storage.RenderTargetCreate();
+        storage.RenderTargetSetSize(target, 32, 16, 1);
+        const Core::Rid texture = storage.RenderTargetGetTexture(target);
+        const Core::Rid proxy = storage.TextureAllocate();
+        storage.TextureProxyInitialize(proxy, texture);
+        EXPECT_EQ(storage.TextureSizeWithProxy(proxy), Math::Vec2(32.0f, 16.0f));
+
+        // _update_render_target updates the proxies of its texture.
+        storage.RenderTargetSetSize(target, 8, 4, 1);
+        EXPECT_EQ(storage.TextureSizeWithProxy(proxy), Math::Vec2(8.0f, 4.0f));
+        EXPECT_TRUE(storage.TextureGetRdTexture(proxy).IsValid());
+
+        storage.TextureFree(proxy);
+        EXPECT_TRUE(storage.Free(target));
+    }
+    ExpectValidationClean(*test.device);
+}

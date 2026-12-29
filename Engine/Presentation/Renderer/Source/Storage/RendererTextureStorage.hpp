@@ -36,11 +36,14 @@
 // Godot's file is shared by REN-6's parts (D97): checkpoint 1's step 5, part 3 brings the default clear color, the
 // canvas textures, the textures, the atlases' texture lists and the streaming state; the drawable textures' blit,
 // mipmaps and default material come with the material storage (part 5) and the copy effects (checkpoint 5), the decals
-// with checkpoint 6, the render targets with part 4. Godot's Ref<Image> is a Core::Image (D96), its Vector<Ref<Image>>
-// a span of them, its String a std::string, its Color a Math::Vec4, its Size2 a Math::Vec2. Contract: ARCHITECTURE.md.
+// with checkpoint 6; part 4 brings the render targets. Godot's Ref<Image> is a Core::Image (D96), its
+// Vector<Ref<Image>> a span of them, its String a std::string, its Color a Math::Vec4, its Size2 a Math::Vec2, its
+// Size2i and Point2i a Math::IVec2, its Rect2i a Math::Rect2i, and a device texture's RID a TextureId. Contract:
+// ARCHITECTURE.md.
 
 #include "Image.hpp"
 #include "Math.hpp"
+#include "Rect2i.hpp"
 #include "RenderDevice.hpp"
 #include "RenderingServerEnums.hpp"
 #include "Rid.hpp"
@@ -160,6 +163,75 @@ class RendererTextureStorage {
     /* Decal API */
     virtual void TextureAddToDecalAtlas(Core::Rid texture, bool panoramaToDp = false) = 0;
     virtual void TextureRemoveFromDecalAtlas(Core::Rid texture, bool panoramaToDp = false) = 0;
+
+    /* RENDER TARGET */
+
+    virtual Core::Rid RenderTargetCreate() = 0;
+    virtual void RenderTargetFree(Core::Rid rid) = 0;
+
+    virtual void RenderTargetSetPosition(Core::Rid renderTarget, int x,
+                                         int y) = 0; // Q change input to const Point2i &p_position ?
+    virtual Math::IVec2 RenderTargetGetPosition(Core::Rid renderTarget) const = 0;
+    virtual void RenderTargetSetSize(Core::Rid renderTarget, int width, int height,
+                                     std::uint32_t viewCount) = 0; // Q change input to const Size2i &p_size ?
+    virtual Math::IVec2 RenderTargetGetSize(Core::Rid renderTarget) const = 0;
+    virtual void RenderTargetSetTransparent(Core::Rid renderTarget, bool isTransparent) = 0;
+    virtual bool RenderTargetGetTransparent(Core::Rid renderTarget) const = 0;
+    virtual void RenderTargetSetDirectToScreen(Core::Rid renderTarget, bool directToScreen) = 0;
+    virtual bool RenderTargetGetDirectToScreen(Core::Rid renderTarget) const = 0;
+    virtual bool RenderTargetWasUsed(Core::Rid renderTarget) const = 0;
+    virtual void RenderTargetSetAsUnused(Core::Rid renderTarget) = 0;
+    virtual void RenderTargetSetMsaa(Core::Rid renderTarget, RSE::ViewportMSAA msaa) = 0;
+    virtual RSE::ViewportMSAA RenderTargetGetMsaa(Core::Rid renderTarget) const = 0;
+    virtual void RenderTargetSetMsaaNeedsResolve(Core::Rid renderTarget, bool needsResolve) = 0;
+    virtual bool RenderTargetGetMsaaNeedsResolve(Core::Rid renderTarget) const = 0;
+    virtual void RenderTargetDoMsaaResolve(Core::Rid renderTarget) = 0;
+    virtual void RenderTargetSetUseHdr(Core::Rid renderTarget, bool useHdr) = 0;
+    virtual bool RenderTargetIsUsingHdr(Core::Rid renderTarget) const = 0;
+    virtual void RenderTargetSetUseDebanding(Core::Rid renderTarget, bool useDebanding) = 0;
+    virtual bool RenderTargetIsUsingDebanding(Core::Rid renderTarget) const = 0;
+
+    virtual void RenderTargetRequestClear(Core::Rid renderTarget, const Math::Vec4 &clearColor) = 0;
+    virtual bool RenderTargetIsClearRequested(Core::Rid renderTarget) = 0;
+    virtual Math::Vec4 RenderTargetGetClearRequestColor(Core::Rid renderTarget) = 0;
+    virtual void RenderTargetDisableClearRequest(Core::Rid renderTarget) = 0;
+    virtual void RenderTargetDoClearRequest(Core::Rid renderTarget) = 0;
+
+    virtual void RenderTargetSetSdfSizeAndScale(Core::Rid renderTarget, RSE::ViewportSDFOversize size,
+                                                RSE::ViewportSDFScale scale) = 0;
+    virtual Math::Rect2i RenderTargetGetSdfRect(Core::Rid renderTarget) const = 0;
+    virtual void RenderTargetMarkSdfEnabled(Core::Rid renderTarget, bool enabled) = 0;
+
+    virtual void RenderTargetSetVrsMode(Core::Rid renderTarget, RSE::ViewportVRSMode mode) = 0;
+    virtual RSE::ViewportVRSMode RenderTargetGetVrsMode(Core::Rid renderTarget) const = 0;
+    virtual void RenderTargetSetVrsUpdateMode(Core::Rid renderTarget, RSE::ViewportVRSUpdateMode mode) = 0;
+    virtual RSE::ViewportVRSUpdateMode RenderTargetGetVrsUpdateMode(Core::Rid renderTarget) const = 0;
+    virtual void RenderTargetSetVrsTexture(Core::Rid renderTarget, Core::Rid texture) = 0;
+    virtual Core::Rid RenderTargetGetVrsTexture(Core::Rid renderTarget) const = 0;
+
+    // override color, depth and velocity buffers (depth and velocity only for 3D)
+    virtual void RenderTargetSetOverride(Core::Rid renderTarget, TextureId colorTexture, TextureId depthTexture,
+                                         TextureId velocityTexture, TextureId velocityDepthTexture) = 0;
+    virtual TextureId RenderTargetGetOverrideColor(Core::Rid renderTarget) const = 0;
+    virtual TextureId RenderTargetGetOverrideDepth(Core::Rid renderTarget) const = 0;
+    virtual TextureId RenderTargetGetOverrideVelocity(Core::Rid renderTarget) const = 0;
+    virtual TextureId RenderTargetGetOverrideVelocityDepth(Core::Rid renderTarget) const = 0;
+
+    virtual void RenderTargetSetRenderRegion(Core::Rid renderTarget, const Math::Rect2i &renderRegion) = 0;
+    virtual Math::Rect2i RenderTargetGetRenderRegion(Core::Rid renderTarget) const = 0;
+
+    virtual void RenderTargetSetSubsampledEnabled(Core::Rid renderTarget, bool enabled) = 0;
+    virtual bool RenderTargetIsSubsampledEnabled(Core::Rid renderTarget) const = 0;
+
+    virtual void RenderTargetSetSubsampledAllowed(Core::Rid renderTarget, bool allowed) = 0;
+    virtual bool RenderTargetIsSubsampledAllowed(Core::Rid renderTarget) const = 0;
+
+    // get textures
+    virtual Core::Rid RenderTargetGetTexture(Core::Rid renderTarget) = 0;
+
+    // Motion vectors
+    virtual void RenderTargetSetVelocityTargetSize(Core::Rid renderTarget, const Math::IVec2 &targetSize) = 0;
+    virtual Math::IVec2 RenderTargetGetVelocityTargetSize(Core::Rid renderTarget) const = 0;
 
     // Texture Streaming
     virtual void Texture2dAttachStreamingState(Core::Rid texture, Core::Rid streamingState) = 0;
