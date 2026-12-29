@@ -167,7 +167,9 @@ blit uses.
   per shader input mask, its LODs and bounds; a multimesh's buffer, with its motion vectors, its CPU cache, its indirect
   commands and uniform sets), the visibility notifiers (Godot's RD utilities, part 6), render targets (Godot's since part 4: the color, its multisampled
   color, its views' slices, the back buffer and its mipmaps, the overrides' slices, the SDF's dummy texture, and their
-  framebuffers from the framebuffer cache).
+  framebuffers from the framebuffer cache), and each render target's render buffers (Godot's scene buffers since part
+  7: the internal color, the depth, the MSAA, velocity, upscaled and blur textures by context and name, with their
+  slices and views, the samplers and the effects' custom data).
 - The debug layer (REN-4, `Source/Scene/`): one mesh surface per batch and primitive refilled each frame from the
   DebugGeometry (packed as Godot's ImmediateMesh packs one: positions, then RGBA8 colors and uvs; since part 6), the text's quads with an 8×8 bitmap font, the cached
   debug meshes uploaded when the library's revision changes, the debug materials (Godot's gizmo materials: unshaded,
@@ -177,7 +179,9 @@ blit uses.
   materials per color; and `CellOffsets`, the offset of each cell a frame uses.
 - The scene renderer (REN-3, `Source/Scene/`): the handles of `SceneRenderer` (shaders, materials, instances, lights),
   the frustum culling of the view and of the sun's shadow (`SceneCull`), the scene shader with its variants and
-  pipelines (`SceneShaderForwardClustered`), the scene data, the render buffers per render target, the directional
+  pipelines (`SceneShaderForwardClustered`), the scene data (filled as Godot's `update_ubo` fills it; Godot's
+  `RenderSceneDataRD` is ported since step 5, part 7, and takes it over with step 6), the render buffers per render
+  target (Godot's `RenderSceneBuffersRD` since part 7), the directional
   shadow atlas, Godot's Forward+ passes and their uniform sets, the DFG lookup texture and the tonemapper
   (`RenderForwardClustered`).
 
@@ -258,7 +262,7 @@ images into textures, parameters into the material), and a material keeps its sh
 | The graph, whole (REN-6 checkpoint 1, step 3): usages, trackers, adjacency, levels, the priority order inside a level, grouped barriers, labels per level with the kind of work, texture slices and partial coverage, discardable attachments, secondary command buffers and the split swap chain command buffer, ray tracing and acceleration structures, timestamps, driver callbacks, workarounds | Nothing |
 | The device, whole (step 3): RID owners and dependencies, deferred frees per frame, staging buffers, transfer workers, linear uniform set pools, vertex formats and index arrays as objects, draw, compute and ray tracing lists, screens, `swap_buffers`, local devices, frames in flight, multiview, VRS, breadcrumbs, the shader and pipeline caches; the uniform set cache, `MultiUmaBuffer`, the shader library interface and the shader include database | Godot's script bindings (`_bind_methods` and the `RD*` resource wrappers): Runic has no scripting of the device |
 | The driver interface and the Vulkan driver, whole (REN-6 checkpoint 1, step 2): the context, the device and its extensions, VMA, buffers (dynamic and persistent ones too), textures and their shared slices, samplers, vertex formats, barriers, fences and semaphores, queues and pools, swap chains, shaders from Godot's container with re-spirv, uniform sets and their linear pools, transfers, render passes and subpasses, pipelines and their cache, compute, ray tracing, timestamps, labels, breadcrumbs and the device fault report | Android's Swappy and pre-rotation (Godot compiles them only on Android); the device's use of the rest (step 3) |
-| The storage and the scene renderer (REN-3): the dependency tracker, the framebuffer and pipeline caches and the forward ids whole (REN-6 checkpoint 1, step 5); Godot's image decompressors (its bcdec, etcpak and astcenc modules) whole, on Core's Image (step 5, part 2); Godot's texture storage and its base, the textures whole, with every default texture and Godot's format tables (step 5, part 3); Godot's render targets whole but for the canvas's SDF and the back buffer's copy effects, with the render buffers' MSAA helpers (step 5, part 4); Godot's material storage whole with its base, the global and instance uniforms and the scene shader's ShaderData and MaterialData (step 5, part 5); Godot's mesh storage whole with its base, the RenderingServer's surface packing, the transform interpolator and the RD utilities, but for the skeletons and mesh instances (step 5, part 6); the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the scene shader unchanged, the DFG integration, the tonemapper | RendererSceneCull's BVH (a frustum test per instance stands for it), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), the ubershader and background pipeline compiles, MSAA in the scene passes, decals, GI, sky, fog, particles, drawing multimeshes, blend shapes and LODs (the storage holds them: step 6), skeletons and mesh instances (checkpoint 6), occlusion culling, the material's next pass, the alpha-scissor path (transparent materials draw from REN-4) |
+| The storage and the scene renderer (REN-3): the dependency tracker, the framebuffer and pipeline caches and the forward ids whole (REN-6 checkpoint 1, step 5); Godot's image decompressors (its bcdec, etcpak and astcenc modules) whole, on Core's Image (step 5, part 2); Godot's texture storage and its base, the textures whole, with every default texture and Godot's format tables (step 5, part 3); Godot's render targets whole but for the canvas's SDF and the back buffer's copy effects, with the render buffers' MSAA helpers (step 5, part 4); Godot's material storage whole with its base, the global and instance uniforms and the scene shader's ShaderData and MaterialData (step 5, part 5); Godot's mesh storage whole with its base, the RenderingServer's surface packing, the transform interpolator and the RD utilities, but for the skeletons and mesh instances (step 5, part 6); Godot's render scene buffers whole, with their configuration and the custom data's base, and the render scene data but for its `update_ubo` (step 5, part 7); the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the scene shader unchanged, the DFG integration, the tonemapper | RendererSceneCull's BVH (a frustum test per instance stands for it), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), the ubershader and background pipeline compiles, MSAA in the scene passes, decals, GI, sky, fog, particles, drawing multimeshes, blend shapes and LODs (the storage holds them: step 6), skeletons and mesh instances (checkpoint 6), occlusion culling, the material's next pass, the alpha-scissor path (transparent materials draw from REN-4) |
 | The debug drawing (REN-4): the editor gizmos' material settings (unshaded, vertex color as albedo in sRGB, transparency, `no_depth_test` for the overlay), the alpha pass for transparent elements sorted back to front, Godot's overdraw material and its black clear, the unshaded mode (no lights, an ambient light of 1), the wireframe raster state, the render info counted per render list, the blit to a screen | Godot's other 25 view modes (lighting, normal buffer, GI and the cluster views), its MSDF text for labels (the Text module's; a bitmap font stands for it), gizmo handles and picking (the editor's), thick lines as quads |
 | The shading language (REN-2): the preprocessor, the parser with its constant folding, built-ins and warnings, the GLSL compiler, glslang's settings, the reflection of uniform sets and push constants, the pipeline cache's header; ShaderRD whole (REN-6 checkpoint 1, step 4): `glsl_builders.py`'s sections and includes, the stage templates, variants and groups, versions compiled as group tasks, placeholders, the shader cache on disk in Godot's format, the native source code; the editor's side in development builds (step 4, part 3): the preprocessor's editor entry and the parser's code completion with Godot's `EditorLanguage` types | Global shader uniforms (step 5), the SPIR-V container formats of other drivers, the shader include resource (a loader the caller gives stands for it), the compressed embedded code of Godot's generated headers (D82) |
 
@@ -559,7 +563,8 @@ decals, particles, skeletons and texture streaming: 6; the canvas: REN-7), and t
    (`instance_uniforms`), the shading language's Variant helpers on Runic's typed shader value, `variant_converters`.
 6. `mesh_storage` with its base (the multimesh interpolation) and `rendering_server.cpp`'s surface packing; the
    storage's `utilities`.
-7. `render_scene_buffers_rd`, `render_scene_data_rd`, `render_data_rd`, `render_buffer_custom_data_rd` and their bases.
+7. `render_scene_buffers_rd`, `render_scene_data_rd`, `render_buffer_custom_data_rd` and their bases
+   (`render_data_rd` and its base go to step 6, D118).
 
 Part 1, the foundations:
 
@@ -813,6 +818,49 @@ Part 6, `mesh_storage` with its base, the surface packing and the utilities:
   them), `Utilities.*` (4: base types, dependencies and frees; visibility notifiers at once and through the sink; the
   device's features, memory and limits; timestamps); the scene renderer's tests and the first lit scene unchanged.
 
+Part 7, the render scene buffers and data:
+
+- **Godot's render scene buffers, whole** (`Storage/RenderSceneBuffersRd`, its bases `Storage/RenderSceneBuffers` and
+  `Storage/RenderBufferCustomDataRd`): the configuration a viewport sets (render target, internal and target sizes,
+  views, 3D scaling, MSAA, screen-space antialiasing, FSR sharpness, mipmap bias, anisotropy, TAA, debanding);
+  `configure` makes the internal color in the preferred format (sampled, a color and input attachment, storage where
+  the renderer can use it, a copy target when MSAA resolves into it), the depth (D32 with stencil for Forward+, or D24
+  with stencil where the device does not take it, the other way round for the mobile renderer; with MSAA, R32 resolved
+  by a shader for Forward+ or where the device cannot resolve depth), the multisampled color and depth (discardable), and the samplers with the antialiasing's mipmap bias (TAA and temporal upscalers take 0.5,
+  FXAA 0.25); named textures by context and name, made from a format or as views of another, with their slices and
+  slice views made once and the sizes of their mipmaps; `clear_context`; the blur textures (storage, or color
+  attachments with Godot's four weight buffers); the effects' custom data, freed when the buffers are cleaned and
+  configured once the textures are made, in the order it was set; the upscaled, velocity and override textures (the
+  render target's come first); the reflection probes' configuration; Godot's usage-bit, format and MSAA helpers. The
+  VRS texture and `set_vrs` come with VRS (checkpoint 5), named in place.
+- **Godot's render scene data** (`Storage/RenderSceneDataRd`, its base `Storage/RenderSceneData`): the camera, its
+  views and the frame's state the scene renderer fills; the projection with Godot's depth correction and TAA jitter
+  (`Scene/SceneMath.hpp` gains `add_jitter_offset`); the scene data uniform buffer's layout (Godot's `UBO`, 2864
+  bytes, this frame's and the previous one's). `update_ubo` comes with the scene renderer in step 6 (D117): it reads the
+  scene renderer (the shadow kernels, the roughness limiter), the environment and the sky (checkpoint 4), the light
+  storage (checkpoint 3) and the camera attributes (checkpoint 5). `render_data_rd` and its base go to step 6 as well
+  (D118): their fields are the scene renderer's and the cull's types.
+- **The forward renderer's buffers are Godot's** (D119): a render target's buffers are a `RenderSceneBuffersRD` made as
+  `render_buffers_create` makes them (storage, Godot's 512 cluster elements, RGBA16F) and configured as a viewport
+  configures its own (one view, no scaling, MSAA or antialiasing, Godot's FSR sharpness, 4x anisotropy), again when
+  the target is resized; the scene's color and depth are their internal color and depth, so the depth is D32 with
+  stencil, or D24 with stencil, where Phase A had D32. `set_vrs` and `setup_render_buffer_data`'s custom data come with
+  VRS (checkpoint 5), this renderer (step 6) and GI (checkpoint 4), named in place.
+- **Godot bug fixed** (marked in place): `create_texture_view` sized the texture it views again instead of the view, so
+  a view's slice size read an empty list, where Godot's bounds check fails (P64).
+- **Godot's bug stays:** `cleanup` and `clear_context` free a viewed texture first, which frees its views, and then the
+  view again, which the device reports as an invalid ID; only extensions make views (P65).
+- **Not taken:** the script bindings (`_bind_methods`, the `_create_texture_from_format`, `_create_texture_view`,
+  `_get_texture_format` and `_get_texture_slice_view` wrappers, `render_scene_buffers_rd.compat.inc`), MetalFX (Metal
+  only), the `REAL_T_IS_DOUBLE` fields.
+- **Tests:** `RenderSceneBuffers.*` (9, on a GPU with the validation layer: Godot's color and depth for a render target,
+  made again at another size; the MSAA textures and the resolved ones, velocity with MSAA; the samplers' mipmap bias
+  per antialiasing and the setters that keep the textures; named textures, slices, slice views and contexts; a view's
+  sizes and its freeing, P64 and P65; blur textures and weight buffers; the custom data's order; the render target's
+  overrides, velocity and the upscaled texture; Godot's usage bits and formats), `RenderSceneData.*` (2: the
+  projection with the depth correction and jitter, the views and their bounds; the uniform buffer's size); the scene
+  renderer's tests and the first lit scene unchanged.
+
 ## The 4.7.2 to 4.8 changes (REN-14)
 
 REN-14 took Godot 4.8's changes to every file the Renderer derives from (RunicDocs › Godot port map): the diff of each
@@ -852,7 +900,7 @@ The reference image was rendered again by the official Godot 4.8 binary.
 | REN-4 | Debug drawing on the Runic renderer: Core's DebugGeometry (CORE-3) drawn batched with depth-tested and overlay materials; toggled layers; the basic view modes (wireframe, overdraw, unshaded) and the draw counters | Every debug shape and text draws batched in one frame; layers and view modes toggle; the counters show objects, primitives and draw calls | **Implemented** (Phase A, slice 5): `DebugLayerTest.*` (11 tests since slice 11) (shapes and text batched, depth and overlay, opacity, text, cached meshes, a hidden layer, the physics geometry as its own layer (slice 11, for EDT-3), the three view modes, the render info), the render info of the first lit scene in `SceneRenderer.*`, `DeviceResources.DrawsOnlyInsideTheScissor` and `AWireframePipelineDrawsEdges`, `OffscreenScreen.ShowsASceneRendererTarget`; 81 tests in `RunicRendererTests` pass with validation (synchronization included) clean on Intel (Mesa), NVIDIA and lavapipe |
 | REN-5 | Presenter into the renderer: the presenter's change lists go straight into storage by RenderInstanceId; instances keep 64-bit positions per cell, with one camera-relative offset per visible cell each frame; no rebase | 50,000 static instances cost nothing per frame unless they change; a 20 km walk shows no jitter and no hitch; the cost per changed instance is measured and recorded | **Implemented** (Phase A, slice 8): `CellOffsets.*` (3) and `Presenter.*` (10) in `Tests/PresenterTests.cpp` pass with validation clean (slice 12 added a mesh instance in its cell 8,600 km out and mirrored, drawing as at the origin); RunicClient's `programs.runic_client_moving` draws the moving entities 20 km out from the RenderFrame alone, and `programs.runic_client_cooked` draws cooked meshes in their cells. Measurements below |
 | REN-14 | Godot 4.8: the 4.7.2 to 4.8 changes of every file the Renderer derives from | Each change in the code Runic took is ported or named with its slice; the first lit scene matches Godot 4.8's image within the tolerance | **Implemented** (Phase B, slice 14a): the table above; 7 new tests; the first lit scene against Godot 4.8's image: 100% of the pixels within 8/255 on lavapipe (largest difference 1/255), 99.997% on NVIDIA |
-| REN-6 | Godot 4.8's rendering whole, in seven checkpoints (RunicDocs › Godot port map › REN-6) | Each checkpoint's Godot files are ported whole and its reference scenes match Godot 4.8 within the tolerance | **In progress** (Phase B, slice 14b): checkpoint 1, steps 1 to 4 (the device's common types, the driver interface and the Vulkan driver, the device and the graph, ShaderRD and the shader editor's side, whole) and step 5's parts 1 to 5 (the storage's foundations, Godot's Image in Core with its decompressors, the texture storage's textures and render targets, the material storage) done; the steps are in RunicEngine's `phase-b/README.md` |
+| REN-6 | Godot 4.8's rendering whole, in seven checkpoints (RunicDocs › Godot port map › REN-6) | Each checkpoint's Godot files are ported whole and its reference scenes match Godot 4.8 within the tolerance | **In progress** (Phase B, slice 14b): checkpoint 1, steps 1 to 4 (the device's common types, the driver interface and the Vulkan driver, the device and the graph, ShaderRD and the shader editor's side, whole) and step 5 (the storage: its foundations, Godot's Image in Core with its decompressors, the texture storage's textures and render targets, the material storage, the mesh storage with the surface packing and the utilities, the render scene buffers and data) done; the steps are in RunicEngine's `phase-b/README.md` |
 
 ## Measurements (REN-5)
 

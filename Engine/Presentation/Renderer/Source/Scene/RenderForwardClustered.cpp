@@ -27,17 +27,19 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp, servers/rendering/renderer_rd/storage_rd/render_scene_data_rd.cpp, servers/rendering/renderer_rd/storage_rd/light_storage.cpp, servers/rendering/renderer_rd/effects/tone_mapper.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp, servers/rendering/renderer_rd/storage_rd/render_scene_data_rd.cpp, servers/rendering/renderer_rd/storage_rd/light_storage.cpp, servers/rendering/renderer_rd/effects/tone_mapper.cpp, servers/rendering/renderer_rd/renderer_scene_render_rd.cpp, servers/rendering/renderer_viewport.cpp; rewritten in Runic types.
 #include "Scene/RenderForwardClustered.hpp"
 
 #include "RendererDfgShaders.hpp"
 #include "RendererTonemapShaders.hpp"
 #include "Scene/SceneMath.hpp"
+#include "Storage/RenderSceneBuffersRd.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <unordered_map>
 
 namespace Runic::Renderer::Detail {
@@ -55,8 +57,6 @@ constexpr const char *kDirectionalLightsName = "directional lights";
 constexpr const char *kSDFGIName = "SDFGI";
 constexpr const char *kVoxelGIName = "voxel GI";
 constexpr const char *kTonemapName = "tonemap";
-constexpr const char *kSceneColorName = "scene color";
-constexpr const char *kSceneDepthName = "scene depth";
 constexpr const char *kSceneDataName = "scene data";
 constexpr const char *kImplementationDataName = "implementation data";
 constexpr const char *kInstanceDataName = "instance data";
@@ -307,6 +307,17 @@ constexpr std::uint32_t kShadowClusterSize = 1;
 constexpr std::uint32_t kShadowClusterMaxElements = 32;
 constexpr std::uint32_t kElementsPerWord = 32;
 constexpr std::uint32_t kClusterElementTypes = 5; // ClusterBuilderRD::ELEMENT_TYPE_MAX
+// RendererSceneRenderRD::render_buffers_create with this renderer's _render_buffers_can_be_storage and
+// _render_buffers_get_preferred_color_format.
+constexpr bool kRenderBuffersCanBeStorage = true;
+constexpr DataFormat kRenderBuffersPreferredColorFormat = DataFormat::R16G16B16A16Sfloat;
+// RendererViewport::_configure_3d_render_buffers with a viewport's defaults: one view, no 3D scaling, MSAA,
+// screen-space antialiasing, TAA or debanding, Godot's FSR sharpness, no mipmap bias, 4x anisotropy.
+constexpr std::uint32_t kViewportViewCount = 1;
+constexpr float kViewportFsrSharpness = 0.2f;
+constexpr float kViewportTextureMipmapBias = 0.0f;
+constexpr bool kViewportUseTaa = false;
+constexpr bool kViewportUseDebanding = false;
 constexpr float kDepthPrepassThreshold = 0.99f;
 constexpr float kOpaquePassThreshold = 0.0f;
 constexpr float kShadowPassThreshold = 0.1f;
@@ -490,19 +501,29 @@ struct RenderForwardClustered::Pass {
 
 // RenderBufferDataForwardClustered for one render target: the internal HDR color, the depth, their
 // framebuffers, and the tonemapper's source set.
+// A render target's buffers: Godot's RenderSceneBuffersRD (the viewport's render_buffers) with the framebuffers and the
+// tonemapper's set Phase A makes on its color and depth (Godot's RenderBufferDataForwardClustered and the tonemapper's
+// uniform set cache, step 6).
 struct RenderForwardClustered::RenderBuffers {
     Extent size;
-    TextureId color; // R16G16B16A16 float
-    TextureId depth; // D32 float
+    std::shared_ptr<RenderSceneBuffersRd> sceneBuffers;
+    TextureId color; // the scene buffers' internal texture
+    TextureId depth; // the scene buffers' depth texture
     FramebufferId depthFramebuffer;
     FramebufferId colorFramebuffer;
     UniformSetId tonemapSource;
-    void Free(RenderDevice &device) {
-        FreeRidIfValid(device, tonemapSource); // the set and the framebuffers before their textures
+    // The set and the framebuffers go before the textures they were made on.
+    void FreeOnTextures(RenderDevice &device) {
+        FreeRidIfValid(device, tonemapSource);
         FreeRidIfValid(device, colorFramebuffer);
         FreeRidIfValid(device, depthFramebuffer);
-        FreeRidIfValid(device, depth);
-        FreeRidIfValid(device, color);
+        tonemapSource = UniformSetId();
+        colorFramebuffer = FramebufferId();
+        depthFramebuffer = FramebufferId();
+    }
+    void Free(RenderDevice &device) {
+        FreeOnTextures(device);
+        sceneBuffers.reset(); // frees its textures and samplers
     }
 };
 
@@ -735,31 +756,51 @@ Core::Result<void> RenderForwardClustered::Initialize() {
 
 RenderForwardClustered::RenderBuffers *RenderForwardClustered::BuffersFor(Core::Rid renderTarget, Extent size) {
     Impl &d = *m_Impl;
-    if (const auto found = d.buffers.find(renderTarget); found != d.buffers.end()) {
+    auto found = d.buffers.find(renderTarget);
+    if (found != d.buffers.end()) {
         if (found->second.size == size) {
             return &found->second;
         }
-        // The render target was resized: its buffers are made again, as Godot configures its render buffers again.
-        found->second.Free(m_Device);
-        d.buffers.erase(found);
+        // The render target was resized: its buffers are configured again, as Godot's viewport configures its render
+        // buffers again, after the framebuffers and the set made on their textures.
+        found->second.FreeOnTextures(m_Device);
+    } else {
+        // RendererSceneRenderRD::render_buffers_create. Its set_vrs comes with VRS (checkpoint 5), and its
+        // setup_render_buffer_data, which gives the buffers this renderer's RenderBufferDataForwardClustered and GI's
+        // RenderBuffersGI, with the rest of this renderer (step 6) and GI (checkpoint 4).
+        RenderBuffers made;
+        made.sceneBuffers =
+            std::make_shared<RenderSceneBuffersRd>(m_Device.GetRenderingDevice(), m_Textures, m_Materials);
+        made.sceneBuffers->SetCanBeStorage(kRenderBuffersCanBeStorage);
+        made.sceneBuffers->SetMaxClusterElements(kMaxClusteredElements);
+        made.sceneBuffers->SetPreferredDataFormat(kRenderBuffersPreferredColorFormat);
+        found = d.buffers.emplace(renderTarget, std::move(made)).first;
     }
-    RenderBuffers buffers;
+    RenderBuffers &buffers = found->second;
     buffers.size = size;
-    TextureFormat color;
-    color.format = DataFormat::R16G16B16A16Sfloat; // get_base_data_format
-    color.width = size.width;
-    color.height = size.height;
-    color.usageBits = TextureUsageBits(TextureUsage::Sampling | TextureUsage::ColorAttachment);
-    buffers.color = m_Device.TextureCreate(color, TextureView());
-    TextureFormat depth;
-    depth.format = DataFormat::D32Sfloat; // Godot's D32_SFLOAT_S8_UINT without the stencil Stage A does not use
-    depth.width = size.width;
-    depth.height = size.height;
-    depth.usageBits = TextureUsageBits(TextureUsage::Sampling | TextureUsage::DepthStencilAttachment);
-    buffers.depth = m_Device.TextureCreate(depth, TextureView());
+
+    // RendererViewport::_configure_3d_render_buffers with a viewport's defaults: its bilinear scaling at a scale of 1
+    // is no scaling, so the internal size is the target's and the mipmap bias the viewport's. The viewports come with
+    // step 6.
+    const Math::IVec2 targetSize(static_cast<int>(size.width), static_cast<int>(size.height));
+    RenderSceneBuffersConfiguration config;
+    config.SetRenderTarget(renderTarget);
+    config.SetInternalSize(targetSize);
+    config.SetTargetSize(targetSize);
+    config.SetViewCount(kViewportViewCount);
+    config.SetScaling3dMode(RSE::VIEWPORT_SCALING_3D_MODE_OFF);
+    config.SetMsaa3d(RSE::VIEWPORT_MSAA_DISABLED);
+    config.SetScreenSpaceAa(RSE::VIEWPORT_SCREEN_SPACE_AA_DISABLED);
+    config.SetFsrSharpness(kViewportFsrSharpness);
+    config.SetTextureMipmapBias(kViewportTextureMipmapBias);
+    config.SetAnisotropicFilteringLevel(RSE::VIEWPORT_ANISOTROPY_4X);
+    config.SetUseTaa(kViewportUseTaa);
+    config.SetUseDebanding(kViewportUseDebanding);
+    buffers.sceneBuffers->Configure(&config);
+
+    buffers.color = buffers.sceneBuffers->GetInternalTexture();
+    buffers.depth = buffers.sceneBuffers->GetDepthTexture();
     if (buffers.color && buffers.depth) {
-        m_Device.SetResourceName(buffers.color, kSceneColorName);
-        m_Device.SetResourceName(buffers.depth, kSceneDepthName);
         buffers.depthFramebuffer = m_Device.FramebufferCreate({buffers.depth});
         buffers.colorFramebuffer = m_Device.FramebufferCreate({buffers.color, buffers.depth});
         const Uniform source =
@@ -771,9 +812,10 @@ RenderForwardClustered::RenderBuffers *RenderForwardClustered::BuffersFor(Core::
     }
     if (!buffers.depthFramebuffer || !buffers.colorFramebuffer || !buffers.tonemapSource) {
         buffers.Free(m_Device);
+        d.buffers.erase(found);
         return nullptr;
     }
-    return &d.buffers.emplace(renderTarget, buffers).first->second;
+    return &buffers;
 }
 
 void RenderForwardClustered::ForgetRenderTarget(Core::Rid renderTarget) {

@@ -101,7 +101,11 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Shaders/BuiltIn/integrate_dfg.glsl` | `servers/rendering/renderer_rd/shaders/forward_clustered/integrate_dfg.glsl` (unchanged) |
 | `Source/Shaders/Scene/` | `servers/rendering/renderer_rd/shaders/` (the files the scene shader includes, and the texture blit's shader, unchanged; see its README) |
 | `Source/Storage/TextureStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/texture_storage.h`, `.cpp` (the textures since REN-6 checkpoint 1, step 5, part 3; the render targets since part 4; the texture blit shader, the drawable textures' blit and the canvas texture info since part 5) |
-| `Source/Storage/RenderSceneBuffersRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h`, `.cpp` (the MSAA helpers since REN-6 checkpoint 1, step 5, part 4; the rest in part 7) |
+| `Source/Storage/RenderSceneBuffersRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h`, `.cpp` (the MSAA helpers since REN-6 checkpoint 1, step 5, part 4; whole since part 7) |
+| `Source/Storage/RenderSceneBuffers.hpp` | `servers/rendering/storage/render_scene_buffers.h` (with `RenderSceneBuffersConfiguration`) |
+| `Source/Storage/RenderBufferCustomDataRd.hpp` | `servers/rendering/renderer_rd/storage_rd/render_buffer_custom_data_rd.h` |
+| `Source/Storage/RenderSceneData.hpp` | `servers/rendering/storage/render_scene_data.h` |
+| `Source/Storage/RenderSceneDataRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/render_scene_data_rd.h`, `.cpp` (since REN-6 checkpoint 1, step 5, part 7; `update_ubo` comes with the scene renderer, step 6) |
 | `Source/Storage/MaterialStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/material_storage.h`, `.cpp`, `servers/rendering/rendering_server.cpp` (`global_shader_uniform_type_get_shader_datatype`) (since REN-6 checkpoint 1, step 5, part 5) |
 | `Source/Storage/RendererMaterialStorage.hpp` | `servers/rendering/storage/material_storage.h` |
 | `Source/Storage/InstanceUniforms.hpp`, `.cpp` | `servers/rendering/instance_uniforms.h`, `.cpp` |
@@ -117,4 +121,4 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Scene/SceneShaderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp` |
 | `Source/Scene/DebugLayerRenderer.hpp`, `.cpp` | `scene/resources/material.cpp` (the code BaseMaterial3D writes for the gizmo and label materials), `scene/resources/immediate_mesh.cpp` (`surface_end`'s packing of a stream); the streams from Core's DebugGeometry are Runic's |
 | `Source/Scene/ScreenBlit.hpp`, `.cpp` | `servers/rendering/renderer_rd/renderer_compositor_rd.cpp` |
-| `Source/Scene/RenderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp`, `storage_rd/render_scene_data_rd.cpp`, `storage_rd/light_storage.cpp`, `effects/tone_mapper.cpp` (under `servers/rendering/renderer_rd/`) |
+| `Source/Scene/RenderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp`, `storage_rd/render_scene_data_rd.cpp`, `storage_rd/light_storage.cpp`, `effects/tone_mapper.cpp`, `renderer_scene_render_rd.cpp` (`render_buffers_create`) (under `servers/rendering/renderer_rd/`), `servers/rendering/renderer_viewport.cpp` (`_configure_3d_render_buffers`) |

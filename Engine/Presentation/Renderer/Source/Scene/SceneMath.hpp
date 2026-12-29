@@ -30,10 +30,10 @@
 /**************************************************************************/
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/projection.cpp, core/math/vector3.cpp, core/math/basis.cpp, core/math/transform_3d.h, core/math/math_funcs.h, core/math/color.h, servers/rendering/renderer_rd/storage_rd/material_storage.h; rewritten in Runic types.
 // The math the scene renderer takes from Godot (REN-3), on Runic's Math types: Godot's Projection functions the
-// renderer calls (perspective, orthogonal, depth correction, the light bias and atlas matrices, the z planes, the fov),
-// the octahedral normal encoding of its meshes and its decoding, the Basis axis-angle functions its mesh packing calls,
-// Transform3D's box transform its mesh storage calls, the store_* functions that lay matrices out for its shaders, and
-// the Vogel disk of its shadow kernels.
+// renderer calls (perspective, orthogonal, depth correction, the TAA jitter, the light bias and atlas matrices, the z
+// planes, the fov), the octahedral normal encoding of its meshes and its decoding, the Basis axis-angle functions its
+// mesh packing calls, Transform3D's box transform its mesh storage calls, the store_* functions that lay matrices out
+// for its shaders, and the Vogel disk of its shadow kernels.
 //
 // A Godot Transform3D is a Math::Mat4 here (an affine matrix, column-major: columns 0..2 the basis
 // columns, column 3 the origin); Godot's basis.rows[r][c] is m[c][r]. A Godot Projection is a
@@ -84,6 +84,12 @@ inline Math::Mat4 DepthCorrection(bool flipY, bool reverseZ = true, bool remapZ 
     m[2][2] = remapZ ? (reverseZ ? kReversedRemap : kHalf) : (reverseZ ? kReversed : 1.0f);
     m[3][2] = remapZ ? kHalf : 0.0f;
     return m;
+}
+
+// add_jitter_offset: moves the projection by a TAA jitter, in clip space.
+inline void AddJitterOffset(Math::Mat4 &m, const Math::Vec2 &offset) {
+    m[3][0] += offset.x;
+    m[3][1] += offset.y;
 }
 
 // set_light_bias: clip space to 0..1 texture space.
