@@ -29,14 +29,16 @@ things wait for that end, with the owner at the computer: `programs.runic_editor
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
 **Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 6 below, the scene renderer (steps 1
-to 5 are done), in four parts (provisional split, D120 in Open items), each read whole, built, checked on the three
-presets and committed on its own, as step 5 was:
+to 5 are done), part 2, the scene renderer. Step 6 goes in four parts (provisional split, D120 in Open items), each
+read whole, built, checked on the three presets and committed on its own, as step 5 was:
 
    1. `scene_shader_forward_clustered` whole, on Godot's pipeline hash map (`pipeline_hash_map_rd`, brought forward
-      from checkpoint 7, D121). **In progress:** both are read whole; `PipelineHashMapRd.hpp` is written and kept
-      unbuilt in `phase-b/wip-ren6-step6/` (D4), whose README says what part 1 still has to do. Godot's pipeline hash
-      map drops a task without waiting for it (P68), and the scene shader's compiler actions lack Godot's `PI`, `TAU`
-      and `E` renames (P69): part 1 fixes both.
+      from checkpoint 7, D121). **Done** (ecbf548): the 50 variants in Godot's four groups, the pipeline key and its
+      hash, `_create_pipeline` whole, the default, overdraw and debug shadow splits materials, the buffers and the
+      shadow sampler; the uniform set numbers and the scene shader's defines in `RenderForwardClustered`, as Godot has
+      them, with `_update_shader_quality_settings` and the pipeline choice of `_render_list_template`; a pass's
+      instances in Godot's dynamic buffer (D123). The hash map waits for a finished task before freeing it (P68); the
+      compiler's actions gain Godot's `PI`, `TAU` and `E` renames (P69).
    2. The scene renderer: `renderer_scene_render` and `renderer_scene_render_rd`, `render_data_rd` and
       `storage/render_data` (D118), `RenderSceneDataRD::update_ubo` (D117), `render_forward_clustered` whole,
       `renderer_geometry_instance` (checkpoint 2's file, which the scene renderer's interface and the forward
@@ -129,7 +131,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) in progress in four parts: part 1 (the scene shader whole, on Godot's pipeline hash map) being written, unbuilt work in `phase-b/wip-ren6-step6/` | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) in progress in four parts: part 1 done (the scene shader whole, on Godot's pipeline hash map), part 2 (the scene renderer) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 4) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -386,6 +388,22 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   to 20 for the review; the run does slices 15 and 16 in their place, since "up to World UI" from where it stands
   includes them and the state table orders them so. Skipping them is the other way; changing costs only their order,
   until they start.
+- **A pass's instances in Godot's dynamic buffer before part 2 (provisional, D123):** Godot's scene shader declares the
+  instances (set 1, binding 2) a dynamic storage buffer, which a uniform set must bind as one. Each of Phase A's passes
+  (depth, opaque and alpha, one per shadow) holds its instances as Godot's `SceneState` holds a render list's: a
+  `MultiUmaBuffer<1>`, grown as `grow_instance_buffer` grows it (a power of two, 4,096 instances at least), mapped,
+  written and flushed as `_fill_instance_data` does, bound with Godot's fallback when it is empty; part 2 brings
+  `SceneState` whole in their place. A plain storage buffer would need Godot's shader changed; Phase A's buffers made
+  dynamic and persistent would be mapped twice when two render targets draw in a frame, which the driver refuses.
+  Changing it costs part 2's `SceneState`, which replaces it anyway.
+- **No device has a worker pool yet (provisional, D124):** the programs (RunicClient's scene layer, the editor's UI
+  layer) and the tests make their devices without one, so ShaderRD's variants and the pipeline hash map's pipelines
+  compile on the calling thread, where Godot's compile on its worker thread pool. Part 1 makes it show: the base group
+  compiles eight variants per material where Phase A compiled two, so a scene shader starts in 3.2 s in a debug build
+  (0.8 s before) and the Renderer's debug tests take 232 s (73 s). The programs give their devices Core's worker pool
+  when they move onto Godot's compositor (part 3), and the tests then too. Giving them one now is the other way (a
+  pool in two layers outside the Renderer and in the test support before the compositor decides who owns it); changing
+  it costs a field of the device's spec in each.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
@@ -399,6 +417,7 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 | Mesh LODs at import (IMP-4), against Godot 4.8's `generate_lods` and its scene import | none | eleven reference meshes: every level bit for bit (4 to 7 each); a glb's import: vertices, indices, LODs and shadow mesh equal to Godot's (WobblySphere 4 levels, HardBox 3) | the reference | 28 December 2026 |
 | Device common types (REN-6 checkpoint 1, step 1): formats and their size queries | 23 formats | Godot's 232, every size, block, mipmap, depth and plane query equal to Godot's table; 781 tests on debug, ci-gcc and ci-clang | the reference (its source tables) | 28 December 2026 |
 | The device and the graph whole (REN-6 checkpoint 1, step 3) | Phase A's device and graph: 3,907 lines from parts of Godot 4.7.2 | Godot 4.8's `rendering_device` (12,650 lines) and `rendering_device_graph` (3,853) ported whole: 18,278 lines with the public API and its forwards; 803 tests on debug, ci-gcc and ci-clang, the GPU and the validation layer required; the first lit scene 99.997% within 8/255 | the reference | Intel (Mesa), 28 December 2026 |
+| A scene shader's start, debug build (REN-6 checkpoint 1, step 6, part 1) | 0.8 s: Phase A's two variants per material, two materials | 3.2 s: Godot's eight base variants per material, three materials, on one thread (D124); the Renderer's debug tests 232 s for 227 tests (73 s for 215) | the base group compiled on its worker thread pool | NVIDIA, 29 December 2026 |
 | Culling, 10,000 and 50,000 instances | | | | |
 
 ## Hours
