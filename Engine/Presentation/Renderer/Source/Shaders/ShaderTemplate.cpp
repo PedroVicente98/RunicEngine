@@ -27,344 +27,479 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/shader_rd.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/shader_rd.cpp (_add_stage, _build_variant_code, _build_variant_stage_sources), glsl_builders.py (include_file_in_rd_header, build_rd_header); rewritten in Runic types.
 #include "Shaders/ShaderTemplate.hpp"
 
+#include "Shaders/ShaderIncludeDb.hpp"
 #include "Shaders/ShaderStrings.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <format>
-#include <set>
+#include <vector>
 
 namespace Runic::Renderer::Detail {
 
 namespace {
 
-// Godot's section headers (glsl_builders.py) and ShaderRD's markers.
-constexpr std::string_view kVertexSection = "#[vertex]";
-constexpr std::string_view kFragmentSection = "#[fragment]";
-constexpr std::string_view kComputeSection = "#[compute]";
-constexpr std::string_view kSectionPrefix = "#[";
+// glsl_builders.py's section headers, in StageType's order.
+constexpr std::string_view kSectionHeaders[STAGE_TYPE_MAX] = {
+    "#[vertex]", "#[fragment]", "#[compute]", "#[raygen]", "#[any_hit]", "#[closest_hit]", "#[miss]", "#[intersection]",
+};
+constexpr std::string_view kComment = "//";
+constexpr std::string_view kIncludeDirective = "#include ";
+constexpr std::string_view kCarriageReturn = "\r";
+constexpr std::string_view kNewLine = "\n";
+constexpr std::string_view kGlslExtension = ".glsl";
+constexpr std::string_view kUnderscore = "_";
+constexpr std::string_view kDot = ".";
+constexpr std::string_view kClassNameSuffix = "ShaderRD";
+constexpr char kPathSeparator = '/';
+// What an include's name has around it (its quotes), which glsl_builders.py cuts off.
+constexpr std::size_t kIncludeQuoteLength = 1;
+
+// ShaderRD's markers.
 constexpr std::string_view kVersionDefinesMarker = "#VERSION_DEFINES";
 constexpr std::string_view kGlobalsMarker = "#GLOBALS";
 constexpr std::string_view kMaterialUniformsMarker = "#MATERIAL_UNIFORMS";
 constexpr std::string_view kCodeMarker = "#CODE";
 constexpr std::string_view kCodeNameSeparator = ":";
-constexpr std::string_view kIncludeDirective = "#include ";
-constexpr std::string_view kVersionDirective = "#version";
-constexpr std::string_view kCommentPrefix = "//";
-constexpr std::string_view kBlockCommentStart = "/*";
-constexpr std::string_view kBlockCommentEnd = "*/";
 constexpr char kQuote = '"';
-constexpr char kCarriageReturn = '\r';
-constexpr std::string_view kNewLine = "\n";
+// Where an include's file name starts: after its opening quote.
+constexpr std::size_t kIncludeNameStart = 1;
 
-// What ShaderRD::_build_variant_code adds at #VERSION_DEFINES besides the variant's defines.
+// What _build_variant_code adds at #VERSION_DEFINES.
 constexpr std::string_view kMaterialUniformsUsedDefine = "#define MATERIAL_UNIFORMS_USED\n";
 constexpr std::string_view kCodeUsedDefineFormat = "#define {}_CODE_USED\n";
-constexpr std::string_view kDriverDefines = "#define RENDER_DRIVER_VULKAN\n"
-                                            "#define samplerExternalOES sampler2D\n"
-                                            "#define textureExternalOES texture2D\n";
+constexpr std::string_view kRenderDriverDefineFormat = "#define RENDER_DRIVER_{}\n";
+constexpr std::string_view kExternalSamplerDefine = "#define samplerExternalOES sampler2D\n";
+constexpr std::string_view kExternalTextureDefine = "#define textureExternalOES texture2D\n";
 
-// A #line directive: the next line is <line> of source string <source> (SourceNames' index).
-constexpr std::string_view kLineDirectiveFormat = "#line {} {}\n";
-
+// Runic's #line directives: the next line is <line> of source string <source> (RdShaderCode::sourceNames' index).
+constexpr std::string_view kLineDirectiveFormat = "#line {} {}";
+constexpr std::string_view kVersionDirective = "#version";
 constexpr int kFirstLine = 1;
-constexpr int kNoLine = 0;
-constexpr int kTopLevelDepth = 0;
+constexpr int kNoSource = -1;
+
+constexpr int kNotReading = -1;
+
+// Python's str.title(): a letter after a letter in lower case, any other letter in upper case.
+std::string Title(std::string_view text) {
+    std::string titled;
+    bool previousIsCased = false;
+    for (const char c : text) {
+        const bool cased = std::isalpha(static_cast<unsigned char>(c)) != 0;
+        if (cased) {
+            titled += static_cast<char>(previousIsCased ? std::tolower(static_cast<unsigned char>(c))
+                                                        : std::toupper(static_cast<unsigned char>(c)));
+        } else {
+            titled += c;
+        }
+        previousIsCased = cased;
+    }
+    return titled;
+}
+
+// Whether a line starts one of ShaderRD's markers, after which _add_stage starts a chunk of its own.
+bool IsMarker(std::string_view line) {
+    return line.starts_with(kVersionDefinesMarker) || line.starts_with(kGlobalsMarker) ||
+           line.starts_with(kMaterialUniformsMarker) || line.starts_with(kCodeMarker);
+}
+
+// glsl_builders.py's RDHeaderStruct: each stage's lines and the files it has included, and the stage being read.
+// line_offset and the stage offsets Godot counts are not kept: build_rd_header never reads them (the #line
+// directives say where each line came from).
+struct RdHeaderStruct {
+    std::vector<std::string> lines[STAGE_TYPE_MAX];
+    std::vector<std::string> includedFiles[STAGE_TYPE_MAX];
+    int reading = kNotReading;
+
+    // Runic: where each stage's next line is expected to come from, so a jump gets a #line directive.
+    struct Position {
+        int source = kNoSource;
+        int line = 0;
+        bool operator==(const Position &) const = default;
+    };
+    std::optional<Position> next[STAGE_TYPE_MAX];
+    bool versionSeen[STAGE_TYPE_MAX] = {};
+    std::vector<std::string> sourceNames;
+};
+
+int AddSourceName(RdHeaderStruct &headerData, const std::string &path) {
+    const auto found = std::ranges::find(headerData.sourceNames, path);
+    if (found != headerData.sourceNames.end()) {
+        return static_cast<int>(found - headerData.sourceNames.begin());
+    }
+    headerData.sourceNames.push_back(path);
+    return static_cast<int>(headerData.sourceNames.size()) - 1;
+}
+
+// Adds line to the stage being read (none: dropped, as Godot's lines before the first section are), with a #line
+// directive first when it does not follow the stage's previous line.
+void AddLine(RdHeaderStruct &headerData, const std::string &line, RdHeaderStruct::Position position) {
+    if (headerData.reading == kNotReading) {
+        return;
+    }
+    const int stage = headerData.reading;
+    if (headerData.versionSeen[stage] && headerData.next[stage] != position) {
+        headerData.lines[stage].push_back(std::format(kLineDirectiveFormat, position.line, position.source));
+    }
+    headerData.lines[stage].push_back(line);
+    headerData.next[stage] = RdHeaderStruct::Position{position.source, position.line + 1};
+    if (StripEdges(line).starts_with(kVersionDirective)) {
+        headerData.versionSeen[stage] = true;
+        headerData.next[stage].reset(); // the line after #version is numbered by a #line
+    } else if (IsMarker(line)) {
+        headerData.next[stage].reset(); // the marker's text has lines of its own
+    }
+}
+
+// Python's "\n".join.
+std::string JoinLines(const std::vector<std::string> &lines) {
+    std::string joined;
+    for (std::size_t i = 0; i < lines.size(); i++) {
+        if (i > 0) {
+            joined += kNewLine;
+        }
+        joined += lines[i];
+    }
+    return joined;
+}
+
+// The file's lines as Python's readline gives them, without their line ends.
+std::vector<std::string> ReadLines(const std::string &code) {
+    std::vector<std::string> lines = Split(code, kNewLine);
+    if (!lines.empty() && lines.back().empty()) {
+        lines.pop_back(); // the text after the last newline
+    }
+    return lines;
+}
+
+ShaderStatus IncludeFileInRdHeader(const ShaderSource &file, const ShaderIncludeLoader &loader,
+                                   RdHeaderStruct &headerData, int depth, ShaderDiagnostic &outDiagnostic) {
+    const int source = AddSourceName(headerData, file.path);
+    const std::vector<std::string> fileLines = ReadLines(file.code);
+    std::size_t next = 0; // the line readline gives next
+    const auto readline = [&](std::string &line, int &number) {
+        if (next >= fileLines.size()) {
+            line.clear();
+            number = static_cast<int>(fileLines.size()) + kFirstLine;
+            return false; // the end of the file: Python's readline gives ""
+        }
+        line = fileLines[next];
+        number = static_cast<int>(next) + kFirstLine;
+        next++;
+        return true;
+    };
+
+    std::string line;
+    int number = 0;
+    bool more = readline(line, number);
+    while (more) {
+        const std::size_t index = line.find(kComment);
+        if (index != std::string::npos) {
+            line = line.substr(0, index);
+        }
+
+        bool section = false;
+        for (int stage = 0; stage < STAGE_TYPE_MAX; stage++) {
+            if (line.find(kSectionHeaders[stage]) != std::string::npos) {
+                headerData.reading = stage;
+                more = readline(line, number);
+                section = true;
+                break;
+            }
+        }
+        if (section) {
+            continue;
+        }
+
+        while (line.find(kIncludeDirective) != std::string::npos) {
+            const std::string stripped = StripEdges(ReplaceAll(line, kIncludeDirective, {}));
+            const std::string includeline =
+                stripped.size() < 2 * kIncludeQuoteLength
+                    ? std::string()
+                    : stripped.substr(kIncludeQuoteLength, stripped.size() - 2 * kIncludeQuoteLength);
+
+            if (headerData.reading != kNotReading) {
+                // The loader resolves the name beside the including file (Godot's thirdparty/ names, from Godot's
+                // root, are the loader's to resolve too).
+                const std::optional<ShaderSource> included = loader ? loader(includeline, file.path) : std::nullopt;
+                if (!included) {
+                    outDiagnostic = {file.path, number,
+                                     std::format("#include \"{}\" could not be found!", includeline)};
+                    return ShaderStatus::ParseError;
+                }
+                std::vector<std::string> &includedFiles = headerData.includedFiles[headerData.reading];
+                if (std::ranges::find(includedFiles, included->path) == includedFiles.end()) {
+                    includedFiles.push_back(included->path);
+                    const ShaderStatus status =
+                        IncludeFileInRdHeader(*included, loader, headerData, depth + 1, outDiagnostic);
+                    if (status != ShaderStatus::Ok) {
+                        return status;
+                    }
+                    if (headerData.reading != kNotReading) {
+                        headerData.next[headerData.reading].reset(); // the includer's lines go on
+                    }
+                }
+            }
+
+            more = readline(line, number);
+        }
+
+        // After an include on the file's last line, this is the "" Python's readline gives at the end, added as is.
+        line = ReplaceAll(ReplaceAll(line, kCarriageReturn, {}), kNewLine, {});
+        AddLine(headerData, line, {source, number});
+
+        more = readline(line, number);
+    }
+    return ShaderStatus::Ok;
+}
 
 } // namespace
 
-// Reads a template and its includes into ShaderTemplate's stages (Godot's glsl_builders.py and
-// ShaderRD::_add_stage in one pass), keeping where every line came from so the text carries #line
-// directives from its #version on.
-class ShaderTemplateParser {
-  public:
-    ShaderTemplateParser(const ShaderIncludeLoader &loader, ShaderTemplate &out,
-                         ShaderDiagnostic &diagnostic)
-        : m_Loader(loader), m_Out(out), m_Diagnostic(diagnostic) {}
-
-    ShaderStatus Parse(const ShaderSource &source) {
-        m_Out = ShaderTemplate{};
-        const ShaderStatus status = ParseFile(source, AddSource(source.path), kTopLevelDepth);
-        if (status != ShaderStatus::Ok) {
-            return status;
-        }
-        if (m_Out.m_Stages.empty()) {
-            return Fail(source.path, kFirstLine,
-                        "no section: a template has #[vertex] and #[fragment], or #[compute]");
-        }
-        const bool hasVertex =
-            std::ranges::any_of(m_Out.m_Stages, [](const ShaderTemplate::Stage &stage) {
-                return stage.stage == ShaderStage::Vertex;
-            });
-        if (!m_Out.m_Compute && !hasVertex) {
-            return Fail(source.path, kFirstLine, "a #[fragment] section needs a #[vertex] section");
-        }
-        std::ranges::stable_sort(m_Out.m_Stages, {}, [](const ShaderTemplate::Stage &stage) {
-            return static_cast<int>(stage.stage);
-        });
-        return ShaderStatus::Ok;
-    }
-
-  private:
-    struct Position {
-        int source = kNoLine;
-        int line = kNoLine;
-        bool operator==(const Position &) const = default;
-    };
-
-    // The state of the stage being read.
-    struct StageState {
-        std::set<std::string> included; // Godot includes a file once per stage
-        bool versionSeen = false;
-        std::optional<Position> next; // where the text continues without a #line; none: unknown
-        std::string text;             // the text chunk being gathered
-    };
-
-    int AddSource(const std::string &path) {
-        const auto found = std::ranges::find(m_Out.m_SourceNames, path);
-        if (found != m_Out.m_SourceNames.end()) {
-            return static_cast<int>(found - m_Out.m_SourceNames.begin());
-        }
-        m_Out.m_SourceNames.push_back(path);
-        return static_cast<int>(m_Out.m_SourceNames.size()) - 1;
-    }
-
-    ShaderStatus Fail(const std::string &file, int line, std::string message) {
-        m_Diagnostic = {file, line, std::move(message)};
-        return ShaderStatus::ParseError;
-    }
-
-    ShaderTemplate::Stage *Current() {
-        return m_Out.m_Stages.empty() ? nullptr : &m_Out.m_Stages.back();
-    }
-
-    void FlushText() {
-        ShaderTemplate::Stage *stage = Current();
-        if (stage != nullptr && !m_State.text.empty()) {
-            ShaderTemplate::Chunk chunk;
-            chunk.type = ShaderTemplate::Chunk::TYPE_TEXT;
-            chunk.text = std::move(m_State.text);
-            stage->chunks.push_back(std::move(chunk));
-        }
-        m_State.text.clear();
-    }
-
-    void PushMarker(ShaderTemplate::Chunk chunk) {
-        FlushText();
-        Current()->chunks.push_back(std::move(chunk));
-        m_State.next.reset(); // the marker's text has lines of its own
-    }
-
-    void EmitLine(std::string_view line, Position position) {
-        if (m_State.versionSeen && m_State.next != position) {
-            m_State.text += std::format(kLineDirectiveFormat, position.line, position.source);
-        }
-        m_State.text += line;
-        m_State.text += kNewLine;
-        m_State.next = Position{position.source, position.line + 1};
-        if (StripEdges(line).starts_with(kVersionDirective)) {
-            m_State.versionSeen = true;
-            m_State.next.reset(); // what follows #version is numbered by a #line
-        }
-    }
-
-    ShaderStatus BeginSection(std::string_view header, const std::string &file, int line) {
-        ShaderStage stage = ShaderStage::Vertex;
-        if (header == kVertexSection) {
-            stage = ShaderStage::Vertex;
-        } else if (header == kFragmentSection) {
-            stage = ShaderStage::Fragment;
-        } else if (header == kComputeSection) {
-            stage = ShaderStage::Compute;
-        } else {
-            return Fail(file, line, std::format("unknown section {}", header));
-        }
-        const bool compute = stage == ShaderStage::Compute;
-        for (const ShaderTemplate::Stage &existing : m_Out.m_Stages) {
-            if (existing.stage == stage) {
-                return Fail(file, line, std::format("a second {} section", header));
-            }
-            if ((existing.stage == ShaderStage::Compute) != compute) {
-                return Fail(file, line, "#[compute] cannot share a template with other sections");
-            }
-        }
-        FlushText();
-        m_Out.m_Compute = compute;
-        m_Out.m_Stages.push_back({stage, {}});
-        m_State = StageState{};
-        return ShaderStatus::Ok;
-    }
-
-    ShaderStatus Include(std::string_view directive, const ShaderSource &file, int line,
-                         int depth) {
-        const std::string argument = StripEdges(directive.substr(kIncludeDirective.size()));
-        const std::size_t end = argument.find(kQuote, 1);
-        if (argument.empty() || argument.front() != kQuote || end == std::string::npos) {
-            return Fail(file.path, line, "#include needs a \"file\"");
-        }
-        const std::string path = argument.substr(1, end - 1);
-        if (depth >= kMaxIncludeDepth) {
-            return Fail(file.path, line,
-                        std::format("#include \"{}\": more than {} nested includes", path,
-                                    kMaxIncludeDepth));
-        }
-        std::optional<ShaderSource> included = m_Loader ? m_Loader(path, file.path) : std::nullopt;
-        if (!included) {
-            return Fail(file.path, line, std::format("#include \"{}\" could not be found", path));
-        }
-        if (!m_State.included.insert(included->path).second) {
-            m_State.next.reset();
-            return ShaderStatus::Ok;
-        }
-        const ShaderStatus status = ParseFile(*included, AddSource(included->path), depth + 1);
-        m_State.next.reset();
+ShaderStatus BuildRdShaderCode(const ShaderSource &source, const ShaderIncludeLoader &loader, RdShaderCode &outCode,
+                               ShaderDiagnostic &outDiagnostic) {
+    outCode = RdShaderCode{};
+    RdHeaderStruct headerData;
+    constexpr int kTopLevelDepth = 0;
+    const ShaderStatus status = IncludeFileInRdHeader(source, loader, headerData, kTopLevelDepth, outDiagnostic);
+    if (status != ShaderStatus::Ok) {
         return status;
     }
 
-    ShaderStatus ParseFile(const ShaderSource &file, int source, int depth) {
-        std::vector<std::string> lines = Split(file.code, kNewLine);
-        if (!lines.empty() && lines.back().empty()) {
-            lines.pop_back(); // the text after the last newline
-        }
-        for (std::size_t i = 0; i < lines.size(); i++) {
-            std::string_view line = lines[i];
-            if (line.ends_with(kCarriageReturn)) {
-                line.remove_suffix(1);
-            }
-            const int number = static_cast<int>(i) + kFirstLine;
-            const std::string stripped = StripEdges(line);
+    const std::size_t baseNameStart = source.path.rfind(kPathSeparator);
+    const std::string baseName =
+        baseNameStart == std::string::npos ? source.path : source.path.substr(baseNameStart + 1);
+    outCode.className =
+        ReplaceAll(ReplaceAll(Title(ReplaceAll(baseName, kGlslExtension, {})), kUnderscore, {}), kDot, {}) +
+        std::string(kClassNameSuffix);
 
-            if (depth == kTopLevelDepth && stripped.starts_with(kSectionPrefix)) {
-                const ShaderStatus status = BeginSection(stripped, file.path, number);
-                if (status != ShaderStatus::Ok) {
-                    return status;
-                }
-                continue;
-            }
-            if (Current() == nullptr) {
-                // Comments may come first (a license header, a description).
-                if (m_InBlockComment || stripped.starts_with(kBlockCommentStart)) {
-                    const std::size_t from = m_InBlockComment ? 0 : kBlockCommentStart.size();
-                    m_InBlockComment = stripped.find(kBlockCommentEnd, from) == std::string::npos;
-                    continue;
-                }
-                if (stripped.empty() || stripped.starts_with(kCommentPrefix)) {
-                    continue;
-                }
-                return Fail(file.path, number,
-                            "text before the first section (#[vertex], #[fragment] or #[compute])");
-            }
-
-            ShaderTemplate::Chunk chunk;
-            if (line.starts_with(kVersionDefinesMarker)) {
-                chunk.type = ShaderTemplate::Chunk::TYPE_VERSION_DEFINES;
-                PushMarker(std::move(chunk));
-            } else if (line.starts_with(kGlobalsMarker)) {
-                chunk.type = ShaderTemplate::Chunk::TYPE_GLOBALS;
-                PushMarker(std::move(chunk));
-            } else if (line.starts_with(kMaterialUniformsMarker)) {
-                chunk.type = ShaderTemplate::Chunk::TYPE_MATERIAL_UNIFORMS;
-                PushMarker(std::move(chunk));
-            } else if (line.starts_with(kCodeMarker)) {
-                chunk.type = ShaderTemplate::Chunk::TYPE_CODE;
-                chunk.code = ToUpper(
-                    StripEdges(ReplaceAll(line.substr(kCodeMarker.size()), kCodeNameSeparator, {})));
-                PushMarker(std::move(chunk));
-            } else if (line.starts_with(kIncludeDirective)) {
-                const ShaderStatus status = Include(line, file, number, depth);
-                if (status != ShaderStatus::Ok) {
-                    return status;
-                }
-            } else {
-                EmitLine(line, {source, number});
-            }
+    const auto code = [&](StageType stage) { return JoinLines(headerData.lines[stage]) + std::string(kNewLine); };
+    const auto codeOrNone = [&](StageType stage) -> std::optional<std::string> {
+        if (headerData.lines[stage].empty()) {
+            return std::nullopt;
         }
-        if (depth == kTopLevelDepth) {
-            FlushText();
+        return code(stage);
+    };
+    if (!headerData.lines[STAGE_TYPE_RAYGEN].empty() || !headerData.lines[STAGE_TYPE_ANY_HIT].empty() ||
+        !headerData.lines[STAGE_TYPE_CLOSEST_HIT].empty() || !headerData.lines[STAGE_TYPE_MISS].empty() ||
+        !headerData.lines[STAGE_TYPE_INTERSECTION].empty()) { // Raytracing
+        outCode.raytracing = true;
+        for (const StageType stage : {STAGE_TYPE_RAYGEN, STAGE_TYPE_ANY_HIT, STAGE_TYPE_CLOSEST_HIT, STAGE_TYPE_MISS,
+                                      STAGE_TYPE_INTERSECTION}) {
+            outCode.stages[stage] = codeOrNone(stage);
         }
-        return ShaderStatus::Ok;
+    } else if (!headerData.lines[STAGE_TYPE_COMPUTE].empty()) { // Compute
+        outCode.stages[STAGE_TYPE_COMPUTE] = code(STAGE_TYPE_COMPUTE);
+    } else { // Vertex/Fragment
+        outCode.stages[STAGE_TYPE_VERTEX] = code(STAGE_TYPE_VERTEX);
+        outCode.stages[STAGE_TYPE_FRAGMENT] = code(STAGE_TYPE_FRAGMENT);
     }
-
-    const ShaderIncludeLoader &m_Loader;
-    ShaderTemplate &m_Out;
-    ShaderDiagnostic &m_Diagnostic;
-    StageState m_State;
-    bool m_InBlockComment = false; // inside a /* */ comment before the first section
-};
-
-ShaderStatus ShaderTemplate::Parse(const ShaderSource &source, const ShaderIncludeLoader &loader,
-                                   ShaderTemplate &outTemplate, ShaderDiagnostic &outDiagnostic) {
-    ShaderTemplateParser parser(loader, outTemplate, outDiagnostic);
-    const ShaderStatus status = parser.Parse(source);
-    if (status != ShaderStatus::Ok) {
-        outTemplate = ShaderTemplate{};
-    }
-    return status;
+    outCode.sourceNames = std::move(headerData.sourceNames);
+    return ShaderStatus::Ok;
 }
 
-std::vector<TemplateStageSource> ShaderTemplate::Build(const TemplateCode &code) const {
-    std::vector<TemplateStageSource> stages;
-    for (const Stage &stage : m_Stages) {
-        std::string glsl;
-        for (const Chunk &chunk : stage.chunks) {
-            switch (chunk.type) {
-            case Chunk::TYPE_VERSION_DEFINES:
-                glsl += kNewLine; // the defines begin on a line of their own
-                glsl += code.variantDefines;
-                for (const std::string &define : code.customDefines) {
-                    glsl += define;
-                }
-                glsl += kNewLine;
-                if (!code.uniforms.empty()) {
-                    glsl += kMaterialUniformsUsedDefine;
-                }
-                for (const auto &[name, text] : code.code) {
-                    glsl += std::format(kCodeUsedDefineFormat, name);
-                }
-                glsl += kDriverDefines;
+void ShaderTemplate::AddStage(std::string_view code, StageType stageType) {
+    std::vector<std::string> lines = Split(code, kNewLine);
+
+    std::string text;
+
+    std::size_t lineCount = lines.size();
+    for (std::size_t i = 0; i < lineCount; i++) {
+        const std::string l = lines[i];
+        bool pushChunk = false;
+
+        StageTemplate::Chunk chunk;
+
+        if (l.starts_with(kVersionDefinesMarker)) {
+            chunk.type = StageTemplate::Chunk::TYPE_VERSION_DEFINES;
+            pushChunk = true;
+        } else if (l.starts_with(kGlobalsMarker)) {
+            switch (stageType) {
+            case STAGE_TYPE_VERTEX:
+                chunk.type = StageTemplate::Chunk::TYPE_VERTEX_GLOBALS;
                 break;
-            case Chunk::TYPE_MATERIAL_UNIFORMS:
-                glsl += code.uniforms;
+            case STAGE_TYPE_FRAGMENT:
+                chunk.type = StageTemplate::Chunk::TYPE_FRAGMENT_GLOBALS;
                 break;
-            case Chunk::TYPE_GLOBALS:
-                switch (stage.stage) {
-                case ShaderStage::Vertex:
-                    glsl += code.vertexGlobals;
-                    break;
-                case ShaderStage::Fragment:
-                    glsl += code.fragmentGlobals;
-                    break;
-                case ShaderStage::Compute:
-                    glsl += code.computeGlobals;
-                    break;
-                case ShaderStage::TesselationControl:
-                case ShaderStage::TesselationEvaluation:
-                case ShaderStage::Raygen:
-                case ShaderStage::AnyHit:
-                case ShaderStage::ClosestHit:
-                case ShaderStage::Miss:
-                case ShaderStage::Intersection:
-                    break; // their globals come with ShaderRD's ray tracing stages: REN-6 checkpoint 1, step 4
-                }
+            case STAGE_TYPE_COMPUTE:
+                chunk.type = StageTemplate::Chunk::TYPE_COMPUTE_GLOBALS;
                 break;
-            case Chunk::TYPE_CODE:
-                if (const auto found = code.code.find(chunk.code); found != code.code.end()) {
-                    glsl += found->second;
-                }
+            case STAGE_TYPE_RAYGEN:
+                chunk.type = StageTemplate::Chunk::TYPE_RAYGEN_GLOBALS;
                 break;
-            case Chunk::TYPE_TEXT:
-                glsl += chunk.text;
+            case STAGE_TYPE_ANY_HIT:
+                chunk.type = StageTemplate::Chunk::TYPE_ANY_HIT_GLOBALS;
                 break;
+            case STAGE_TYPE_CLOSEST_HIT:
+                chunk.type = StageTemplate::Chunk::TYPE_CLOSEST_HIT_GLOBALS;
+                break;
+            case STAGE_TYPE_MISS:
+                chunk.type = StageTemplate::Chunk::TYPE_MISS_GLOBALS;
+                break;
+            case STAGE_TYPE_INTERSECTION:
+                chunk.type = StageTemplate::Chunk::TYPE_INTERSECTION_GLOBALS;
+                break;
+            default: {
             }
-            if (!glsl.empty() && !glsl.ends_with(kNewLine)) {
-                glsl += kNewLine; // inserted code ends its line before the template goes on
             }
+
+            pushChunk = true;
+        } else if (l.starts_with(kMaterialUniformsMarker)) {
+            chunk.type = StageTemplate::Chunk::TYPE_MATERIAL_UNIFORMS;
+            pushChunk = true;
+        } else if (l.starts_with(kCodeMarker)) {
+            chunk.type = StageTemplate::Chunk::TYPE_CODE;
+            pushChunk = true;
+            chunk.code = ToUpper(StripEdges(ReplaceAll(ReplaceFirst(l, kCodeMarker, {}), kCodeNameSeparator, {})));
+        } else if (l.starts_with(kIncludeDirective)) {
+            std::string includeFile = StripEdges(ReplaceAll(l, kIncludeDirective, {}));
+            if (!includeFile.empty() && includeFile[0] == kQuote) {
+                const std::size_t endPos = includeFile.find(kQuote, kIncludeNameStart);
+                if (endPos != std::string::npos) {
+                    includeFile = includeFile.substr(kIncludeNameStart, endPos - kIncludeNameStart);
+
+                    const std::string includeCode = ShaderIncludeDb::GetBuiltInIncludeFile(includeFile);
+                    if (!includeCode.empty()) {
+                        // Add these lines into our parse list so we parse them as well.
+                        const std::vector<std::string> includeLines = Split(includeCode, kNewLine);
+                        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(i) + 1, includeLines.begin(),
+                                     includeLines.end());
+
+                        lineCount = lines.size();
+                    } else {
+                        // Add it in as is.
+                        text += l + std::string(kNewLine);
+                    }
+                } else {
+                    // Add it in as is.
+                    text += l + std::string(kNewLine);
+                }
+            } else {
+                // Add it in as is.
+                text += l + std::string(kNewLine);
+            }
+        } else {
+            text += l + std::string(kNewLine);
         }
-        stages.push_back({stage.stage, std::move(glsl)});
+
+        if (pushChunk) {
+            if (!text.empty()) {
+                StageTemplate::Chunk textChunk;
+                textChunk.type = StageTemplate::Chunk::TYPE_TEXT;
+                textChunk.text = text;
+                m_StageTemplates[stageType].chunks.push_back(textChunk);
+                text.clear();
+            }
+            m_StageTemplates[stageType].chunks.push_back(chunk);
+        }
     }
-    return stages;
+
+    if (!text.empty()) {
+        StageTemplate::Chunk textChunk;
+        textChunk.type = StageTemplate::Chunk::TYPE_TEXT;
+        textChunk.text = text;
+        m_StageTemplates[stageType].chunks.push_back(textChunk);
+        text.clear();
+    }
+}
+
+void ShaderTemplate::BuildVariantCode(std::string &builder, const VariantDefines &defines, const VersionCode &version,
+                                      const StageTemplate &stageTemplate) const {
+    for (const StageTemplate::Chunk &chunk : stageTemplate.chunks) {
+        switch (chunk.type) {
+        case StageTemplate::Chunk::TYPE_VERSION_DEFINES: {
+            builder += kNewLine; // make sure defines begin at newline
+            builder += defines.generalDefines;
+            builder += defines.variantDefine;
+            for (const std::string &customDefine : version.customDefines) {
+                builder += customDefine;
+            }
+            builder += kNewLine; // make sure defines begin at newline
+            if (!version.uniforms.empty()) {
+                builder += kMaterialUniformsUsedDefine;
+            }
+            for (const auto &[name, code] : version.codeSections) {
+                builder += std::format(kCodeUsedDefineFormat, name);
+            }
+            builder += std::format(kRenderDriverDefineFormat, ToUpper(defines.renderingDriverName));
+            builder += kExternalSamplerDefine;
+            builder += kExternalTextureDefine;
+        } break;
+        case StageTemplate::Chunk::TYPE_MATERIAL_UNIFORMS: {
+            builder += version.uniforms; // uniforms (same for vertex and fragment)
+        } break;
+        case StageTemplate::Chunk::TYPE_VERTEX_GLOBALS: {
+            builder += version.vertexGlobals; // vertex globals
+        } break;
+        case StageTemplate::Chunk::TYPE_FRAGMENT_GLOBALS: {
+            builder += version.fragmentGlobals; // fragment globals
+        } break;
+        case StageTemplate::Chunk::TYPE_COMPUTE_GLOBALS: {
+            builder += version.computeGlobals; // compute globals
+        } break;
+        case StageTemplate::Chunk::TYPE_RAYGEN_GLOBALS: {
+            builder += version.raygenGlobals; // raygen globals
+        } break;
+        case StageTemplate::Chunk::TYPE_ANY_HIT_GLOBALS: {
+            builder += version.anyHitGlobals; // any_hit globals
+        } break;
+        case StageTemplate::Chunk::TYPE_CLOSEST_HIT_GLOBALS: {
+            builder += version.closestHitGlobals; // closest_hit globals
+        } break;
+        case StageTemplate::Chunk::TYPE_MISS_GLOBALS: {
+            builder += version.missGlobals; // miss globals
+        } break;
+        case StageTemplate::Chunk::TYPE_INTERSECTION_GLOBALS: {
+            builder += version.intersectionGlobals; // intersection globals
+        } break;
+        case StageTemplate::Chunk::TYPE_CODE: {
+            if (const auto found = version.codeSections.find(chunk.code); found != version.codeSections.end()) {
+                builder += found->second;
+            }
+        } break;
+        case StageTemplate::Chunk::TYPE_TEXT: {
+            builder += chunk.text;
+        } break;
+        }
+        if (!builder.empty() && !builder.ends_with(kNewLine)) {
+            builder += kNewLine; // Runic: the template goes on on a line of its own (it may start with a #line)
+        }
+    }
+}
+
+std::vector<std::string> ShaderTemplate::BuildStageSources(PipelineType pipelineType, const VariantDefines &defines,
+                                                           const VersionCode &version) const {
+    std::vector<std::string> stageSources(kShaderStageCount);
+    const auto build = [&](StageType stageType, ShaderStage stage) {
+        std::string builder;
+        BuildVariantCode(builder, defines, version, m_StageTemplates[stageType]);
+        stageSources[static_cast<std::size_t>(stage)] = std::move(builder);
+    };
+
+    if (pipelineType == PipelineType::Compute) {
+        // Compute stage.
+        build(STAGE_TYPE_COMPUTE, ShaderStage::Compute);
+    } else if (pipelineType == PipelineType::Raytracing) {
+        // Raygen stage.
+        build(STAGE_TYPE_RAYGEN, ShaderStage::Raygen);
+        // Any hit stage.
+        build(STAGE_TYPE_ANY_HIT, ShaderStage::AnyHit);
+        // Closest hit stage.
+        build(STAGE_TYPE_CLOSEST_HIT, ShaderStage::ClosestHit);
+        // Miss stage.
+        build(STAGE_TYPE_MISS, ShaderStage::Miss);
+        // Intersection stage.
+        build(STAGE_TYPE_INTERSECTION, ShaderStage::Intersection);
+    } else {
+        // Vertex stage.
+        build(STAGE_TYPE_VERTEX, ShaderStage::Vertex);
+        // Fragment stage.
+        build(STAGE_TYPE_FRAGMENT, ShaderStage::Fragment);
+    }
+
+    return stageSources;
 }
 
 } // namespace Runic::Renderer::Detail

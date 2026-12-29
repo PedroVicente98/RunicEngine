@@ -227,6 +227,42 @@ std::string FloatToString(double value) { return std::format("{}", value); }
 
 std::string FloatToString(float value) { return std::format("{}", value); }
 
+std::string ValidateFilename(std::string_view text) {
+    static constexpr std::string_view kInvalidFilenameCharacters[] = {":",  "/", "\\", "?", "*",
+                                                                      "\"", "|", "%",  "<", ">"};
+    constexpr std::string_view kReplacement = "_";
+    std::string name = StripEdges(text);
+    for (const std::string_view ch : kInvalidFilenameCharacters) {
+        name = ReplaceAll(name, ch, kReplacement);
+    }
+    return name;
+}
+
+std::string PathJoin(std::string_view text, std::string_view file) {
+    constexpr char kSeparator = '/';
+    if (text.empty()) {
+        return std::string(file);
+    }
+    if (text.back() == kSeparator || (!file.empty() && file.front() == kSeparator)) {
+        return std::string(text) + std::string(file);
+    }
+    return std::string(text) + kSeparator + std::string(file);
+}
+
+std::string GetWithCodeLines(std::string_view text) {
+    constexpr std::string_view kLineFormat = "{:4} | {}";
+    constexpr std::string_view kLineEnd = "\n";
+    const std::vector<std::string> lines = Split(text, kLineEnd);
+    std::string ret;
+    for (std::size_t i = 0; i < lines.size(); i++) {
+        if (i > 0) {
+            ret += kLineEnd;
+        }
+        ret += std::format(kLineFormat, i + 1, lines[i]);
+    }
+    return ret;
+}
+
 std::uint64_t Hash64(std::string_view text) {
     std::uint64_t hash = kFnvOffsetBasis;
     for (const char c : text) {

@@ -38,7 +38,7 @@
 #include "RenderDevice.hpp"
 #include "SceneTypes.hpp"
 #include "Shaders/MaterialShader.hpp"
-#include "Shaders/ShaderTemplate.hpp"
+#include "Shaders/ShaderRd.hpp"
 #include "Storage/MaterialStorage.hpp"
 #include "Storage/MeshStorage.hpp"
 
@@ -104,13 +104,18 @@ class SceneShaderForwardClustered {
     };
 
     struct ShaderData {
-        ShaderData(RenderDevice &device) : device(device) {}
+        ShaderData(RenderDevice &device, ShaderRd &shaderRd) : device(device), shaderRd(shaderRd) {}
         ~ShaderData();
         ShaderData(const ShaderData &) = delete;
         ShaderData &operator=(const ShaderData &) = delete;
 
         RenderDevice &device;
-        std::array<ShaderId, PIPELINE_VERSION_MAX> shaders{};
+        // Godot's SceneShaderForwardClustered::singleton->shader: the scene shader's ShaderRD, and this material's
+        // version of it, which owns a shader per variant.
+        ShaderRd &shaderRd;
+        Core::Rid version;
+        // The variant's shader (version_get_shader).
+        ShaderId Shader(PipelineVersion pipelineVersion) const;
         MaterialStorage::Uniforms uniforms;
         std::vector<ShaderCompiler::GeneratedCode::Texture> textureUniforms;
         std::vector<std::uint32_t> uboOffsets;
@@ -185,7 +190,8 @@ class SceneShaderForwardClustered {
 
   private:
     RenderDevice &m_Device;
-    ShaderTemplate m_Template;
+    // Godot's SceneForwardClusteredShaderRD shader: the template's ShaderRD, made by Initialize.
+    std::unique_ptr<GeneratedShaderRd> m_Shader;
     ShaderCompiler::DefaultIdentifierActions m_Actions;
     std::shared_ptr<ShaderData> m_DefaultShader;
     std::unique_ptr<MaterialData> m_DefaultMaterial;

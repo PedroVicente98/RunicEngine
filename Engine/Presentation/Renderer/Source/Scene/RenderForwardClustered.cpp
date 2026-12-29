@@ -687,7 +687,7 @@ Core::Result<void> RenderForwardClustered::Initialize() {
             TextureUniform(kBaseAreaLightAtlas, black),
         };
         d.baseSet = m_Device.UniformSetCreate(
-            uniforms, m_SceneShader.DefaultShader()->shaders[SceneShader::PIPELINE_VERSION_COLOR_PASS],
+            uniforms, m_SceneShader.DefaultShader()->Shader(SceneShader::PIPELINE_VERSION_COLOR_PASS),
             SceneShader::kSceneUniformSet);
         if (!d.baseSet) {
             return Core::Fail("the scene's base uniform set");
@@ -1028,7 +1028,7 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
     samplers.AppendUniforms(uniforms, kPassSamplers);
     FreeRidIfValid(m_Device, pass.renderPassSet);
     pass.renderPassSet = m_Device.UniformSetCreate(
-        uniforms, m_SceneShader.DefaultShader()->shaders[SceneShader::PIPELINE_VERSION_COLOR_PASS],
+        uniforms, m_SceneShader.DefaultShader()->Shader(SceneShader::PIPELINE_VERSION_COLOR_PASS),
         SceneShader::kRenderPassUniformSet);
     return static_cast<bool>(pass.renderPassSet);
 }

@@ -76,6 +76,7 @@ included by their path under `Public/` (`#include "WorldSpace.hpp"`, `#include "
 | `SpinLock.hpp` | Godot's `SpinLock` (`core/os/spin_lock.h`): an atomic flag spun on with the CPU's pause, padded to a cache line. |
 | `HashFunctions.hpp` | The part of Godot's `hashfuncs.h` the derived code calls: `HashMurmur3One32`, `HashMurmur3One64`, `HashFmix32` and Godot's seed, with Godot's values (the render device's uniform set and framebuffer keys). |
 | `CryptoCore.hpp` | Godot's `CryptoCore` whole (`core/crypto/crypto_core.h`): `Initialize` and `Finalize` (once per process: the entry point calls them, D80), `Md5Context`, `Sha1Context`, `Sha256Context` (`Start`, `Update`, `Finish`), `AesContext` (`Setup` with a mode and a cipher, `Update`, `Finish`), `GenerateRandom`, `B64EncodeStr`, `B64Encode`, `B64Decode`, `Md5`, `Sha1`, `Sha256`, `EncryptCfb`, `DecryptCfb`; Godot's errors as `Result` with Godot's text. Beside it: `GetEntropy` (Godot's `OS::get_entropy`), `HexEncodeBuffer`, `Md5Text`, `Sha1Text`, `Sha256Text` and their `...Buffer` forms (Godot's String helpers); `kMd5HashSize`, `kSha1HashSize`, `kSha256HashSize`, `kAesIvSize` |
+| `EngineVersion.hpp` | `EngineVersionNumber` (RunicEngine's project version, such as "0.1.0": Godot's `GODOT_VERSION_NUMBER`) and `EngineVersionHash` (the commit the build comes from, git's 40 hexadecimal digits, empty outside a git checkout: Godot's `GODOT_VERSION_HASH`); written into the build folder at every build (`runic_core_engine_version`), so a new commit changes the hash without configuring again; the Renderer's shader cache hashes them as Godot's does (D81) |
 | `DebugStreamRegistry.hpp` | `DebugStreamSpec`, `DebugStreamId`, `DebugRecordRead`, `DebugStreamInfo`, `DebugStreamRegistry` (`Add`, `SetEnabled`, `IsEnabled`, `Publish`, `Read`, `Count`, `IdAt`, `Find`, `Describe`), `kFirstDebugRecord`, `kDefaultDebugStreamCapacity`, `kDefaultDebugStreamBytes` | CORE-2 |
 
 RenderData (`Public/RenderData/`, namespace `Runic::RenderData`): plain data, no Flecs, Jolt or Godot types, and
@@ -305,6 +306,9 @@ or the values read from it, to what it builds. An arena owns its blocks; what it
   initialization). `Tests/CryptoCoreTests.cpp` ports Godot's hashing, AES and string-hash tests onto CryptoCore and adds
   FIPS 180, RFC 4648 and NIST SP 800-38A vectors and the random sources. Its reports go through the log as
   `RUNIC: crypto: …`, with Godot's wording.
+- The engine's version and commit (REN-6, checkpoint 1, step 4; decision D81): `Public/EngineVersion.hpp`, Runic's own
+  (Godot's `core/version.h` gives its code the same two values); the build writes the definitions at every build with
+  the commit git reports, as Godot's `version_hash.gen.cpp`. `Tests/EngineVersionTests.cpp` checks their form.
 - CORE-2's code: `Source/WorkerPool/` (the pool), `Source/Memory/` (`TickArena`), `Source/Metrics/` and
   `Source/DebugStreams/` (the registries). `PerWorker` and the template part of `ParallelFor` are header-only.
 - DEV-4's code: `Source/CpuTimeline/CpuTimeline.cpp` (the timeline and the zone) and `TracyBridge.hpp/.cpp` (the one

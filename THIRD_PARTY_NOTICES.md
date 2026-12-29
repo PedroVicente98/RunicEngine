@@ -18,7 +18,8 @@ lists its files in its Origin table):
   and the platforms' get_entropy (`platform/linuxbsd`, `platform/windows`, `platform/macos`) in Runic::Core;
 - `servers/rendering` (rendering_device, rendering_device_graph, rendering_device_driver, rendering_device_commons,
   shader_language, shader_preprocessor, shader_compiler, shader_types, shader_warnings, rendering_shader_container,
-  renderer_scene_cull), `servers/rendering/renderer_rd` (shader_rd, renderer_compositor_rd, the forward_clustered
+  shader_include_db, rendering_server_types, renderer_scene_cull), `glsl_builders.py` (the part of Godot's build that
+  reads its `.glsl` files), `servers/rendering/renderer_rd` (shader_rd, renderer_compositor_rd, the forward_clustered
   renderer and scene shader, storage_rd's texture, material, mesh, light and render-scene-data storage, effects),
   their shaders (`renderer_rd/shaders`: the scene shader and its includes, blit, tonemap, integrate_dfg), `drivers/vulkan`
   (rendering_context_driver_vulkan, rendering_device_driver_vulkan), `modules/glslang`, `scene/resources` (material)

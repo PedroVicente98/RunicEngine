@@ -1,10 +1,15 @@
-// REN-2's Done when, run time half: a material shader in Godot's shading language compiles at run
-// time through a template and draws (pixels read back on a GPU); a broken one reports its line.
+// REN-2's Done when, run time half, on REN-6's ShaderRD: a material shader in Godot's shading language translates at
+// run time, goes into a template as ShaderRD's version code and draws (pixels read back on a GPU); a broken one reports
+// its line.
 
 #include "Drivers/Vulkan/VulkanShaderContainer.hpp"
 #include "GpuTestSupport.hpp"
 #include "RenderDevice.hpp"
+#include "Shaders/GlslCompiler.hpp"
 #include "Shaders/MaterialShader.hpp"
+#include "Shaders/ShaderRd.hpp"
+#include "Shaders/ShaderStrings.hpp"
+#include "Shaders/ShaderTemplate.hpp"
 
 #include <gtest/gtest.h>
 
@@ -50,18 +55,18 @@ ShaderIncludeLoader MemoryLoader(std::map<std::string, std::string> files) {
     };
 }
 
-const ShaderTemplate &TestTemplate() {
-    static const ShaderTemplate kTemplate = [] {
-        ShaderTemplate shaderTemplate;
+// glsl_builders.py's part of the test template, made once.
+const RdShaderCode &TestTemplateCode() {
+    static const RdShaderCode kCode = [] {
+        RdShaderCode code;
         ShaderDiagnostic diagnostic;
         const std::optional<ShaderSource> source = ReadFile(kTemplateDir / "spatial_template.glsl");
         EXPECT_TRUE(source.has_value());
-        EXPECT_EQ(ShaderTemplate::Parse(*source, TemplateLoader(), shaderTemplate, diagnostic),
-                  ShaderStatus::Ok)
+        EXPECT_EQ(BuildRdShaderCode(*source, TemplateLoader(), code, diagnostic), ShaderStatus::Ok)
             << diagnostic.message;
-        return shaderTemplate;
+        return code;
     }();
-    return kTemplate;
+    return kCode;
 }
 
 MaterialShaderSpec SpatialMaterial(std::string code,
@@ -70,7 +75,6 @@ MaterialShaderSpec SpatialMaterial(std::string code,
     spec.mode = SHADER_SPATIAL;
     spec.source = {"engine:test_material.gdshader", std::move(code)};
     spec.includes = MemoryLoader(std::move(includes));
-    spec.shaderTemplate = &TestTemplate();
     spec.actions.renames["ALBEDO"] = "albedo";
     spec.actions.renames["ALPHA"] = "alpha";
     spec.actions.renames["VERTEX"] = "vertex";
@@ -85,52 +89,85 @@ void fragment() {
 }
 )";
 
+ShaderStatus Translate(const MaterialShaderSpec &spec, MaterialShaderTranslation &translation) {
+    ShaderCompiler::IdentifierActions actions;
+    return TranslateMaterialShader(spec, actions, translation);
+}
+
+// What ShaderRD's version_set_code keeps of a translation.
+VersionCode VersionCodeOf(const ShaderCompiler::GeneratedCode &code) {
+    VersionCode version;
+    version.uniforms = code.uniforms;
+    version.vertexGlobals = code.stageGlobals[ShaderCompiler::STAGE_VERTEX];
+    version.fragmentGlobals = code.stageGlobals[ShaderCompiler::STAGE_FRAGMENT];
+    for (const auto &[name, text] : code.code) {
+        version.codeSections[ToUpper(name)] = text;
+    }
+    version.customDefines = code.defines;
+    return version;
+}
+
+// The test template's ShaderRD, with one variant and no general defines.
+class TestShaderRd : public GeneratedShaderRd {
+  public:
+    explicit TestShaderRd(RenderDevice &device) : GeneratedShaderRd(device, TestTemplateCode()) {
+        Initialize(std::vector<std::string>{std::string()});
+    }
+};
+
 } // namespace
 
 TEST(MaterialShader, CompilesToSpirv) {
-    MaterialShaderResult result;
-    ASSERT_EQ(CompileMaterialShader(SpatialMaterial(kRedMaterial), result), ShaderStatus::Ok)
-        << result.diagnostic.file << ":" << result.diagnostic.line << ": "
-        << result.diagnostic.message;
-    ASSERT_EQ(result.stages.size(), 2u);
-    EXPECT_EQ(result.stages[0], ShaderStage::Vertex);
-    EXPECT_EQ(result.stages[1], ShaderStage::Fragment);
-    EXPECT_FALSE(result.spirv[0].empty());
-    EXPECT_FALSE(result.spirv[1].empty());
-    EXPECT_TRUE(result.diagnostic.message.empty());
+    MaterialShaderTranslation translation;
+    ASSERT_EQ(Translate(SpatialMaterial(kRedMaterial), translation), ShaderStatus::Ok)
+        << translation.diagnostic.file << ":" << translation.diagnostic.line << ": " << translation.diagnostic.message;
+    EXPECT_TRUE(translation.diagnostic.message.empty());
+
+    // The device-free half of ShaderRD: the template's stages with the translation in their markers.
+    const RdShaderCode &rdCode = TestTemplateCode();
+    ShaderTemplate shaderTemplate;
+    shaderTemplate.AddStage(*rdCode.stages[STAGE_TYPE_VERTEX], STAGE_TYPE_VERTEX);
+    shaderTemplate.AddStage(*rdCode.stages[STAGE_TYPE_FRAGMENT], STAGE_TYPE_FRAGMENT);
+    const std::vector<std::string> sources = shaderTemplate.BuildStageSources(
+        PipelineType::Rasterization, {{}, {}, kRenderingDriverVulkan}, VersionCodeOf(translation.code));
+    EXPECT_NE(sources[static_cast<std::size_t>(ShaderStage::Fragment)].find("albedo=vec3(1.0,0.0,0.0);"),
+              std::string::npos)
+        << sources[static_cast<std::size_t>(ShaderStage::Fragment)];
+    for (const ShaderStage stage : {ShaderStage::Vertex, ShaderStage::Fragment}) {
+        const SpirvResult result = CompileGlsl(stage, sources[static_cast<std::size_t>(stage)], rdCode.sourceNames);
+        EXPECT_TRUE(result.Succeeded());
+        EXPECT_FALSE(result.spirv.empty());
+    }
 }
 
 TEST(MaterialShader, ABrokenShaderReportsItsLine) {
-    MaterialShaderResult result;
-    EXPECT_NE(CompileMaterialShader(SpatialMaterial("shader_type spatial;\n\nvoid fragment() {\n"
-                                                    "    ALBEDO = vec3(1.0, 0.0);\n}\n"),
-                                    result),
+    MaterialShaderTranslation translation;
+    EXPECT_NE(Translate(SpatialMaterial("shader_type spatial;\n\nvoid fragment() {\n"
+                                        "    ALBEDO = vec3(1.0, 0.0);\n}\n"),
+                        translation),
               ShaderStatus::Ok);
-    EXPECT_EQ(result.diagnostic.file, "engine:test_material.gdshader");
-    EXPECT_EQ(result.diagnostic.line, 4);
-    EXPECT_FALSE(result.diagnostic.message.empty());
-    EXPECT_TRUE(result.spirv.empty());
+    EXPECT_EQ(translation.diagnostic.file, "engine:test_material.gdshader");
+    EXPECT_EQ(translation.diagnostic.line, 4);
+    EXPECT_FALSE(translation.diagnostic.message.empty());
 }
 
 TEST(MaterialShader, AnErrorInAnIncludeNamesTheIncludedFile) {
-    MaterialShaderResult result;
-    EXPECT_NE(
-        CompileMaterialShader(
-            SpatialMaterial("shader_type spatial;\n#include \"engine:test_inc.gdshaderinc\"\n"
-                            "void fragment() { ALBEDO = helper(); }\n",
-                            {{"engine:test_inc.gdshaderinc",
-                              "vec3 helper() {\n    return vec3(1.0) + undefined_value;\n}\n"}}),
-            result),
-        ShaderStatus::Ok);
-    EXPECT_EQ(result.diagnostic.file, "engine:test_inc.gdshaderinc");
-    EXPECT_EQ(result.diagnostic.line, 2);
+    MaterialShaderTranslation translation;
+    EXPECT_NE(Translate(SpatialMaterial("shader_type spatial;\n#include \"engine:test_inc.gdshaderinc\"\n"
+                                        "void fragment() { ALBEDO = helper(); }\n",
+                                        {{"engine:test_inc.gdshaderinc",
+                                          "vec3 helper() {\n    return vec3(1.0) + undefined_value;\n}\n"}}),
+                        translation),
+              ShaderStatus::Ok);
+    EXPECT_EQ(translation.diagnostic.file, "engine:test_inc.gdshaderinc");
+    EXPECT_EQ(translation.diagnostic.line, 2);
 }
 
 TEST(MaterialShader, AModeThatDoesNotMatchTheCodeFails) {
-    MaterialShaderSpec spec = SpatialMaterial("shader_type canvas_item;\nvoid fragment() {}\n");
-    MaterialShaderResult result;
-    EXPECT_NE(CompileMaterialShader(spec, result), ShaderStatus::Ok);
-    EXPECT_EQ(result.diagnostic.line, 1);
+    MaterialShaderTranslation translation;
+    EXPECT_NE(Translate(SpatialMaterial("shader_type canvas_item;\nvoid fragment() {}\n"), translation),
+              ShaderStatus::Ok);
+    EXPECT_EQ(translation.diagnostic.line, 1);
 }
 
 TEST(MaterialShader, DrawsWithItsUniforms) {
@@ -138,31 +175,42 @@ TEST(MaterialShader, DrawsWithItsUniforms) {
     RUNIC_REQUIRE_TEST_DEVICE(test);
     RenderDevice &device = *test.device;
 
-    MaterialShaderResult result;
-    ASSERT_EQ(CompileMaterialShader(SpatialMaterial(R"(shader_type spatial;
+    MaterialShaderTranslation translation;
+    ASSERT_EQ(Translate(SpatialMaterial(R"(shader_type spatial;
 uniform vec4 tint = vec4(0.0, 1.0, 0.0, 1.0);
 void fragment() {
     ALBEDO = tint.rgb;
 }
 )"),
-                                    result),
+                        translation),
               ShaderStatus::Ok)
-        << result.diagnostic.message;
-    ASSERT_EQ(result.uniformTotalSize, 16u);
+        << translation.diagnostic.message;
+    ASSERT_EQ(translation.code.uniformTotalSize, 16u);
 
-    // The layout Godot's reflection reads (the device's shader container).
-    Runic::Renderer::Detail::VulkanShaderContainerFormat containerFormat;
-    std::unique_ptr<Runic::Renderer::Detail::ShaderContainer> container = containerFormat.CreateContainer();
-    ASSERT_TRUE(container->SetCodeFromSpirv("engine:test_material", result.SpirvStages()));
+    // ShaderRD's version of the template with the material's code: version_get_shader compiles its variant.
+    TestShaderRd shaderRd(device);
+    const Runic::Core::Rid version = shaderRd.VersionCreate();
+    ASSERT_TRUE(version.IsValid());
+    shaderRd.VersionSetCode(version, translation.code.code, translation.code.uniforms,
+                            translation.code.stageGlobals[ShaderCompiler::STAGE_VERTEX],
+                            translation.code.stageGlobals[ShaderCompiler::STAGE_FRAGMENT], translation.code.defines);
+    const ShaderId shader = shaderRd.VersionGetShader(version, 0);
+    ASSERT_TRUE(shader);
+    EXPECT_TRUE(shaderRd.VersionIsValid(version));
+
+    // The layout Godot's reflection reads (the device's shader container), from the stages ShaderRD compiles.
+    const std::vector<ShaderStageSpirvData> stages =
+        ShaderRd::CompileStages(device, shaderRd.VersionBuildVariantStageSources(version, 0), {});
+    ASSERT_EQ(stages.size(), 2u);
+    VulkanShaderContainerFormat containerFormat;
+    std::unique_ptr<ShaderContainer> container = containerFormat.CreateContainer();
+    ASSERT_TRUE(container->SetCodeFromSpirv("engine:test_material", stages));
     const ShaderReflection layout = container->GetShaderReflection();
     ASSERT_EQ(layout.uniformSets.size(), 1u);
     ASSERT_EQ(layout.uniformSets[0].size(), 1u);
     EXPECT_EQ(layout.uniformSets[0][0].type, UniformType::UniformBuffer);
     EXPECT_TRUE(HasAll(layout.uniformSets[0][0].stages, ShaderStages::Fragment));
     EXPECT_EQ(layout.vertexInputMask, 0u); // the template makes its triangle from the vertex index
-
-    ShaderId shader = device.ShaderCreateFromSpirv(result.SpirvStages(), "engine:test_material");
-    ASSERT_TRUE(shader);
 
     constexpr std::uint32_t kSize = 8;
     TextureFormat targetFormat;
@@ -209,6 +257,6 @@ void fragment() {
     FreeRidIfValid(device, uniforms);
     FreeRidIfValid(device, framebuffer);
     FreeRidIfValid(device, target);
-    FreeRidIfValid(device, shader);
+    EXPECT_TRUE(shaderRd.VersionFree(version)); // the version's shaders, and the pipeline with them
     ExpectValidationClean(device);
 }

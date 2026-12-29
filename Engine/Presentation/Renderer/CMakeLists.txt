@@ -22,6 +22,7 @@ set(_runic_bake_sources
     Bake/Main.cpp
     Source/Shaders/GlslCompiler.cpp
     Source/Shaders/ShaderTemplate.cpp
+    Source/Shaders/ShaderIncludeDb.cpp
     Source/Shaders/ShaderStrings.cpp
     Source/Device/DeviceCommons.cpp)
 add_executable(runic_shader_bake ${_runic_bake_sources})
@@ -36,7 +37,7 @@ set_property(GLOBAL PROPERTY RUNIC_RENDERER_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # runic_renderer_bake_shader(<target> NAME <name> SOURCE <file.glsl> HEADER <file.hpp> NAMESPACE <namespace>
 #                            [VARIANTS <defines>...] [INCLUDE_DIRS <dir>...])
-#   Compiles <file.glsl> (Godot's .glsl format: #[vertex] and #[fragment], or #[compute], sections) to SPIR-V when
+#   Compiles <file.glsl> (Godot's .glsl format: #[vertex] and #[fragment], #[compute], or ray tracing sections) to SPIR-V when
 #   <target> builds, once per variant, and writes <file.hpp> (in the build tree, on <target>'s include path) with
 #   `inline constexpr Runic::Renderer::BakedShader k<Name>` in <namespace>. A variant is a comma-separated list of
 #   macros #VERSION_DEFINES defines, NONE for none (the default: one variant, NONE). #include "file" resolves beside

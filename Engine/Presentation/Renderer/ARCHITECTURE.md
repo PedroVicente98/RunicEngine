@@ -120,10 +120,12 @@ RenderingServer and its RSG globals (the renderer context):
     diameter and height) with one material per color.
   - `RenderStats::cellOffsets`: the cells given an offset in the last frame.
 
-Material shaders (code in Godot's shading language) compile at run time inside the module (`Source/Shaders/`,
-`CompileMaterialShader`): REN-2 builds and tests the path with a test template; REN-3's scene renderer is its first
-user and brings the real templates and identifier actions. A material that does not parse reports its file (an
-`#include`d file when the error is there) and line.
+Material shaders (code in Godot's shading language) compile at run time inside the module (`Source/Shaders/`):
+`TranslateMaterialShader` preprocesses, parses and translates the code (REN-2), and Godot's `ShaderRD`
+(`Source/Shaders/ShaderRd`, REN-6 checkpoint 1, step 4) puts the translation into the scene shader's template and
+compiles each variant, as Godot's `version_set_code` and `version_get_shader` do. A material that does not parse
+reports its file (an `#include`d file when the error is there) and line; GLSL that does not compile logs Godot's
+"Error compiling" with the numbered code, and the material fails.
 
 ## Owns
 
@@ -192,13 +194,19 @@ WorkerThreadPool) the graph records its secondary command buffers and the pipeli
 workers; without one, on the calling thread.
 The shader code holds no shared mutable state: a preprocessor, parser or compiler object belongs to one thread, and
 several threads may each compile their own (the built-in tables are built once, thread-safely; glslang is initialized
-once per process). Compiling never touches the device. A `SceneRenderer` belongs to its device's thread: every call,
+once per process). Translating never touches the device. `ShaderRd` is Godot's: a version's groups compile as group
+tasks on the device's worker pool (the variants of a group in parallel, Godot's WorkerThreadPool), each version has its
+own mutex, and the shaders are made through the device's thread-safe calls; the thread that waits for a version (the
+device's thread) drives the pool, which Core's pool allows one thread at a time. Without a pool every variant compiles
+on the calling thread. The cache folders and the embedded-version set are statics, as Godot's are. A `SceneRenderer` belongs to its device's thread: every call,
 `Render` included, is made there; `Render` records into the device's frame and waits for nothing.
 
 ## Data ownership
 
 Descriptions are copied at creation (SPIR-V included). A baked shader's SPIR-V is the program's read-only data; a
-material's compile result owns its SPIR-V until `ShaderCreateFromSpirv` compiles it into the shader container's bytes.
+`ShaderRd` version owns its variants' shaders and their container bytes (freed with `VersionFree`; a version still
+alive when its `ShaderRd` goes logs Godot's "were never freed" and is freed), and a material's shader data owns its
+version.
 Readbacks return new byte vectors. A resource's initial data and `BufferUpdate` and `TextureUpdate` data are copied into
 staging memory at once (or, for a buffer the CPU can map, written directly, as Godot does); the copy into the resource
 runs before the frame's later commands that use it, ordered by the graph. The scene renderer copies what it is given (mesh arrays into GPU buffers,
@@ -230,7 +238,7 @@ images into textures, parameters into the material), and a material keeps its sh
 | The driver interface and the Vulkan driver, whole (REN-6 checkpoint 1, step 2): the context, the device and its extensions, VMA, buffers (dynamic and persistent ones too), textures and their shared slices, samplers, vertex formats, barriers, fences and semaphores, queues and pools, swap chains, shaders from Godot's container with re-spirv, uniform sets and their linear pools, transfers, render passes and subpasses, pipelines and their cache, compute, ray tracing, timestamps, labels, breadcrumbs and the device fault report | Android's Swappy and pre-rotation (Godot compiles them only on Android); the device's use of the rest (step 3) |
 | The storage and the scene renderer (REN-3): Godot's default textures and samplers, texture and render target storage, material storage with the scene shader's ShaderData and MaterialData, mesh storage with Godot's vertex packing, the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the scene shader unchanged, the DFG integration, the tonemapper | RendererSceneCull's BVH (a frustum test per instance stands for it), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), the ubershader and background pipeline compiles, MSAA, decals, GI, sky, fog, particles, multimesh, skeletons and blend shapes, LODs, occlusion culling, the material's next pass, the alpha-scissor path (transparent materials draw from REN-4) |
 | The debug drawing (REN-4): the editor gizmos' material settings (unshaded, vertex color as albedo in sRGB, transparency, `no_depth_test` for the overlay), the alpha pass for transparent elements sorted back to front, Godot's overdraw material and its black clear, the unshaded mode (no lights, an ambient light of 1), the wireframe raster state, the render info counted per render list, the blit to a screen | Godot's other 25 view modes (lighting, normal buffer, GI and the cluster views), its MSDF text for labels (the Text module's; a bitmap font stands for it), gizmo handles and picking (the editor's), thick lines as quads |
-| The shading language (REN-2): the preprocessor, the parser with its constant folding, built-ins and warnings, the GLSL compiler, ShaderRD's templates and variants, glslang's settings, the reflection of uniform sets and push constants, the pipeline cache's header | The editor's code completion, global shader uniforms, ShaderRD's shader cache on disk and its groups, the SPIR-V container formats of other drivers, the shader include resource (a loader the caller gives stands for it) |
+| The shading language (REN-2): the preprocessor, the parser with its constant folding, built-ins and warnings, the GLSL compiler, glslang's settings, the reflection of uniform sets and push constants, the pipeline cache's header; ShaderRD whole (REN-6 checkpoint 1, step 4): `glsl_builders.py`'s sections and includes, the stage templates, variants and groups, versions compiled as group tasks, placeholders, the shader cache on disk in Godot's format, the native source code | The editor's code completion (step 4, part 3), global shader uniforms (step 5), the SPIR-V container formats of other drivers, the shader include resource (a loader the caller gives stands for it), the compressed embedded code of Godot's generated headers (D82) |
 
 One change from Godot's algorithm (EDT-1, kept in the 4.8 port): every reader of a write in the frame carries the
 write's memory dependency itself. Godot's graph gives it to the first reader only, and a later reader that depends on
@@ -408,7 +416,8 @@ Godot's order, with its checks and messages), `rendering_device_graph` whole int
   unremapped; `framebuffer_format_create_empty` returns 0, not `INVALID_ID`, when its render pass fails, and so does
   `draw_list_begin_for_screen` without a surface; `hit_sbt_range_alloc` returns `ERR_UNAVAILABLE` as a range;
   `screen_get_pre_rotation_degrees` returns `ERR_CANT_CREATE` as degrees without a swap chain; trace rays and compute
-  dispatches read the bound uniform set without a null check.
+  dispatches read the bound uniform set without a null check. Godot's `TextureStorage` writes `make_half_float(1.0f)`
+  into its default depth texture, whose format is 16-bit unorm: the texture reads about 0.234, not 1.0.
 - **Godot's behavior the tests now show:** a resource's first use starts its level with a barrier from no access;
   `GetFramesDrawn` counts the frames a swap chain's creation or resize flushes; a depth attachment takes no initial
   data (the default depth texture is made empty and then updated with Godot's `make_half_float(1.0f)`, as Godot does);
@@ -430,6 +439,44 @@ Godot's order, with its checks and messages), `rendering_device_graph` whole int
 - **Check:** `RunicRendererTests` (110 tests), `RunicDevOverlayTests` (10) and `RunicEditorUITests` (17) pass with the
   GPU and the validation layer (synchronization validation included) required on Intel (Mesa); the first lit scene
   still matches Godot 4.8's image on 99.997% of the pixels.
+
+## The shader variants and their cache (REN-6 checkpoint 1, step 4)
+
+Godot's `shader_rd.h` and `.cpp` are ported whole into `Source/Shaders/ShaderRd` (every function in Godot's order,
+with its checks and messages), and the part of Godot's build that turns a `.glsl` file into a ShaderRD class
+(`glsl_builders.py`: `include_file_in_rd_header`, `build_rd_header`) into `BuildRdShaderCode`
+(`Source/Shaders/ShaderTemplate`). Phase A's template (`ShaderTemplate::Parse` and `Build`) and its material compile
+(`BuildMaterialVariant`, `CompileMaterialShader`) are gone (decision D83).
+
+- **The split (D82):** `ShaderTemplate` holds the half of ShaderRD that needs no device: the stage templates cut at
+  their markers (`_add_stage`) and the code a variant gets (`_build_variant_code`, `_build_variant_stage_sources`);
+  `ShaderRd` holds the rest and owns a `ShaderTemplate`. The bake tool (`runic-shader-bake`) runs the same two halves
+  ahead of time, so a baked shader's stages are the ones `ShaderRd` would compile (the ten baked headers came out
+  byte for byte the same). Godot's build generates a class per `.glsl` file; `GeneratedShaderRd` stands for those
+  classes, built from `BuildRdShaderCode`'s result at run time (Runic embeds the files as text).
+- **What Godot reads from elsewhere:** the engine's version and commit under Godot's labels in the base hash (Core's
+  `EngineVersion.hpp`, D81), the SHA-256 and SHA-1 texts (Core's `CryptoCore`, D79), the rendering driver's name
+  (`RenderDeviceSpec::renderingDriver`, Godot's `OS::get_current_rendering_driver_name`), whether SPIR-V carries debug
+  information (`generateSpirvDebugInfo`, D58), and the WorkerThreadPool (the device's `WorkerPool`).
+- **Godot's bugs stay** (Active development, P34 and P35): `version_set_raytracing_code` takes no lock and does not wait for
+  running compiles; a second `initialize` sets up the cache only with a user folder, and `_initialize_cache` returns
+  without a user folder, so a cache in the resource folder alone is never read; a failed `_initialize_cache` folder
+  stops the loop over the groups; a group that fails frees every group's variants while other groups may still be
+  compiling; `compile_stages` names only compute, vertex and fragment ("Compute " with its trailing space). Two are
+  avoided without changing what Godot does: `version_free` reads the freed version's mutex (Runic reads it first), and
+  the flag a failed cached variant clears is written from several tasks (an atomic here). Godot's build reads the line
+  after an `#include` without cutting its comment or looking for a section header in it (P35).
+- **Runic's difference, for a reason:** the stages carry `#line` directives where their lines jump (an include, a
+  marker), so glslang's errors name the file and line they come from (REN-2's Done when); Godot's build writes none
+  and relies on the numbered code `compile_stages` prints, which Runic prints too (D83).
+- **The scene shader** (`SceneShaderForwardClustered`) makes its ShaderRD from the scene template and creates a version
+  per material (`version_create`, `version_set_code`, `version_get_shader`), as Godot's does; a material's shader data
+  frees its version.
+- **Tests:** `ShaderTemplate.*` (13: the sections, comments and includes as Godot's build reads them, the class name,
+  the version defines, ray tracing sections, a built-in include put in where the stage is cut), `ShaderRd.*` (8, on
+  the GPU: variants that run, a group compiled into its placeholders when enabled, a disabled variant, code that does
+  not compile, the native source code, the cache file's format, a version saved to the cache and loaded from it, the
+  variants on a four-thread pool), `MaterialShader.*` (5, the draw through a ShaderRD version).
 
 ## The 4.7.2 to 4.8 changes (REN-14)
 
@@ -453,7 +500,7 @@ The reference image was rendered again by the official Godot 4.8 binary.
 | `rendering_device.cpp`: storage use of index buffers, the bound uniforms kept for `texture_replace`, the verbose image-format check, the graph's reorder and barrier switches from project settings, ray tracing | Not taken: Runic has one buffer kind, no `texture_replace`, no SPIR-V format table, constants for the switches; ray tracing is slice 14b |
 | `rendering_device_graph.cpp`: the parent early exit for slices, separate copy-engine clears, the NVIDIA store-op workaround, rasterization rate maps, compute-pass and group hooks | Not taken: no texture slices, copy-engine clears or discardable attachments (slice 14b); the rest is Metal's |
 | `rendering_device_driver_vulkan.cpp`, `rendering_context_driver_vulkan.cpp`: ray query and SPIR-V 1.4, the PowerVR Rogue creation lock, the debug-marker name type, the messenger's object filter, Swappy, the AMD integrated-GPU allocation count | Not taken: ray tracing is slice 14b; Runic creates shaders and pipelines on one thread, names through debug utils only and prints no objects; Swappy is Android's. The AMD flag needs Godot's patch to VMA (`thirdparty/vulkan/patches/0004`), and third-party code is never edited: an open item |
-| `shader_rd.cpp`: cached variants loaded in parallel, compressed embedded code | Not taken: no shader cache on disk (slice 14b); Runic embeds its shaders as text |
+| `shader_rd.cpp`: cached variants loaded in parallel, compressed embedded code | Cached variants: ported with ShaderRD whole (REN-6 checkpoint 1, step 4). Compressed code: not taken, Runic embeds its `.glsl` files as text (D82) |
 | `material_storage.cpp`, `mesh_storage.cpp`, `texture_storage.cpp`, `rendering_server.cpp`: texture streaming feedback, `samplerExternalOES` defaults (Runic's default branch already covers it), multimesh, storage-buffer surfaces, decals, `texture_replace`, 3D textures, format validation, the surface decoder's fix, new project settings | Not taken: none of these is in the code Runic took; streaming is REN-6 checkpoint 6 |
 | `renderer_scene_cull.cpp`: XR projections on the camera, the light culler's cascades, inactive particles | Not taken: XR is excluded; the light culler and particles are slice 14b |
 | `material.cpp`: particle animation outside particle billboards, the refraction and proximity-fade fixes, streaming feedback for triplanar | Not taken: the gizmo and label materials use none of them |

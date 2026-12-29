@@ -71,5 +71,12 @@ std::string Repeat(std::string_view text, int count);
 std::string FloatToString(double value);
 // The same for a float, the shortest text that reads back as that float (so 0.1F prints 0.1).
 std::string FloatToString(float value);
+// The text stripped at both ends, each of Godot's invalid file name characters (: / \\ ? * " | % < >) replaced with
+// '_' (Godot's String::validate_filename).
+std::string ValidateFilename(std::string_view text);
+// Godot's String::path_join: file after text and a '/', unless text is empty (file alone) or one side has the '/'.
+std::string PathJoin(std::string_view text, std::string_view file);
+// Godot's String::get_with_code_lines: each line after its number ("%4d | %s"), for an error report.
+std::string GetWithCodeLines(std::string_view text);
 
 } // namespace Runic::Renderer::Detail

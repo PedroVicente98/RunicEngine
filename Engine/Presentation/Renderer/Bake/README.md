@@ -4,10 +4,10 @@
 module's `CMakeLists.txt`) runs it when a target that bakes a shader builds. It does what Godot does in
 `glsl_builders.py` and in ShaderRD at startup, ahead of time:
 
-1. reads a GLSL file in Godot's format and its `#include`s (beside the including file, then in the `--include-dir`s),
-   through `ShaderTemplate`;
-2. builds each variant's stages (the variant's macros defined at `#VERSION_DEFINES`) and compiles them with glslang
-   (`GlslCompiler`);
+1. reads a GLSL file in Godot's format and its `#include`s (beside the including file, then in the `--include-dir`s)
+   as `glsl_builders.py` does (`BuildRdShaderCode`): vertex and fragment, compute, or ray tracing sections;
+2. builds each variant's stages as ShaderRD does (`ShaderTemplate`: the variant's macros and the driver's
+   `RENDER_DRIVER_VULKAN` at `#VERSION_DEFINES`) and compiles them with glslang (`GlslCompiler`);
 3. writes a header that defines `inline constexpr Runic::Renderer::BakedShader k<Name>` (SPIR-V words per variant
    and stage), and a depfile naming every file read, so an edited include rebakes.
 
@@ -20,7 +20,8 @@ runic-shader-bake --name blit --source blit.glsl --output RendererBuiltInShaders
 ```
 
 It compiles the module's shader sources itself (`Source/Shaders/GlslCompiler.cpp`, `ShaderTemplate.cpp`,
-`ShaderStrings.cpp`) with Core and glslang: no window, device or Vulkan. Filled by REN-2.
+`ShaderIncludeDb.cpp`, `ShaderStrings.cpp`) with Core and glslang: no window, device or Vulkan. Filled by REN-2; REN-6
+(checkpoint 1, step 4) moved it onto Godot's ShaderRD split.
 
 `EmbedSources.cmake` (REN-3) is the build-time half of `runic_renderer_embed_sources`: run as `cmake -P`, it writes a
 header holding text files as byte arrays with their paths, so the scene shader's GLSL (`Source/Shaders/Scene/`) is in

@@ -4,6 +4,7 @@
 //   runic-shader-bake --name <name> --source <file.glsl> --output <file.hpp> --namespace <ns>
 //                     [--depfile <file.d>] [--variant <A,B|NONE>]... [--include-dir <dir>]...
 
+#include "RenderDevice.hpp"
 #include "Shaders/GlslCompiler.hpp"
 #include "Shaders/ShaderStrings.hpp"
 #include "Shaders/ShaderTemplate.hpp"
@@ -180,13 +181,35 @@ int main(int argc, char **argv) {
         return std::nullopt;
     };
 
-    ShaderTemplate shaderTemplate;
+    // glsl_builders.py's part: the file's stages with their includes.
+    RdShaderCode rdCode;
     ShaderDiagnostic diagnostic;
-    if (ShaderTemplate::Parse({sourcePath.generic_string(), *sourceCode}, loader, shaderTemplate,
-                              diagnostic) != ShaderStatus::Ok) {
+    if (BuildRdShaderCode({sourcePath.generic_string(), *sourceCode}, loader, rdCode, diagnostic) != ShaderStatus::Ok) {
         std::cerr << std::format("{}:{}: error: {}\n", diagnostic.file, diagnostic.line,
                                  diagnostic.message);
         return kExitFailure;
+    }
+
+    // ShaderRD's setup and setup_raytracing: each stage the file has, cut at its markers.
+    ShaderTemplate shaderTemplate;
+    PipelineType pipelineType = PipelineType::Rasterization;
+    if (rdCode.raytracing) {
+        pipelineType = PipelineType::Raytracing;
+        for (const StageType stage : {STAGE_TYPE_RAYGEN, STAGE_TYPE_ANY_HIT, STAGE_TYPE_CLOSEST_HIT, STAGE_TYPE_MISS,
+                                      STAGE_TYPE_INTERSECTION}) {
+            if (rdCode.stages[stage]) {
+                shaderTemplate.AddStage(*rdCode.stages[stage], stage);
+            }
+        }
+    } else if (rdCode.stages[STAGE_TYPE_COMPUTE]) {
+        pipelineType = PipelineType::Compute;
+        shaderTemplate.AddStage(*rdCode.stages[STAGE_TYPE_COMPUTE], STAGE_TYPE_COMPUTE);
+    } else {
+        for (const StageType stage : {STAGE_TYPE_VERTEX, STAGE_TYPE_FRAGMENT}) {
+            if (rdCode.stages[stage]) {
+                shaderTemplate.AddStage(*rdCode.stages[stage], stage);
+            }
+        }
     }
 
     const std::string symbol = PascalCase(options->name);
@@ -200,12 +223,18 @@ int main(int argc, char **argv) {
     std::string variantRows;
     for (std::size_t v = 0; v < options->variants.size(); v++) {
         const std::string &variant = options->variants[v];
-        TemplateCode code;
-        code.variantDefines = DefinesText(variant);
+        // A built-in shader has no general defines and no version code: only the variant's defines, and the
+        // driver's (Vulkan's, the Renderer's only driver).
+        const std::string variantDefine = DefinesText(variant);
+        const VariantDefines defines{{}, variantDefine, kRenderingDriverVulkan};
+        const std::vector<std::string> sources = shaderTemplate.BuildStageSources(pipelineType, defines, VersionCode{});
         std::string stageRows;
-        for (const TemplateStageSource &stage : shaderTemplate.Build(code)) {
-            const SpirvResult result =
-                CompileGlsl(stage.stage, stage.glsl, shaderTemplate.SourceNames());
+        for (std::size_t s = 0; s < sources.size(); s++) {
+            if (sources[s].empty()) {
+                continue; // a stage the pipeline does not have (ShaderRD's compile_stages skips it)
+            }
+            const ShaderStage stage = static_cast<ShaderStage>(s);
+            const SpirvResult result = CompileGlsl(stage, sources[s], rdCode.sourceNames);
             if (!result.Succeeded()) {
                 for (const ShaderDiagnostic &error : result.diagnostics) {
                     std::cerr << std::format("{}:{}: error: {} (variant \"{}\")\n",
@@ -216,15 +245,14 @@ int main(int argc, char **argv) {
                 failed = true;
                 continue;
             }
-            const std::string array = std::format("kVariant{}{}", v, StageEnumerator(stage.stage));
+            const std::string array = std::format("kVariant{}{}", v, StageEnumerator(stage));
             header += std::format("inline constexpr std::uint32_t {}[] = {{", array);
             for (std::size_t w = 0; w < result.spirv.size(); w++) {
                 header += w % kWordsPerLine == 0 ? "\n    " : " ";
                 header += std::format("0x{:0{}x},", result.spirv[w], kWordHexDigits);
             }
             header += "\n};\n";
-            stageRows += std::format("    {{Runic::Renderer::ShaderStage::{}, {}}},\n",
-                                     StageEnumerator(stage.stage), array);
+            stageRows += std::format("    {{Runic::Renderer::ShaderStage::{}, {}}},\n", StageEnumerator(stage), array);
         }
         header += std::format("inline constexpr Runic::Renderer::BakedStage kVariant{}Stages[] = {{\n{}}};\n\n",
                               v, stageRows);

@@ -454,6 +454,8 @@ inline constexpr bool kNoIndices = false;
 // device names its pipeline cache file after the method and logs it.
 inline constexpr std::string_view kRenderingMethodForwardPlus = "forward_plus";
 inline constexpr std::string_view kRenderingMethodMobile = "mobile";
+// Godot's rendering drivers (OS::get_current_rendering_driver_name); Runic has Vulkan's.
+inline constexpr std::string_view kRenderingDriverVulkan = "vulkan";
 
 // What Godot's RenderingDevice reads from its project settings, its command line, the OS and the Engine singleton,
 // given by the program instead.
@@ -473,6 +475,8 @@ struct RenderDeviceSpec {
     std::filesystem::path pipelineCachePath;
     // Godot's OS::get_current_rendering_method.
     std::string renderingMethod = std::string(kRenderingMethodForwardPlus);
+    // Godot's OS::get_current_rendering_driver_name, which ShaderRD defines in every shader (RENDER_DRIVER_VULKAN).
+    std::string renderingDriver = std::string(kRenderingDriverVulkan);
     // Godot's Engine::is_editor_hint, which names the editor's own pipeline cache.
     bool editorHint = false;
     // Godot's --generate-spirv-debug-info.

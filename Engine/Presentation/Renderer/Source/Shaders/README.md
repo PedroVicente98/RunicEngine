@@ -13,9 +13,10 @@ The shader code (REN-2), derived from Godot's `servers/rendering` (the shading l
 | `ShaderTypes.hpp`, `.cpp` | The built-ins, render modes and stencil modes of every shader mode (a constant table). |
 | `ShaderWarnings.hpp`, `.cpp` | Warning codes, names, messages and flags. |
 | `ShaderCompiler.hpp`, `.cpp` | Godot's compiler: the syntax tree to GLSL, with a template's identifier actions. |
-| `ShaderTemplate.hpp`, `.cpp` | GLSL templates in Godot's `.glsl` format: sections, includes, markers, variants, `#line`s. |
+| `ShaderTemplate.hpp`, `.cpp` | The half of Godot's ShaderRD a build runs without a device (REN-6): `glsl_builders.py`'s sections and includes (`BuildRdShaderCode`), the stage templates cut at their markers and the code a variant gets, with its `#line`s; the bake tool and `ShaderRd` share it. |
+| `ShaderRd.hpp`, `.cpp` | Godot's `ShaderRD` whole (REN-6): a template's variants and groups, each version's shaders compiled as group tasks on the device's worker pool, placeholders for a group not enabled, the shader cache on disk in Godot's format, the native source code; `GeneratedShaderRd` stands for the classes Godot's build generates. |
 | `GlslCompiler.hpp`, `.cpp` | GLSL to SPIR-V through glslang, errors with their file and line. |
 | `ShaderIncludeDb.hpp`, `.cpp` | Godot's `ShaderIncludeDB` (REN-6): the built-in include files a shader's `#include` names, one registry per process. |
-| `MaterialShader.hpp`, `.cpp` | A material compiled at run time: preprocess, parse and translate, fill a template, compile. |
+| `MaterialShader.hpp`, `.cpp` | A material translated at run time: preprocess, parse and translate (the front half of Godot's `ShaderData::set_code`; `ShaderRd` compiles the result). |
 | `BakedShader.cpp` | `BakedShader::Find` and `Spec` (Public/BakedShader.hpp). |
 | [`BuiltIn/`](BuiltIn/README.md) | The built-in GLSL, baked at build time. |

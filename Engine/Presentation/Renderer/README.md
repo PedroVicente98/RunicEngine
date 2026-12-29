@@ -76,7 +76,8 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Shaders/ShaderTypes.hpp`, `.cpp` | `servers/rendering/shader_types.h`, `.cpp` |
 | `Source/Shaders/ShaderWarnings.hpp`, `.cpp` | `servers/rendering/shader_warnings.h`, `.cpp` |
 | `Source/Shaders/ShaderStrings.hpp`, `.cpp` | `core/string/ustring.h`, `.cpp` (the helpers the shader code calls) |
-| `Source/Shaders/ShaderTemplate.hpp`, `.cpp` | `servers/rendering/renderer_rd/shader_rd.h`, `.cpp` and `glsl_builders.py` |
+| `Source/Shaders/ShaderTemplate.hpp`, `.cpp` | `servers/rendering/renderer_rd/shader_rd.h`, `.cpp` (the stage templates: `_add_stage`, `_build_variant_code`, `_build_variant_stage_sources`) and `glsl_builders.py` (`include_file_in_rd_header`, `build_rd_header`) |
+| `Source/Shaders/ShaderRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/shader_rd.h`, `.cpp`, `servers/rendering/rendering_server_types.h` (`ShaderNativeSourceCode`) |
 | `Source/Shaders/GlslCompiler.hpp`, `.cpp` | `modules/glslang/register_types.cpp` |
 | `Source/Shaders/MaterialShader.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/material_storage.cpp` (`ShaderData::set_code`) |
 | `Source/Shaders/BuiltIn/blit.glsl` | `servers/rendering/renderer_rd/shaders/blit.glsl` (unchanged) |

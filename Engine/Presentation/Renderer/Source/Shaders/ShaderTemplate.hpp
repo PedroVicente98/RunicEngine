@@ -27,80 +27,134 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992),
-// servers/rendering/renderer_rd/shader_rd.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/shader_rd.h (StageTemplate, _add_stage, _build_variant_code), glsl_builders.py (include_file_in_rd_header, build_rd_header); rewritten in Runic types.
 #pragma once
 
-// A GLSL template in Godot's .glsl format and the code a variant or a material puts into it
-// (REN-2). Parse does what Godot does at build time in glsl_builders.py (split the #[vertex],
-// #[fragment] and #[compute] sections, include every #include "file" once per stage) and what
-// ShaderRD::_add_stage does (cut each stage at #VERSION_DEFINES, #GLOBALS, #MATERIAL_UNIFORMS and
-// #CODE : NAME). Build is ShaderRD::_build_variant_stage_sources: the GLSL of each stage, with
-// #line directives so that glslang's errors name the template file and line.
+// The half of Godot's shader templates that needs no device, which ShaderRd (Shaders/ShaderRd.hpp) runs when the
+// program runs and the bake tool (Bake/) when the Renderer builds:
+//
+// - BuildRdShaderCode is glsl_builders.py's include_file_in_rd_header and build_rd_header: a .glsl file's sections
+//   (#[vertex], #[fragment], #[compute] and the ray tracing stages #[raygen], #[any_hit], #[closest_hit], #[miss],
+//   #[intersection]), each with its #include files put in once per stage, and the code build_rd_header gives the
+//   ShaderRD class it generates. Godot does it when Godot builds; Runic when a file is used (the Renderer embeds its
+//   .glsl files), so a missing include fails then (Godot's build prints the error and goes on). Runic adds #line
+//   directives from each stage's #version on, so glslang's errors name the file (SourceNames' index) and its line.
+// - ShaderTemplate is ShaderRD's stage templates: AddStage is _add_stage (each stage cut at #VERSION_DEFINES,
+//   #GLOBALS, #MATERIAL_UNIFORMS and #CODE : NAME, and a built-in include file put in), BuildVariantCode is
+//   _build_variant_code, BuildStageSources the stages' loop of _build_variant_stage_sources.
 
 #include "RenderDeviceTypes.hpp"
 #include "Shaders/ShaderCommon.hpp"
 
+#include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Runic::Renderer::Detail {
 
-// What goes into the template's markers (Godot's ShaderRD version and its variant defines).
-struct TemplateCode {
-    std::string variantDefines;             // text at #VERSION_DEFINES ("#define USE_LAYER\n"...)
-    std::vector<std::string> customDefines; // more text there, each a line or several
-    std::string uniforms;        // at #MATERIAL_UNIFORMS (also defines MATERIAL_UNIFORMS_USED)
-    std::string vertexGlobals;   // at #GLOBALS in the vertex stage
-    std::string fragmentGlobals; // at #GLOBALS in the fragment stage
-    std::string computeGlobals;  // at #GLOBALS in the compute stage
-    std::map<std::string, std::string> code; // at #CODE : NAME, keyed by NAME in upper case
+// Godot's ShaderRD::StageType.
+enum StageType : std::uint8_t {
+    STAGE_TYPE_VERTEX,
+    STAGE_TYPE_FRAGMENT,
+    STAGE_TYPE_COMPUTE,
+    STAGE_TYPE_RAYGEN,
+    STAGE_TYPE_ANY_HIT,
+    STAGE_TYPE_CLOSEST_HIT,
+    STAGE_TYPE_MISS,
+    STAGE_TYPE_INTERSECTION,
+    STAGE_TYPE_MAX,
 };
 
-struct TemplateStageSource {
-    ShaderStage stage = ShaderStage::Vertex;
-    std::string glsl;
+// What glsl_builders.py's build_rd_header writes into the class it generates for a .glsl file: the class's name, the
+// setup function its constructor calls (setup, or setup_raytracing when the file has a ray tracing stage) and the code
+// of each stage it passes, none where Godot passes nullptr. setup takes the vertex, fragment and compute stages;
+// setup_raytracing the raygen, any hit, closest hit, miss and intersection stages.
+struct RdShaderCode {
+    std::string className;
+    bool raytracing = false;
+    std::array<std::optional<std::string>, STAGE_TYPE_MAX> stages;
+    // The files #line source numbers stand for (index = number): the file, then its includes as they were met.
+    std::vector<std::string> sourceNames;
+};
+
+// glsl_builders.py's include_file_in_rd_header on source, then build_rd_header. Includes resolve through loader; one
+// it cannot find fails with a diagnostic naming the including file and line.
+ShaderStatus BuildRdShaderCode(const ShaderSource &source, const ShaderIncludeLoader &loader, RdShaderCode &outCode,
+                               ShaderDiagnostic &outDiagnostic);
+
+// The code ShaderRD's _build_variant_code puts into a template besides the shader's defines: Godot's ShaderRD::Version
+// fields it reads (ShaderRd's Version adds its compile state to them).
+struct VersionCode {
+    std::string uniforms;
+    std::string vertexGlobals;
+    std::string computeGlobals;
+    std::string fragmentGlobals;
+    std::string raygenGlobals;
+    std::string anyHitGlobals;
+    std::string closestHitGlobals;
+    std::string missGlobals;
+    std::string intersectionGlobals;
+    // Keyed by the section's name in upper case. Godot's map keeps the order the code came in, which only orders
+    // the _CODE_USED defines; this one is sorted.
+    std::map<std::string, std::string> codeSections;
+    std::vector<std::string> customDefines;
+};
+
+// What _build_variant_code adds at #VERSION_DEFINES besides the version's code: ShaderRD's general defines, the
+// variant's define and OS::get_current_rendering_driver_name.
+struct VariantDefines {
+    std::string_view generalDefines;
+    std::string_view variantDefine;
+    std::string_view renderingDriverName;
 };
 
 class ShaderTemplate {
   public:
-    // Parses source; includes resolve through loader (each file once per stage). Fails with a
-    // diagnostic naming the file and line of a missing include, of text before the first section,
-    // or of a file with no section.
-    static ShaderStatus Parse(const ShaderSource &source, const ShaderIncludeLoader &loader,
-                              ShaderTemplate &outTemplate, ShaderDiagnostic &outDiagnostic);
+    struct StageTemplate {
+        struct Chunk {
+            enum Type : std::uint8_t {
+                TYPE_VERSION_DEFINES,
+                TYPE_MATERIAL_UNIFORMS,
+                TYPE_VERTEX_GLOBALS,
+                TYPE_FRAGMENT_GLOBALS,
+                TYPE_COMPUTE_GLOBALS,
+                TYPE_RAYGEN_GLOBALS,
+                TYPE_ANY_HIT_GLOBALS,
+                TYPE_CLOSEST_HIT_GLOBALS,
+                TYPE_MISS_GLOBALS,
+                TYPE_INTERSECTION_GLOBALS,
+                TYPE_CODE,
+                TYPE_TEXT
+            };
 
-    bool IsCompute() const { return m_Compute; }
-    // The GLSL of each stage (vertex then fragment, or compute) with this code in its markers.
-    std::vector<TemplateStageSource> Build(const TemplateCode &code) const;
-    // The files #line source numbers stand for (index = number): the template, then its includes.
-    const std::vector<std::string> &SourceNames() const { return m_SourceNames; }
-
-  private:
-    struct Chunk {
-        enum Type : std::uint8_t {
-            TYPE_VERSION_DEFINES,
-            TYPE_MATERIAL_UNIFORMS,
-            TYPE_GLOBALS,
-            TYPE_CODE,
-            TYPE_TEXT,
+            Type type = TYPE_TEXT;
+            std::string code;
+            std::string text;
         };
-        Type type = TYPE_TEXT;
-        std::string code; // TYPE_CODE: the section's NAME
-        std::string text; // TYPE_TEXT: the lines, with their #line directives
-    };
-    struct Stage {
-        ShaderStage stage = ShaderStage::Vertex;
         std::vector<Chunk> chunks;
     };
 
-    std::vector<Stage> m_Stages;
-    std::vector<std::string> m_SourceNames;
-    bool m_Compute = false;
+    // Godot's _add_stage: code cut into the stage's chunks.
+    void AddStage(std::string_view code, StageType stageType);
 
-    friend class ShaderTemplateParser;
+    // Godot's _build_variant_code: the stage's text with the defines and the version's code in its markers, appended
+    // to builder. Runic ends an inserted text that does not end its line, so a #line directive after it starts one.
+    void BuildVariantCode(std::string &builder, const VariantDefines &defines, const VersionCode &version,
+                          const StageTemplate &stageTemplate) const;
+
+    // The stages' loop of _build_variant_stage_sources: each stage of the pipeline type built, at its ShaderStage's
+    // index (kShaderStageCount texts, empty for a stage the type does not have).
+    std::vector<std::string> BuildStageSources(PipelineType pipelineType, const VariantDefines &defines,
+                                               const VersionCode &version) const;
+
+    const StageTemplate &GetStageTemplate(StageType stageType) const { return m_StageTemplates[stageType]; }
+
+  private:
+    StageTemplate m_StageTemplates[STAGE_TYPE_MAX];
 };
 
 } // namespace Runic::Renderer::Detail

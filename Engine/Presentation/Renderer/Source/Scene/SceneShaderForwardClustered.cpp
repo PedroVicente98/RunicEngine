@@ -394,9 +394,13 @@ SceneShaderForwardClustered::ShaderData::~ShaderData() {
             device.FreeRid(pipeline);
         }
     }
-    for (ShaderId &shader : shaders) {
-        FreeRidIfValid(device, shader); // its pipelines go with it
+    if (version.IsValid()) {
+        shaderRd.VersionFree(version); // its shaders, and their pipelines with them
     }
+}
+
+ShaderId SceneShaderForwardClustered::ShaderData::Shader(PipelineVersion pipelineVersion) const {
+    return shaderRd.VersionGetShader(version, pipelineVersion);
 }
 
 // uses_alpha_pass, negated: what Stage A draws.
@@ -432,7 +436,7 @@ RenderPipelineId SceneShaderForwardClustered::ShaderData::Pipeline(const Pipelin
     if (const auto found = m_Pipelines.find(key); found != m_Pipelines.end()) {
         return found->second;
     }
-    const ShaderId shader = shaders[key.version];
+    const ShaderId shader = Shader(key.version);
     PipelineRasterizationState rasterization;
     rasterization.cullMode = key.cull;
     rasterization.wireframe = wireframe || key.wireframe;
@@ -493,7 +497,7 @@ VertexFormatId SceneShaderForwardClustered::ShaderData::VertexFormat(PipelineVer
     surface.constantNormal = constantNormal;
     surface.constantUv = constantUv;
     surface.constantColor = constantColor;
-    const std::uint64_t mask = device.ShaderGetVertexInputAttributeMask(shaders[version]);
+    const std::uint64_t mask = device.ShaderGetVertexInputAttributeMask(Shader(version));
     std::vector<VertexAttribute> attributes;
     for (const VertexAttribute &attribute : MeshStorage::SurfaceAttributes(surface)) {
         if ((mask >> attribute.location) & 1u) {
@@ -508,7 +512,7 @@ VertexFormatId SceneShaderForwardClustered::ShaderData::VertexFormat(PipelineVer
 std::vector<BufferId>
 SceneShaderForwardClustered::ShaderData::VertexStreams(PipelineVersion version,
                                                        const MeshStorage::Surface &surface) const {
-    const std::uint64_t mask = device.ShaderGetVertexInputAttributeMask(shaders[version]);
+    const std::uint64_t mask = device.ShaderGetVertexInputAttributeMask(Shader(version));
     std::vector<BufferId> streams;
     const std::pair<std::uint32_t, BufferId> all[] = {{MeshStorage::kVertexLocation, surface.positions},
                                                       {MeshStorage::kNormalTangentLocation, surface.normalTangents},
@@ -573,7 +577,7 @@ bool SceneShaderForwardClustered::MaterialData::Update(const TextureStorage &tex
         }
         uniforms.push_back(texture);
     }
-    uniformSet = device.UniformSetCreate(uniforms, shader->shaders[PIPELINE_VERSION_COLOR_PASS], kMaterialUniformSet);
+    uniformSet = device.UniformSetCreate(uniforms, shader->Shader(PIPELINE_VERSION_COLOR_PASS), kMaterialUniformSet);
     dirty = !uniformSet;
     return static_cast<bool>(uniformSet);
 }
@@ -598,10 +602,16 @@ Core::Result<void> SceneShaderForwardClustered::Initialize(const TextureStorage 
     if (!source) {
         return Core::Fail("the scene shader's template is not embedded");
     }
+    // glsl_builders.py's part, then the ShaderRD class it generates (SceneForwardClusteredShaderRD), initialized with
+    // the variants and the defines every variant gets, as RenderForwardClustered does.
+    RdShaderCode code;
     ShaderDiagnostic diagnostic;
-    if (ShaderTemplate::Parse(*source, LoadSceneSource, m_Template, diagnostic) != ShaderStatus::Ok) {
+    if (BuildRdShaderCode(*source, LoadSceneSource, code, diagnostic) != ShaderStatus::Ok) {
         return Core::Fail("the scene shader's template: " + DiagnosticText(diagnostic));
     }
+    m_Shader = std::make_unique<GeneratedShaderRd>(m_Device, code);
+    m_Shader->Initialize(std::vector<std::string>(std::begin(kVariantDefines), std::end(kVariantDefines)),
+                         GeneralDefines());
 
     for (const NamedText &row : kRenames) {
         m_Actions.renames[row.name] = row.text;
@@ -647,7 +657,7 @@ Core::Result<void> SceneShaderForwardClustered::Initialize(const TextureStorage 
     transforms.uniformType = UniformType::StorageBuffer;
     transforms.AppendId(m_DefaultTransformsBuffer);
     m_DefaultTransformsSet = m_Device.UniformSetCreate(
-        SpanOfOne(transforms), m_DefaultShader->shaders[PIPELINE_VERSION_COLOR_PASS], kTransformsUniformSet);
+        SpanOfOne(transforms), m_DefaultShader->Shader(PIPELINE_VERSION_COLOR_PASS), kTransformsUniformSet);
     if (!m_DefaultTransformsSet) {
         return Core::Fail("the default transforms set");
     }
@@ -668,7 +678,7 @@ Core::Result<void> SceneShaderForwardClustered::Initialize(const TextureStorage 
 
 Core::Result<std::shared_ptr<SceneShaderForwardClustered::ShaderData>>
 SceneShaderForwardClustered::CreateShaderData(const MaterialShaderSource &source) {
-    auto data = std::make_shared<ShaderData>(m_Device);
+    auto data = std::make_shared<ShaderData>(m_Device, *m_Shader);
     ShaderData &d = *data;
     int alphaAntialiasingOff = 0;
     d.alphaAntialiasingMode = alphaAntialiasingOff;
@@ -783,20 +793,14 @@ SceneShaderForwardClustered::CreateShaderData(const MaterialShaderSource &source
     d.uboOffsets = translation.code.uniformOffsets;
     d.uboSize = translation.code.uniformTotalSize;
 
-    // ShaderRD's version_set_code, then a shader per variant.
-    const std::string general = GeneralDefines();
-    for (int version = 0; version < PIPELINE_VERSION_MAX; version++) {
-        MaterialShaderResult result;
-        if (BuildMaterialVariant(m_Template, translation.code, general + kVariantDefines[version], result) !=
-            ShaderStatus::Ok) {
-            return Core::Fail(std::format("{} ({} variant): {}", source.path, kVariantNames[version],
-                                          DiagnosticText(result.diagnostic)));
-        }
-        d.shaders[version] = m_Device.ShaderCreateFromSpirv(
-            result.SpirvStages(), std::format("{} ({})", source.path, kVariantNames[version]));
-        if (!d.shaders[version]) {
-            return Core::Fail(std::format("{}: the device refused its {} shader", source.path, kVariantNames[version]));
-        }
+    // ShaderRD's version_set_code; version_is_valid waits for every variant's compile.
+    d.version = m_Shader->VersionCreate();
+    m_Shader->VersionSetCode(d.version, translation.code.code, translation.code.uniforms,
+                             translation.code.stageGlobals[ShaderCompiler::STAGE_VERTEX],
+                             translation.code.stageGlobals[ShaderCompiler::STAGE_FRAGMENT], translation.code.defines);
+    if (!m_Shader->VersionIsValid(d.version)) {
+        return Core::Fail(
+            std::format("{}: the scene shader's variants did not compile (the log has the errors)", source.path));
     }
     return data;
 }

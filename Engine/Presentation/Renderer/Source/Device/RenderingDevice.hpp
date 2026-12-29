@@ -1516,6 +1516,12 @@ class RenderingDevice {
     void SetUniformSetCache(UniformSetCacheRd *cache) { m_UniformSetCache = cache; }
     UniformSetCacheRd *GetUniformSetCache() const { return m_UniformSetCache; }
 
+    // What the Renderer's other Godot code reads from Godot's singletons, as the program gave it to the device (D58):
+    // ShaderRD reads OS::get_current_rendering_driver_name and Engine::is_generate_spirv_debug_info_enabled (the spec)
+    // and runs its compiles on WorkerThreadPool (the device's worker pool; none runs them inline).
+    const RenderDeviceSpec &GetSpec() const { return m_Spec; }
+    Core::WorkerPool *GetWorkerPool() const { return m_WorkerPool; }
+
   private:
     std::uint64_t m_EngineFramesDrawn = 0;
     UniformSetCacheRd *m_UniformSetCache = nullptr;
