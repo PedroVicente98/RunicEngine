@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <format>
 
 namespace Runic::Renderer::Detail {
@@ -232,6 +233,57 @@ std::string Repeat(std::string_view text, int count) {
 std::string FloatToString(double value) { return std::format("{}", value); }
 
 std::string FloatToString(float value) { return std::format("{}", value); }
+
+std::string Rtos(double value) {
+    constexpr int kDefaultDecimals = 14;
+    constexpr double kAlignAbove = 10;
+    constexpr int kMaxDecimals = 32; // Godot's MAX_DECIMALS
+    if (std::isnan(value)) {
+        return "nan";
+    }
+
+    if (std::isinf(value)) {
+        if (std::signbit(value)) {
+            return "-inf";
+        } else {
+            return "inf";
+        }
+    }
+
+    int decimals = kDefaultDecimals;
+    const double absNum = std::abs(value);
+    if (absNum > kAlignAbove) {
+        // We want to align the digits to the above reasonable default, so we only
+        // need to subtract log10 for numbers with a positive power of ten.
+        decimals -= (int)std::floor(std::log10(absNum));
+    }
+    if (decimals > kMaxDecimals) {
+        decimals = kMaxDecimals;
+    }
+
+    // Godot's "%.<decimals>lf", or "%lf" (six decimals) when the number leaves none.
+    constexpr int kPrintfDefaultDecimals = 6;
+    std::string buf = std::format("{:.{}f}", value, decimals < 0 ? kPrintfDefaultDecimals : decimals);
+
+    // Destroy trailing zeroes, except one after period.
+    if (buf.find('.') != std::string::npos) {
+        std::size_t z = buf.size() - 1;
+        while (z > 0) {
+            if (buf[z] == '0') {
+                buf.erase(z);
+            } else if (buf[z] == '.') {
+                buf += '0';
+                break;
+            } else {
+                break;
+            }
+
+            z--;
+        }
+    }
+
+    return buf;
+}
 
 std::string ValidateFilename(std::string_view text) {
     static constexpr std::string_view kInvalidFilenameCharacters[] = {":",  "/", "\\", "?", "*",

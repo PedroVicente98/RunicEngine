@@ -573,7 +573,7 @@ RenderForwardClustered::~RenderForwardClustered() {
 
 Core::Result<void> RenderForwardClustered::Initialize() {
     Impl &d = *m_Impl;
-    const MaterialStorage::Samplers &samplers = m_Materials.DefaultSamplers();
+    const MaterialStorage::Samplers &samplers = m_Materials.SamplersRdGetDefault();
 
     VogelDisk(d.directionalPenumbraKernel.data(), kDirectionalPenumbraSamples);
     VogelDisk(d.directionalSoftKernel.data(), kDirectionalSoftSamples);
@@ -676,10 +676,11 @@ Core::Result<void> RenderForwardClustered::Initialize() {
             TextureUniform(kBaseDecalAtlasSrgb, white),
             BufferUniform(kBaseDecals, UniformType::StorageBuffer, d.emptyStorage),
             BufferUniform(kBaseGlobalShaderUniforms, UniformType::StorageBuffer,
-                          m_Materials.GlobalShaderUniformBuffer()),
+                          m_Materials.GlobalShaderUniformsGetStorageBuffer()),
             BufferUniform(kBaseSdfgi, UniformType::UniformBuffer, d.sdfgiUbo),
             SamplerUniform(kBaseLinearMipmapSampler,
-                           samplers.Get(MaterialStorage::FILTER_LINEAR_WITH_MIPMAPS, MaterialStorage::REPEAT_DISABLED)),
+                           samplers.GetSampler(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS,
+                                               RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED)),
             TextureUniform(kBaseBestFitNormal, white), // read by the normal-roughness pass only (REN-6)
             TextureUniform(kBaseDfg, d.dfg),
             TextureUniform(kBaseLtcLut1, white), // area lights only (REN-6); 4.8: a texture, not a sampler
@@ -701,9 +702,10 @@ Core::Result<void> RenderForwardClustered::Initialize() {
         if (!d.tonemapShader) {
             return Core::Fail("the tonemapper's shader");
         }
-        const SamplerId linearClamp = samplers.Get(MaterialStorage::FILTER_LINEAR, MaterialStorage::REPEAT_DISABLED);
-        const SamplerId linearMipmapClamp =
-            samplers.Get(MaterialStorage::FILTER_LINEAR_WITH_MIPMAPS, MaterialStorage::REPEAT_DISABLED);
+        const SamplerId linearClamp =
+            samplers.GetSampler(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+        const SamplerId linearMipmapClamp = samplers.GetSampler(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS,
+                                                                RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
         const Uniform exposure = SamplerTextureUniform(
             kFirstBinding, linearClamp, m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_WHITE));
         d.tonemapSets[kTonemapExposureSet] =
@@ -755,10 +757,11 @@ RenderForwardClustered::RenderBuffers *RenderForwardClustered::BuffersFor(Core::
         m_Device.SetResourceName(buffers.depth, kSceneDepthName);
         buffers.depthFramebuffer = m_Device.FramebufferCreate({buffers.depth});
         buffers.colorFramebuffer = m_Device.FramebufferCreate({buffers.color, buffers.depth});
-        const Uniform source = SamplerTextureUniform(
-            kFirstBinding,
-            m_Materials.DefaultSamplers().Get(MaterialStorage::FILTER_LINEAR, MaterialStorage::REPEAT_DISABLED),
-            buffers.color);
+        const Uniform source =
+            SamplerTextureUniform(kFirstBinding,
+                                  m_Materials.SamplersRdGetDefault().GetSampler(
+                                      RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED),
+                                  buffers.color);
         buffers.tonemapSource = m_Device.UniformSetCreate(SpanOfOne(source), d.tonemapShader, kTonemapSourceSet);
     }
     if (!buffers.depthFramebuffer || !buffers.colorFramebuffer || !buffers.tonemapSource) {
@@ -997,9 +1000,9 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
     // _setup_render_pass_uniform_set.
     const TextureId black = m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
     const TextureId depthDefault = m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_DEPTH);
-    const MaterialStorage::Samplers &samplers = m_Materials.DefaultSamplers();
-    const SamplerId linearMipmapClamp =
-        samplers.Get(MaterialStorage::FILTER_LINEAR_WITH_MIPMAPS, MaterialStorage::REPEAT_DISABLED);
+    const MaterialStorage::Samplers &samplers = m_Materials.SamplersRdGetDefault();
+    const SamplerId linearMipmapClamp = samplers.GetSampler(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS,
+                                                            RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
     std::vector<Uniform> uniforms = {
         BufferUniform(kPassSceneData, UniformType::UniformBuffer, pass.sceneUbo),
         BufferUniform(kPassImplementation, UniformType::UniformBuffer, pass.implementationUbo),
@@ -1052,10 +1055,9 @@ void RenderForwardClustered::DrawList(const Pass &pass, const std::vector<Render
     Impl &d = *m_Impl;
     for (std::size_t i = first; i < first + count; i++) {
         const RenderSurface &element = surfaces[i];
-        SceneShader::ShaderData &shader = *element.material->shader;
-        if (!element.material->Update(m_Textures)) {
-            continue;
-        }
+        // The material storage updated the queued materials before the frame (Godot's
+        // Utilities::update_dirty_resources); the cull gave a material whose shader compiled (else the default).
+        SceneShader::ShaderData &shader = *element.material->shaderData;
         bool mirror = element.mirror;
         if (reverseCull) {
             mirror = !mirror;
@@ -1125,7 +1127,7 @@ void RenderForwardClustered::Render(const RenderData &data, Core::Rid renderTarg
     if (overdraw) {
         alpha.insert(alpha.end(), data.opaque.begin(), data.opaque.end());
         for (RenderSurface &element : alpha) {
-            element.material = &m_SceneShader.OverdrawMaterial();
+            element.material = m_SceneShader.OverdrawMaterial();
         }
     }
     // sort_by_reverse_depth_and_priority: by priority, then the farthest first.

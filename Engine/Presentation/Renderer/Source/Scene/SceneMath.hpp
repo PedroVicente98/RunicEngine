@@ -39,6 +39,7 @@
 // Math::Mat4 with the same columns. These belong in Math when another module needs them (reported
 // in ARCHITECTURE.md); REN-3 keeps them private to the Renderer.
 
+#include "Color.hpp"
 #include "Frustum.hpp"
 #include "Math.hpp"
 #include "Rect.hpp"
@@ -189,15 +190,8 @@ inline Math::Vec2 OctahedronTangentEncode(const Math::Vec3 &tangent, float sign)
     return res;
 }
 
-// Color::srgb_to_linear on one channel, in Godot's arithmetic: the offset's sum and scale in double, the power in
-// float.
-inline float SrgbToLinear(float c) {
-    constexpr float kLinearLimit = 0.04045f;
-    constexpr float kLinearSlope = 1.0f / 12.92f;
-    constexpr double kOffset = 0.055;
-    constexpr float kGamma = 2.4f;
-    return c < kLinearLimit ? c * kLinearSlope : std::pow(float((c + kOffset) * (1.0 / (1.0 + kOffset))), kGamma);
-}
+// Color::srgb_to_linear on one channel, in Godot's arithmetic (Color.hpp).
+inline float SrgbToLinear(float c) { return Color::SrgbToLinear(c); }
 
 inline Math::Vec3 SrgbToLinear(const Math::Vec3 &c) {
     return {SrgbToLinear(c.x), SrgbToLinear(c.y), SrgbToLinear(c.z)};
@@ -234,6 +228,16 @@ inline void StoreTransform(const Math::Mat4 &m, float *out) {
     out[kOrigin + 3] = 1.0f;
 }
 
+// store_basis_3x4: a basis as three padded columns (Godot writes it as store_transform_3x3 does).
+inline void StoreBasis3x4(const Math::Mat3 &m, float *out) {
+    for (int c = 0; c < kBasisSize; c++) {
+        out[c * kMatrixSize + 0] = m[c][0];
+        out[c * kMatrixSize + 1] = m[c][1];
+        out[c * kMatrixSize + 2] = m[c][2];
+        out[c * kMatrixSize + 3] = 0.0f;
+    }
+}
+
 // store_transform_3x3: a basis as three padded columns.
 inline void StoreTransform3x3(const Math::Mat3 &m, float *out) {
     for (int c = 0; c < kBasisSize; c++) {
@@ -252,6 +256,14 @@ inline void StoreTransformTransposed3x4(const Math::Mat4 &m, float *out) {
         out[r * kMatrixSize + 1] = m[1][r];
         out[r * kMatrixSize + 2] = m[2][r];
         out[r * kMatrixSize + 3] = m[3][r];
+    }
+}
+
+// store_soft_shadow_kernel: a shadow kernel's 128 floats (32 vec4s), as they are.
+inline constexpr int kSoftShadowKernelFloats = 128;
+inline void StoreSoftShadowKernel(const float *kernel, float *out) {
+    for (int i = 0; i < kSoftShadowKernelFloats; i++) {
+        out[i] = kernel[i];
     }
 }
 

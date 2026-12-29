@@ -67,10 +67,10 @@ void fragment() {
 }
 )";
 constexpr const char *kAlbedoParameter = "albedo";
-constexpr Vec4 kCubeColor{0.85f, 0.45f, 0.2f, 1.0f};
-constexpr Vec4 kGroundColor{0.35f, 0.38f, 0.42f, 1.0f};
+constexpr Color kCubeColor{0.85f, 0.45f, 0.2f, 1.0f};
+constexpr Color kGroundColor{0.35f, 0.38f, 0.42f, 1.0f};
 // Slice 12: cooked meshes have no material of their own yet (textures wait for the Renderer's formats): one stone grey.
-constexpr Vec4 kCookedColor{0.55f, 0.53f, 0.5f, 1.0f};
+constexpr Color kCookedColor{0.55f, 0.53f, 0.5f, 1.0f};
 
 // The scene: a cube of side 1 standing on a plane of 12 by 12 metres.
 constexpr float kCubeHalf = 0.5f;

@@ -1,5 +1,6 @@
+#pragma once
 /**************************************************************************/
-/*  material_storage.cpp                                                  */
+/*  instance_uniforms.h                                                   */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -27,47 +28,64 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/storage_rd/material_storage.cpp; rewritten in Runic types.
-#pragma once
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/instance_uniforms.h; rewritten in Runic types.
 
-// A material shader translated at run time (REN-2): code in Godot's shading language ("shader_type spatial; void
-// fragment() { ALBEDO = ...; }") preprocessed (its #include files through a loader), parsed and translated to GLSL by
-// ShaderCompiler with a template's identifier actions: the front half of Godot's ShaderData::set_code. A shader that
-// does not parse reports the file and line of its first error. The back half is ShaderRD's (Shaders/ShaderRd.hpp):
-// version_set_code puts the translation into the template, version_get_shader compiles each variant (REN-6).
+// Godot's InstanceUniforms: an instance's shader uniforms (`instance uniform`), which its materials export, and its
+// slots in the material storage's global buffer. Godot reaches the material storage through its singleton
+// (RSG::material_storage); the calls that use it are given the storage here (no singletons, D109). Godot's StringName
+// is a std::string, its Variant the typed shader value and its HashMap a std::unordered_map. Contract:
+// ARCHITECTURE.md.
 
-#include "RenderDeviceTypes.hpp"
-#include "Shaders/ShaderCommon.hpp"
-#include "Shaders/ShaderCompiler.hpp"
+#include "Rid.hpp"
+#include "ShaderValue.hpp"
+#include "Shaders/PropertyInfo.hpp"
+#include "Storage/RendererMaterialStorage.hpp"
 
 #include <cstdint>
-#include <list>
 #include <string>
-#include <string_view>
 #include <unordered_map>
 #include <vector>
 
 namespace Runic::Renderer::Detail {
 
-struct MaterialShaderSpec {
-    ShaderMode mode = SHADER_SPATIAL; // must match the code's shader_type
-    ShaderSource source;              // the material's file (path for diagnostics) and code
-    ShaderIncludeLoader includes;     // resolves the code's #include directives
-    ShaderCompiler::DefaultIdentifierActions actions;
-};
+class InstanceUniforms {
+  public:
+    void Free(RendererMaterialStorage &materialStorage, Core::Rid self);
 
-// A material's code translated, before any template: the GLSL pieces, its uniforms by name, the
-// parser's warnings; on failure the diagnostic.
-struct MaterialShaderTranslation {
-    ShaderCompiler::GeneratedCode code;
-    std::unordered_map<std::string, ShaderLanguage::ShaderNode::Uniform> uniforms;
-    std::list<ShaderWarning> warnings;
-    ShaderDiagnostic diagnostic;
-};
+    void MaterialsStart();
+    void MaterialsAppend(RendererMaterialStorage &materialStorage, Core::Rid material);
+    // Assign location() to instance offset if materials_finish returns true.
+    bool MaterialsFinish(RendererMaterialStorage &materialStorage, Core::Rid self);
 
-// Preprocess, check the shader_type, parse and translate with spec.actions. actions carries the caller's render-mode
-// and usage pointers (Godot's ShaderData fills them); its entry points and uniforms are set here.
-ShaderStatus TranslateMaterialShader(const MaterialShaderSpec &spec, ShaderCompiler::IdentifierActions &actions,
-                                     MaterialShaderTranslation &outTranslation);
+    ShaderValue Get(const std::string &name) const;
+    void Set(RendererMaterialStorage &materialStorage, Core::Rid self, const std::string &name,
+             const ShaderValue &value);
+    ShaderValue GetDefault(const std::string &name) const;
+    void GetPropertyList(std::vector<PropertyInfo> &parameters) const;
+
+    std::int32_t Location() const { return m_Location; }
+    bool IsAllocated() const { return m_Location != kUnallocated; }
+
+  private:
+    // No slots in the global buffer, and an item no material exports (yet).
+    static constexpr std::int32_t kUnallocated = -1;
+    static constexpr std::int32_t kNoIndex = -1;
+
+    struct Item {
+        std::int32_t index = kNoIndex;
+        std::int32_t flags = 0;
+        ShaderValue value;
+        ShaderValue defaultValue;
+        PropertyInfo info;
+
+        bool IsValid() const { return index != kNoIndex; }
+    };
+
+    std::int32_t m_Location = kUnallocated;
+    std::unordered_map<std::string, Item> m_Parameters;
+
+    void InitParam(Item &item, const RendererMaterialStorage::InstanceShaderParam &param) const;
+    void InvalidateItems();
+};
 
 } // namespace Runic::Renderer::Detail

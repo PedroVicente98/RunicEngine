@@ -736,6 +736,15 @@ void RenderGraph::AddCommandToGraph(ResourceTracker **resourceTrackers, Resource
             // Add to the command the stages the tracker was used on in the previous frame.
             command->previousStages = command->previousStages | searchTracker->previousFrameStages;
             searchTracker->previousFrameStages = PipelineStages::None;
+
+            // Runic (REN-6, P54): a slice took its parent's previous-frame stages, but the parent keeps the access it
+            // recorded in that frame, and a later barrier of the whole texture this frame would name that access
+            // without its stages (Godot 4.8 does: a drawable texture blitted, read back, blitted and read back again
+            // waits on a transfer read from the copy stage it no longer names). The access is unknown from here, so
+            // the barrier takes Godot's own failsafe for an unknown access across slices (the generic memory write).
+            if (resourceHasParent) {
+                searchTracker->usageAccess = BarrierAccess::None;
+            }
         }
 
         if (differentUsage) {

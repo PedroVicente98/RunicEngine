@@ -34,13 +34,20 @@
 #include "Device/ErrorChecks.hpp"
 #include "HalfFloat.hpp"
 #include "ImageCodecs/ImageDecompressors.hpp"
+#include "Log.hpp"
 #include "Scene/SceneMath.hpp"
+#include "Shaders/SceneShaderSources.hpp"
+#include "Shaders/ShaderStrings.hpp"
 #include "Storage/FramebufferCacheRd.hpp"
+#include "Storage/MaterialStorage.hpp"
 #include "Storage/RenderSceneBuffersRd.hpp"
+#include "Storage/UniformSetCacheRd.hpp"
 
 #include <algorithm>
 #include <cstring>
 #include <format>
+#include <iterator>
+#include <numbers>
 #include <string>
 #include <utility>
 
@@ -49,6 +56,78 @@ namespace Runic::Renderer::Detail {
 namespace {
 
 constexpr std::string_view kErrorArea = "texture storage";
+
+// The texture blit shader (_tex_blit_shader_initialize): its file among the embedded scene shader files, its variants
+// (one per number of outputs) and its compiler's identifier actions, Godot's, kept as data (the named-values rule's
+// data-table case); PI, TAU and E are renamed to their values as String::num prints them (Rtos).
+constexpr std::string_view kTexBlitShaderPath = "tex_blit.glsl";
+constexpr const char *kTexBlitModes[] = {
+    "",                                                                  // Only 1 Output
+    "\n#define USE_OUTPUT1\n",                                           // 2 Outputs
+    "\n#define USE_OUTPUT1\n#define USE_OUTPUT2\n",                      // 3 Outputs
+    "\n#define USE_OUTPUT1\n#define USE_OUTPUT2\n#define USE_OUTPUT3\n", // 4 Outputs
+};
+struct TexBlitRename {
+    const char *name;
+    const char *text;
+};
+struct TexBlitConstant {
+    const char *name;
+    double value;
+};
+constexpr TexBlitRename kTexBlitTimeRename = {"TIME", "data.time"};
+constexpr TexBlitConstant kTexBlitConstants[] = {
+    {"PI", std::numbers::pi},
+    {"TAU", 2 * std::numbers::pi},
+    {"E", std::numbers::e},
+};
+constexpr TexBlitRename kTexBlitRenames[] = {
+    {"FRAGCOORD", "gl_FragCoord"}, {"UV", "uv"},         {"MODULATE", "data.modulate"}, {"COLOR0", "color0"},
+    {"COLOR1", "color1"},          {"COLOR2", "color2"}, {"COLOR3", "color3"},
+};
+constexpr const char *kTexBlitBaseUniformString = "material.";
+constexpr int kTexBlitBaseTextureBindingIndex = 1;
+constexpr const char *kTexBlitGlobalBufferArrayVariable = "global_shader_uniforms.data";
+
+// Godot's default Texture Blit shader.
+constexpr std::string_view kDefaultTexBlitShaderCode = R"(
+// Default Texture Blit shader.
+
+shader_type texture_blit;
+render_mode blend_mix;
+
+uniform sampler2D source_texture0 : hint_blit_source0;
+uniform sampler2D source_texture1 : hint_blit_source1;
+uniform sampler2D source_texture2 : hint_blit_source2;
+uniform sampler2D source_texture3 : hint_blit_source3;
+
+void blit() {
+	// Copies from each whole source texture to a rect on each output texture.
+	COLOR0 = texture(source_texture0, UV) * MODULATE;
+	COLOR1 = texture(source_texture1, UV) * MODULATE;
+	COLOR2 = texture(source_texture2, UV) * MODULATE;
+	COLOR3 = texture(source_texture3, UV) * MODULATE;
+}
+)";
+
+// canvas_texture_get_info: a canvas texture without a diffuse texture is one pixel (the white default's).
+constexpr int kNoDiffuseSize = 1;
+
+// texture_drawable_blit_rect: a blit writes one to four textures (and reads as many), each count with its variant,
+// framebuffer and pipeline; the global shader uniforms' binding, after the four source textures'; the quad's six
+// vertices, which the vertex shader makes (no index array); its GPU label; the compositor's time before it gives one.
+constexpr int kTexBlitMaxTextures = 4;
+constexpr std::size_t kOneTexture = 1;
+constexpr std::size_t kTwoTextures = 2;
+constexpr std::size_t kThreeTextures = 3;
+constexpr std::size_t kFourTextures = 4;
+constexpr std::uint32_t kTexBlitGlobalShaderUniformsBinding = 4;
+constexpr bool kNoIndexArray = false;
+constexpr std::uint32_t kQuadVertices = 6;
+constexpr bool kNoWireframe = false;
+constexpr std::string_view kBlitRectLabel = "Blit Rect";
+constexpr float kCompositorStartTime = 0.0f;
+constexpr int kClearedByte = 0;
 
 // Godot's default textures: 4 x 4 pixels of RGBA8 (4 x 4 x 4 in 3D), a cubemap's six faces one layer each.
 constexpr std::uint32_t kDefaultTextureSide = 4;
@@ -796,6 +875,84 @@ TextureStorage::~TextureStorage() {
     }
 }
 
+void TextureStorage::TexBlitShaderInitialize(RenderDevice &device, MaterialStorage &materialStorage) {
+    m_MaterialStorage = &materialStorage;
+    MaterialStorage *materialStorageRef = m_MaterialStorage;
+
+    {
+        // glsl_builders.py's part: tex_blit.glsl's ShaderRD (Godot's generated TexBlitShaderRD), built from its
+        // embedded file.
+        const std::optional<ShaderSource> source = LoadSceneShaderSource(kTexBlitShaderPath, {});
+        RUNIC_ERR_FAIL_COND_MSG(!source, "The texture blit shader is not embedded.");
+        RdShaderCode code;
+        ShaderDiagnostic diagnostic;
+        RUNIC_ERR_FAIL_COND_MSG(
+            BuildRdShaderCode(*source, LoadSceneShaderSource, code, diagnostic) != ShaderStatus::Ok,
+            std::format("The texture blit shader: {}:{}: {}", diagnostic.file, diagnostic.line, diagnostic.message));
+        m_TexBlitShader.shader = std::make_unique<GeneratedShaderRd>(device, code);
+
+        std::vector<std::string> texBlitModes(std::begin(kTexBlitModes), std::end(kTexBlitModes));
+        std::string globalDefines;
+        globalDefines +=
+            std::format("\n#define SAMPLERS_BINDING_FIRST_INDEX {}\n", BLIT_TEXTURE_SAMPLERS_BINDING_FIRST_INDEX);
+        m_TexBlitShader.shader->Initialize(texBlitModes, globalDefines);
+    }
+    materialStorageRef->ShaderSetDataRequestFunction(MaterialStorage::SHADER_TYPE_TEXTURE_BLIT, [materialStorageRef]() {
+        return materialStorageRef->CreateTexBlitShaderFunc();
+    });
+    materialStorageRef->MaterialSetDataRequestFunction(MaterialStorage::SHADER_TYPE_TEXTURE_BLIT,
+                                                       [materialStorageRef](MaterialStorage::ShaderData *shader) {
+                                                           return materialStorageRef->CreateTexBlitMaterialFunc(shader);
+                                                       });
+
+    {
+        // Setup TextureBlit compiler
+        ShaderCompiler::DefaultIdentifierActions actions;
+
+        actions.renames[kTexBlitTimeRename.name] = kTexBlitTimeRename.text;
+        for (const TexBlitConstant &constant : kTexBlitConstants) {
+            actions.renames[constant.name] = Rtos(constant.value);
+        }
+
+        for (const TexBlitRename &rename : kTexBlitRenames) {
+            actions.renames[rename.name] = rename.text;
+        }
+
+        actions.baseUniformString = kTexBlitBaseUniformString;
+        actions.baseTextureBindingIndex = kTexBlitBaseTextureBindingIndex;
+        actions.textureLayoutSet = int(kTexBlitMaterialSet);
+        actions.globalBufferArrayVariable = kTexBlitGlobalBufferArrayVariable;
+
+        m_TexBlitShader.compiler.Initialize(actions);
+        // Runic: the compiler reads the global shader uniforms' types from the material storage (D110).
+        m_TexBlitShader.compiler.SetMaterialStorage(materialStorageRef);
+    }
+
+    {
+        // default material and shader for Texture Blit shader
+        m_TexBlitShader.defaultShader = materialStorageRef->ShaderAllocate();
+        materialStorageRef->ShaderInitialize(m_TexBlitShader.defaultShader);
+        materialStorageRef->ShaderSetCode(m_TexBlitShader.defaultShader, std::string(kDefaultTexBlitShaderCode));
+        m_TexBlitShader.defaultMaterial = materialStorageRef->MaterialAllocate();
+        materialStorageRef->MaterialInitialize(m_TexBlitShader.defaultMaterial);
+        materialStorageRef->MaterialSetShader(m_TexBlitShader.defaultMaterial, m_TexBlitShader.defaultShader);
+    }
+
+    m_TexBlitShader.initialized = true;
+}
+
+// Has to be a separate call from TextureStorage destruction due to interacting with Material Storage
+void TextureStorage::TexBlitShaderFree() {
+    if (m_TexBlitShader.initialized) {
+        MaterialStorage *materialStorage = m_MaterialStorage;
+
+        // Godot's print_verbose: the debug level here.
+        RUNIC_LOG_DEBUG("RUNIC: texture storage: Freeing Default Tex_Blit Shader");
+        materialStorage->MaterialFree(m_TexBlitShader.defaultMaterial);
+        materialStorage->ShaderFree(m_TexBlitShader.defaultShader);
+    }
+}
+
 bool TextureStorage::Free(Core::Rid rid) {
     if (OwnsTexture(rid)) {
         TextureFree(rid);
@@ -864,7 +1021,100 @@ void TextureStorage::CanvasTextureSetTextureRepeat(Core::Rid canvasTexture, RSE:
     ct->textureRepeat = repeat;
 }
 
-// Godot's canvas_texture_get_info picks the sampler from the material storage: it comes with it (part 5).
+TextureStorage::CanvasTextureInfo TextureStorage::CanvasTextureGetInfo(Core::Rid texture,
+                                                                       RSE::CanvasItemTextureFilter baseFilter,
+                                                                       RSE::CanvasItemTextureRepeat baseRepeat,
+                                                                       bool useSrgb, bool textureIsData) {
+    MaterialStorage *materialStorage = m_MaterialStorage;
+    // Runic: Godot's material storage singleton always exists; this one is given by TexBlitShaderInitialize.
+    RUNIC_ERR_FAIL_NULL_V(materialStorage, CanvasTextureInfo());
+
+    CanvasTexture *ct = nullptr;
+    Texture *t = GetTexture(texture);
+
+    if (t) {
+        // regular texture
+        if (!t->canvasTexture) {
+            t->canvasTexture = new CanvasTexture;
+            t->canvasTexture->diffuse = texture;
+        }
+
+        ct = t->canvasTexture;
+        if (t->renderTarget) {
+            t->renderTarget->wasUsed = true;
+        }
+    } else {
+        ct = m_CanvasTextureOwner.GetOrNull(texture);
+    }
+
+    if (!ct) {
+        return CanvasTextureInfo(); // invalid texture RID
+    }
+
+    RSE::CanvasItemTextureFilter filter =
+        ct->textureFilter != RSE::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT ? ct->textureFilter : baseFilter;
+    RUNIC_ERR_FAIL_COND_V(filter == RSE::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT, CanvasTextureInfo());
+
+    RSE::CanvasItemTextureRepeat repeat =
+        ct->textureRepeat != RSE::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT ? ct->textureRepeat : baseRepeat;
+    RUNIC_ERR_FAIL_COND_V(repeat == RSE::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT, CanvasTextureInfo());
+
+    CanvasTextureCache &ctc = ct->infoCache[int(useSrgb)];
+    if (!m_Device.TextureIsValid(ctc.diffuse) || !m_Device.TextureIsValid(ctc.normal) ||
+        !m_Device.TextureIsValid(ctc.specular)) {
+        { // diffuse
+            t = GetTexture(ct->diffuse);
+            if (!t) {
+                ctc.diffuse = TextureRdGetDefault(DEFAULT_RD_TEXTURE_WHITE);
+                ct->sizeCache = Math::IVec2(kNoDiffuseSize, kNoDiffuseSize);
+            } else {
+                ctc.diffuse = t->rdTextureSrgb.IsValid() && useSrgb && !textureIsData ? t->rdTextureSrgb : t->rdTexture;
+                ct->sizeCache = Math::IVec2(t->width2d, t->height2d);
+                if (t->renderTarget) {
+                    t->renderTarget->wasUsed = true;
+                }
+            }
+        }
+        { // normal
+            t = GetTexture(ct->normalMap);
+            if (!t) {
+                ctc.normal = TextureRdGetDefault(DEFAULT_RD_TEXTURE_NORMAL);
+                ct->useNormalCache = false;
+            } else {
+                ctc.normal = t->rdTexture;
+                ct->useNormalCache = true;
+                if (t->renderTarget) {
+                    t->renderTarget->wasUsed = true;
+                }
+            }
+        }
+        { // specular
+            t = GetTexture(ct->specular);
+            if (!t) {
+                ctc.specular = TextureRdGetDefault(DEFAULT_RD_TEXTURE_WHITE);
+                ct->useSpecularCache = false;
+            } else {
+                ctc.specular = t->rdTexture;
+                ct->useSpecularCache = true;
+                if (t->renderTarget) {
+                    t->renderTarget->wasUsed = true;
+                }
+            }
+        }
+    }
+
+    CanvasTextureInfo res;
+    res.diffuse = ctc.diffuse;
+    res.normal = ctc.normal;
+    res.specular = ctc.specular;
+    res.sampler = materialStorage->SamplerRdGetDefault(filter, repeat);
+    res.size = ct->sizeCache;
+    res.specularColor = ct->specularColor;
+    res.useNormal = ct->useNormalCache;
+    res.useSpecular = ct->useSpecularCache;
+
+    return res;
+}
 
 void TextureStorage::CanvasTextureSetInvalidationCallback(Core::Rid canvasTexture, InvalidationCallback callback,
                                                           void *userdata) {
@@ -1692,8 +1942,169 @@ void TextureStorage::TextureProxyUpdate(Core::Rid texture, Core::Rid proxyTo) {
     }
 }
 
-// Godot's texture_drawable_blit_rect needs the texture blit shader and material, which come with the material storage
-// (part 5).
+void TextureStorage::TextureDrawableBlitRect(std::span<const Core::Rid> textures, const Math::Rect2i &rect,
+                                             Core::Rid material, const Math::Vec4 &modulate,
+                                             std::span<const Core::Rid> sourceTextures, int toMipmap) {
+    RUNIC_ERR_FAIL_COND_MSG(!m_TexBlitShader.initialized, "Texture Blit shader & materials not yet initialized.");
+    RUNIC_ERR_FAIL_COND_MSG(textures.empty() || sourceTextures.empty(),
+                            "Blit Rect texture output and source arrays must contain at least 1 texture.");
+    // Runic: Godot's UniformSetCacheRD singleton always exists; this one registers with the device (D62).
+    UniformSetCacheRd *uniformSetCache = m_Device.GetUniformSetCache();
+    RUNIC_ERR_FAIL_NULL(uniformSetCache);
+    const TextureId defaultTexRid = TextureRdGetDefault(DEFAULT_RD_TEXTURE_WHITE);
+    MaterialStorage *materialStorage = m_MaterialStorage;
+
+    MaterialStorage::TexBlitMaterialData *m = static_cast<MaterialStorage::TexBlitMaterialData *>(
+        materialStorage->MaterialGetData(material, MaterialStorage::SHADER_TYPE_TEXTURE_BLIT));
+    if (!m) {
+        m = static_cast<MaterialStorage::TexBlitMaterialData *>(materialStorage->MaterialGetData(
+            m_TexBlitShader.defaultMaterial, MaterialStorage::SHADER_TYPE_TEXTURE_BLIT));
+    }
+    // GUARDRAIL:: p_material MUST BE ShaderType TextureBlit
+    RUNIC_ERR_FAIL_NULL(m);
+
+    MaterialStorage::TexBlitShaderData *shaderData = m->shaderData;
+    RUNIC_ERR_FAIL_NULL(shaderData);
+    materialStorage->UpdateQueuedMaterials();
+    ShaderId shaderRD = m_TexBlitShader.shader->VersionGetShader(shaderData->version, int(sourceTextures.size()) - 1);
+
+    TextureId tarTextures[kTexBlitMaxTextures];
+    Texture *srcTextures[kTexBlitMaxTextures];
+
+    UniformSetId uniformTextureSet;
+    int srgbMask = 0;
+    const int srgbMaskArray[kTexBlitMaxTextures] = {1, 2, 4, 8};
+    std::vector<Uniform> uniforms;
+
+    int i = 0;
+    while (i < kTexBlitMaxTextures) {
+        // Load Target Textures
+        if (i < int(textures.size())) {
+            Texture *tex = GetTexture(textures[i]);
+            RUNIC_ERR_FAIL_NULL_MSG(tex, "Drawable Texture target cannot be null.");
+            RUNIC_ERR_FAIL_COND_MSG(toMipmap >= tex->mipmaps || toMipmap >= int(tex->cachedRdSlices.size()),
+                                    std::format("Drawable Texture Target does not have mipmap level {}.", toMipmap));
+            if (i > 0) {
+                RUNIC_ERR_FAIL_COND_MSG(Texture2dGetSize(textures[i - 1]) != Texture2dGetSize(textures[i]),
+                                        "All Blit_Rect output textures must be same size.");
+            }
+            srgbMask += tex->drawableType == RSE::TEXTURE_DRAWABLE_FORMAT_RGBA8_SRGB ? srgbMaskArray[i] : 0;
+            tarTextures[i] = tex->cachedRdSlices[toMipmap];
+        }
+
+        // Load and bind source textures, load default Black if source is bad.
+        Uniform u;
+        u.uniformType = UniformType::Texture;
+        u.binding = i;
+        if (i < int(sourceTextures.size())) {
+            srcTextures[i] = GetTexture(sourceTextures[i]);
+            if (!srcTextures[i]) {
+                u.AppendId(defaultTexRid);
+            } else {
+                u.AppendId(srcTextures[i]->rdTexture);
+            }
+        } else {
+            u.AppendId(defaultTexRid);
+        }
+        uniforms.push_back(u);
+
+        i += 1;
+    }
+
+    {
+        Uniform u;
+        u.uniformType = UniformType::StorageBuffer;
+        u.binding = kTexBlitGlobalShaderUniformsBinding;
+        u.AppendId(materialStorage->GlobalShaderUniformsGetStorageBuffer());
+        uniforms.push_back(u);
+    }
+
+    // Calculates the Rects Offset & Size in UV space for Shader to scale Vertex Quad correctly
+    Math::IVec2 size = Texture2dGetSize(textures[0]);
+    Math::Vec2 offset = Math::Vec2(float(rect.position.x) / size.x, float(rect.position.y) / size.y);
+    Math::Vec2 rectSize = Math::Vec2(float(rect.size.x) / size.x, float(rect.size.y) / size.y);
+
+    // Select Pipeline based on # of targets.
+    FramebufferId texBlitFb;
+    PipelineCacheRd *pipeline;
+    switch (textures.size()) {
+    case kOneTexture:
+        texBlitFb = m_FramebufferCache.GetCache(tarTextures[0]);
+        pipeline = &shaderData->pipelines[kOneTexture - 1];
+        break;
+    case kTwoTextures:
+        texBlitFb = m_FramebufferCache.GetCache(tarTextures[0], tarTextures[1]);
+        pipeline = &shaderData->pipelines[kTwoTextures - 1];
+        break;
+    case kThreeTextures:
+        texBlitFb = m_FramebufferCache.GetCache(tarTextures[0], tarTextures[1], tarTextures[2]);
+        pipeline = &shaderData->pipelines[kThreeTextures - 1];
+        break;
+    case kFourTextures:
+        texBlitFb = m_FramebufferCache.GetCache(tarTextures[0], tarTextures[1], tarTextures[2], tarTextures[3]);
+        pipeline = &shaderData->pipelines[kFourTextures - 1];
+        break;
+    default:
+        texBlitFb = m_FramebufferCache.GetCache(tarTextures[0], tarTextures[1], tarTextures[2], tarTextures[3]);
+        pipeline = &shaderData->pipelines[kFourTextures - 1];
+    }
+
+    // Bind uniforms via push_constant
+    TexBlitPushConstant pushConstant;
+    std::memset(&pushConstant, kClearedByte, sizeof(TexBlitPushConstant));
+
+    pushConstant.offset[0] = offset.x;
+    pushConstant.offset[1] = offset.y;
+    pushConstant.size[0] = rectSize.x;
+    pushConstant.size[1] = rectSize.y;
+    pushConstant.modulate[0] = modulate.r;
+    pushConstant.modulate[1] = modulate.g;
+    pushConstant.modulate[2] = modulate.b;
+    pushConstant.modulate[3] = modulate.a;
+    pushConstant.convertToSrgb = srgbMask;
+    pushConstant.time = m_TotalTime ? float(m_TotalTime()) : kCompositorStartTime;
+
+    // Godot's Rect2i tex_blit_rr, empty (the whole framebuffer), which draw_list_begin takes as a Rect2.
+    Math::Rect texBlitRr;
+
+    m_Device.DrawCommandBeginLabel(kBlitRectLabel);
+    DrawListId drawList = m_Device.DrawListBegin(texBlitFb, DrawFlags::DefaultAll, {}, kDefaultClearDepth,
+                                                 kDefaultClearStencil, texBlitRr);
+
+    FramebufferFormatId fbFormat = m_Device.FramebufferGetFormat(texBlitFb);
+    m_Device.DrawListBindRenderPipeline(drawList,
+                                        pipeline->GetRenderPipeline(kInvalidId, fbFormat, kNoWireframe, kFirstPass));
+
+    materialStorage->SamplersRdGetDefault().AppendUniforms(uniforms, BLIT_TEXTURE_SAMPLERS_BINDING_FIRST_INDEX);
+
+    uniformTextureSet = uniformSetCache->GetCacheVec(shaderRD, kTexBlitTextureSet, uniforms);
+
+    {
+        // Push Constants
+        m_Device.DrawListSetPushConstant(drawList, &pushConstant, sizeof(TexBlitPushConstant));
+
+        // Material Uniforms
+        if (m->uniformSet.IsValid() &&
+            m_Device.UniformSetIsValid(m->uniformSet)) { // Material may not have a uniform set.
+            m_Device.DrawListBindUniformSet(drawList, m->uniformSet, kTexBlitMaterialSet);
+        }
+
+        // Texture Uniforms
+        m_Device.DrawListBindUniformSet(drawList, uniformTextureSet, kTexBlitTextureSet);
+    }
+
+    // DRAW!!
+    m_Device.DrawListDraw(drawList, kNoIndexArray, kSingleInstance, kQuadVertices);
+    // Detect if any target is in Decal Atlas and also draw to Decal Atlas?
+
+    m_Device.DrawListEnd();
+    m_Device.DrawCommandEndLabel();
+    i = 0;
+    while (i < int(textures.size())) {
+        DecalAtlasMarkDrawOnTexture(textures[i]);
+        i += 1;
+    }
+}
 
 // these two APIs can be used together or in combination with the others.
 void TextureStorage::Texture2dPlaceholderInitialize(Core::Rid texture) {
@@ -1820,8 +2231,12 @@ std::vector<Core::Image> TextureStorage::Texture3dGet(Core::Rid texture) const {
     return ret;
 }
 
-// Godot's texture_drawable_generate_mipmaps needs the copy effects (checkpoint 5) and
-// texture_drawable_get_default_material the texture blit material (part 5): they come with them.
+// Godot's texture_drawable_generate_mipmaps needs the copy effects: it comes with them (checkpoint 5).
+
+Core::Rid TextureStorage::TextureDrawableGetDefaultMaterial() const {
+    // Return a material with a default Texture_Blit shader for DrawableTexture2D to use
+    return m_TexBlitShader.defaultMaterial;
+}
 
 void TextureStorage::TextureReplace(Core::Rid texture, Core::Rid byTexture) {
     Texture *tex = m_TextureOwner.GetOrNull(texture);

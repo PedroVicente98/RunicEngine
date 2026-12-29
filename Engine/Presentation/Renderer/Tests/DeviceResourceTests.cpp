@@ -336,6 +336,33 @@ TEST(DeviceResources, AWireframePipelineDrawsEdges) {
     ExpectValidationClean(*test.device);
 }
 
+// REN-6 (checkpoint 1, step 5, part 5; a drawable texture's blit): a texture drawn into through its slice, read back,
+// drawn into again and read back again. Godot 4.8's second readback waits on the first readback's transfer read
+// without naming the copy stage (the parent's access outlives the stages its slice took); the validation layer
+// would report it.
+TEST(DeviceResources, ASliceDrawnAfterAReadbackKeepsItsBarriersValid) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    RenderDevice &device = *test.device;
+    const TextureId texture = device.TextureCreate(
+        ColorFormat(kTarget, kTarget, TextureUsage::ColorAttachment | TextureUsage::CanCopyFrom), TextureView());
+    ASSERT_TRUE(texture);
+    device.SetResourceName(texture, "engine:test_drawn_slice");
+    const TextureId slice = device.TextureCreateSharedFromSlice(TextureView(), texture, 0, 0);
+    ASSERT_TRUE(slice);
+    const FramebufferId framebuffer = device.FramebufferCreate({slice});
+    ASSERT_TRUE(framebuffer);
+    for (const ClearColor clear : {ClearColor{1.0f, 0.0f, 0.0f, 1.0f}, ClearColor{0.0f, 1.0f, 0.0f, 1.0f}}) {
+        device.DrawListBegin(framebuffer, DrawFlags::ClearColorAll, SpanOfOne(clear));
+        device.DrawListEnd();
+        const std::vector<std::uint8_t> pixels = device.TextureGetData(texture, 0);
+        ASSERT_EQ(pixels.size(), std::size_t(kTarget) * kTarget * kRgba);
+        EXPECT_EQ(pixels[0], clear.r > 0.5f ? 255 : 0);
+        EXPECT_EQ(pixels[1], clear.g > 0.5f ? 255 : 0);
+    }
+    ExpectValidationClean(device);
+}
+
 TEST(DeviceResources, AUniformSetRefusesATextureOfAnotherType) {
     // Godot 4.8: the shader's reflected texture type is checked against every texture bound to it.
     TestDevice test = MakeTestDevice();

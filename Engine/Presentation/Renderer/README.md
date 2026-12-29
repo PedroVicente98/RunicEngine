@@ -16,11 +16,13 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
 3. `Source/Device/RenderDevice.cpp` — Godot's RenderingDevice: resources, draw and compute lists, screens, frames.
 4. `Source/Device/RenderGraph.cpp` — Godot's render graph: dependencies, levels, barriers, labels.
 5. `Source/Device/DeviceDriver.hpp` and `Source/Drivers/Vulkan/` — the driver interface and its Vulkan driver.
-6. `Public/BakedShader.hpp`, then `Source/Shaders/` — shaders (REN-2): `MaterialShader.hpp` is the path a material
-   takes (preprocessor, parser, compiler, template, glslang); `Bake/` and `CMakeLists.txt` the build-time path.
+6. `Public/BakedShader.hpp`, then `Source/Shaders/` — shaders (REN-2): a material's code goes through the
+   preprocessor, the parser and the compiler (`ShaderCompiler`) into `ShaderRd`'s variants (glslang); `Bake/` and
+   `CMakeLists.txt` the build-time path.
 7. `Public/SceneRenderer.hpp` and `Public/SceneTypes.hpp`, then `Source/Scene/SceneRenderer.cpp` — the scene renderer
    (REN-3): the handles and what a frame does with them; its debug layers and view modes (REN-4).
-8. `Source/Storage/` — textures, materials and meshes on the device; then `Source/Scene/`: `SceneCull.cpp` (what is
+8. `Source/Storage/` — textures, materials and meshes on the device (`MaterialStorage.cpp` keeps the shaders,
+   materials, samplers and the global and instance shader uniforms, as Godot's does); then `Source/Scene/`: `SceneCull.cpp` (what is
    visible, the sun's shadow camera), `SceneShaderForwardClustered.cpp` (the scene shader, its variants and pipelines)
    and `RenderForwardClustered.cpp` (the passes, in the order a frame records them); `Source/Shaders/Scene/` is the
    GLSL they compile.
@@ -33,18 +35,18 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
 
 | Folder | Holds | Packages |
 | --- | --- | --- |
-| `Public/` | `RenderDevice.hpp` (the render device), `RenderDeviceTypes.hpp` (formats, usages, handles, descriptions, shader layouts), `BakedShader.hpp` (shaders compiled at build time), `SceneRenderer.hpp` and `SceneTypes.hpp` (the storage and the scene renderer), `RenderingServerEnums.hpp` (Godot's RenderingServer enums). No Vulkan types. | REN-1, REN-2, REN-3, REN-6 |
+| `Public/` | `RenderDevice.hpp` (the render device), `RenderDeviceTypes.hpp` (formats, usages, handles, descriptions, shader layouts), `BakedShader.hpp` (shaders compiled at build time), `SceneRenderer.hpp` and `SceneTypes.hpp` (the storage and the scene renderer), `RenderingServerEnums.hpp` (Godot's RenderingServer enums), `ShaderValue.hpp` (a shader uniform's typed value, Godot's Variant where the storage reads it) and `Color.hpp` (Godot's Color). No Vulkan types. | REN-1, REN-2, REN-3, REN-6 |
 | [`Source/Boundary/`](Source/Boundary/README.md) | The only files that include other modules (Runic::Window): instance extensions and surfaces. | REN-1 |
 | [`Source/Device/`](Source/Device/README.md) | The render device, the render graph, the driver interface. | REN-1, REN-3 |
 | [`Source/Drivers/Vulkan/`](Source/Drivers/Vulkan/README.md) | Vulkan: the instance, GPU choice, validation and debug labels (context), and the driver. | REN-1 |
-| [`Source/Shaders/`](Source/Shaders/README.md) | Godot's shading language (preprocessor, parser, GLSL compiler), GLSL templates, glslang, reflection, material shaders. | REN-2 |
+| [`Source/Shaders/`](Source/Shaders/README.md) | Godot's shading language (preprocessor, parser, GLSL compiler), GLSL templates, ShaderRD, glslang, reflection; Godot's Variant as a typed shader value and its property info. | REN-2, REN-6 |
 | [`Source/Shaders/BuiltIn/`](Source/Shaders/BuiltIn/README.md) | The built-in GLSL, baked at build time. | REN-2, REN-3 |
 | [`Source/Shaders/Scene/`](Source/Shaders/Scene/README.md) | Godot's scene shader and its includes, embedded as text and compiled with each material at run time. | REN-3 |
-| [`Source/Storage/`](Source/Storage/README.md) | Textures and render targets, materials' samplers and uniforms, meshes: Godot's storage on the device; the dependency tracker and the uniform set, framebuffer and pipeline caches. | REN-3, REN-6 |
+| [`Source/Storage/`](Source/Storage/README.md) | Textures and render targets, shaders and materials with the samplers and the global and instance shader uniforms, meshes: Godot's storage on the device; the dependency tracker and the uniform set, framebuffer and pipeline caches. | REN-3, REN-6 |
 | [`Source/ImageCodecs/`](Source/ImageCodecs/README.md) | Godot's image decompressors (its bcdec, etcpak and astcenc modules), the decompress entries of Core's `ImageCodecs` the texture storage passes to `Image::Decompress`. | REN-6 |
 | [`Source/Scene/`](Source/Scene/README.md) | The scene renderer: its handles, culling, the scene shader and the Forward+ passes; the debug layer, the view modes and the blit to a screen. | REN-3, REN-4 |
 | [`Bake/`](Bake/README.md) | `runic-shader-bake`, the build-time tool behind `runic_renderer_bake_shader`; `EmbedSources.cmake`, behind `runic_renderer_embed_sources`. | REN-2, REN-3 |
-| `Tests/` | `RunicRendererTests`: the graph on a recording driver; the device on a GPU (a triangle, dependent dispatches, frames, a screen that is resized); the shader code (GLSL, templates, the preprocessor with Godot's own tests, the parser and compiler, the editor's code completion, materials drawn on a GPU, baked shaders and their layouts, the pipeline cache); the storage's dependency tracker and its framebuffer and pipeline caches, Godot's image decompressors (REN-6); the device's REN-3 additions (views, samplers, arrays, indexed and multi-buffer draws, depth, specialization constants) and the scene renderer against Godot's image; the debug layer, the view modes, the render info, the scissor, wireframe pipelines and a target shown on a screen (REN-4). `Tests/Shaders/` holds the GLSL the tests bake and the material tests' template. | REN-1 to REN-4 |
+| `Tests/` | `RunicRendererTests`: the graph on a recording driver; the device on a GPU (a triangle, dependent dispatches, frames, a screen that is resized); the shader code (GLSL, templates, the preprocessor with Godot's own tests, the parser and compiler, the editor's code completion, materials drawn on a GPU, baked shaders and their layouts, the pipeline cache); the storage's dependency tracker and its framebuffer and pipeline caches, Godot's image decompressors, the texture storage and render targets, the material storage (the global and instance shader uniforms, samplers, shaders and materials, a drawable texture's blit) (REN-6); the device's REN-3 additions (views, samplers, arrays, indexed and multi-buffer draws, depth, specialization constants) and the scene renderer against Godot's image; the debug layer, the view modes, the render info, the scissor, wireframe pipelines and a target shown on a screen (REN-4). `Tests/Shaders/` holds the GLSL the tests bake and the material tests' template. | REN-1 to REN-4 |
 | [`Tests/References/`](Tests/References/README.md) | Reference scenes: Godot projects the official Godot 4.8 binary renders (`render_reference.sh`), with the image, its raw pixels and the scene's numbers. | REN-3 |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The module contract. | REN-1 |
 | [`CMakeLists.txt`](CMakeLists.txt) | One `runic_add_module(...)` call; Vulkan, glslang and SPIRV-Reflect private; the bake tool and `runic_renderer_bake_shader`; the built-in and test bakes; the scene shader's embedded sources; the tests see `Source/`, the window and SDL. | REN-1, REN-2, REN-3 |
@@ -91,14 +93,20 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Shaders/ShaderTemplate.hpp`, `.cpp` | `servers/rendering/renderer_rd/shader_rd.h`, `.cpp` (the stage templates: `_add_stage`, `_build_variant_code`, `_build_variant_stage_sources`) and `glsl_builders.py` (`include_file_in_rd_header`, `build_rd_header`) |
 | `Source/Shaders/ShaderRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/shader_rd.h`, `.cpp`, `servers/rendering/rendering_server_types.h` (`ShaderNativeSourceCode`) |
 | `Source/Shaders/GlslCompiler.hpp`, `.cpp` | `modules/glslang/register_types.cpp` |
-| `Source/Shaders/MaterialShader.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/material_storage.cpp` (`ShaderData::set_code`) |
+| `Public/ShaderValue.hpp`, `Source/Shaders/ShaderValue.cpp` | `core/variant/variant.h`, `.cpp`, `variant_op.cpp`, `core/math/transform_2d.h`, `transform_3d.h`, `projection.cpp` (the conversions the storage and the shading language read) |
+| `Source/Shaders/PropertyInfo.hpp` | `core/object/property_info.h` |
+| `Public/Color.hpp` | `core/math/color.h`, `.cpp` |
 | `Source/Shaders/BuiltIn/blit.glsl` | `servers/rendering/renderer_rd/shaders/blit.glsl` (unchanged) |
 | `Source/Shaders/BuiltIn/tonemap.glsl` | `servers/rendering/renderer_rd/shaders/effects/tonemap.glsl` (unchanged) |
 | `Source/Shaders/BuiltIn/integrate_dfg.glsl` | `servers/rendering/renderer_rd/shaders/forward_clustered/integrate_dfg.glsl` (unchanged) |
-| `Source/Shaders/Scene/` | `servers/rendering/renderer_rd/shaders/` (the files the scene shader includes, unchanged; see its README) |
-| `Source/Storage/TextureStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/texture_storage.h`, `.cpp` (the textures since REN-6 checkpoint 1, step 5, part 3; the render targets since part 4) |
+| `Source/Shaders/Scene/` | `servers/rendering/renderer_rd/shaders/` (the files the scene shader includes, and the texture blit's shader, unchanged; see its README) |
+| `Source/Storage/TextureStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/texture_storage.h`, `.cpp` (the textures since REN-6 checkpoint 1, step 5, part 3; the render targets since part 4; the texture blit shader, the drawable textures' blit and the canvas texture info since part 5) |
 | `Source/Storage/RenderSceneBuffersRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h`, `.cpp` (the MSAA helpers since REN-6 checkpoint 1, step 5, part 4; the rest in part 7) |
-| `Source/Storage/MaterialStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/material_storage.cpp` |
+| `Source/Storage/MaterialStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/material_storage.h`, `.cpp`, `servers/rendering/rendering_server.cpp` (`global_shader_uniform_type_get_shader_datatype`) (since REN-6 checkpoint 1, step 5, part 5) |
+| `Source/Storage/RendererMaterialStorage.hpp` | `servers/rendering/storage/material_storage.h` |
+| `Source/Storage/InstanceUniforms.hpp`, `.cpp` | `servers/rendering/instance_uniforms.h`, `.cpp` |
+| `Source/Storage/VariantConverters.hpp` | `servers/rendering/storage/variant_converters.h` |
+| `Source/Storage/SelfList.hpp` | `core/templates/self_list.h` |
 | `Source/Storage/MeshStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp`, `servers/rendering/rendering_server.cpp` |
 | `Source/Scene/SceneMath.hpp` | `core/math/projection.cpp`, `core/math/vector3.cpp`, `core/math/color.h` (`srgb_to_linear`), `servers/rendering/renderer_rd/storage_rd/material_storage.h` |
 | `Source/Scene/SceneCull.hpp`, `.cpp` | `servers/rendering/renderer_scene_cull.cpp`, `servers/rendering/renderer_rd/storage_rd/light_storage.cpp` |

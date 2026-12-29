@@ -30,11 +30,15 @@
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/shader_compiler.cpp; rewritten in Runic types.
 #include "Shaders/ShaderCompiler.hpp"
 
+#include "Log.hpp"
 #include "Shaders/ShaderStrings.hpp"
 #include "Shaders/ShaderTypes.hpp"
+#include "Storage/MaterialStorage.hpp"
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <string_view>
+#include <utility>
 
 namespace Runic::Renderer::Detail {
 
@@ -44,6 +48,13 @@ namespace {
 
 // The include positions the parser reports when the error is in the shader itself: just its own.
 constexpr std::ptrdiff_t kOutsideIncludes = 1;
+// The preprocessor's marks around an included file's lines (where it enters and leaves the file).
+constexpr std::string_view kIncludeEnterHint = "@@>";
+constexpr std::string_view kIncludeExitHint = "@@<";
+// The lines Compile prints of a file with an error: the error's, and two on each side of it.
+constexpr int kLinesAroundError = 2;
+// A file without an error (its error line).
+constexpr int kNoErrorLine = -1;
 // The indentation level of the shader's top-level code.
 constexpr int kTopLevel = 1;
 
@@ -1729,6 +1740,11 @@ std::string ShaderCompiler::DumpNodeCode(const SL::Node *inNode, int level,
     return code;
 }
 
+ShaderLanguage::DataType ShaderCompiler::GetGlobalShaderUniformType(const std::string &name) {
+    const RSE::GlobalShaderParameterType gvt = m_MaterialStorage->GlobalShaderParameterGetType(name);
+    return MaterialStorage::GlobalShaderUniformTypeGetShaderDatatype(gvt);
+}
+
 ShaderStatus ShaderCompiler::Compile(ShaderMode mode, const std::string &code,
                                      IdentifierActions *actions, const std::string &path,
                                      GeneratedCode &outGenCode) {
@@ -1737,17 +1753,95 @@ ShaderStatus ShaderCompiler::Compile(ShaderMode mode, const std::string &code,
     info.renderModes = ShaderTypes::Get().GetModes(mode);
     info.stencilModes = ShaderTypes::Get().GetStencilModes(mode);
     info.shaderTypes = ShaderTypes::Get().GetTypes();
-    // Global shader uniforms (Godot's material storage) are not part of Stage A: none is known.
-    info.globalShaderUniformTypeFunc = nullptr;
+    // Godot's parser checks a global uniform against the material storage in the editor only
+    // (Engine::is_editor_hint()): the function is given when the material storage is the editor's (D110).
+    if (m_MaterialStorage != nullptr && m_MaterialStorage->GetEditorHint()) {
+        info.globalShaderUniformTypeFunc = [this](const std::string &name) { return GetGlobalShaderUniformType(name); };
+    } else {
+        info.globalShaderUniformTypeFunc = nullptr;
+    }
     info.baseVaryingIndex = m_Actions.baseVaryingIndex;
 
     ShaderStatus err = m_Parser.Compile(code, info);
 
     if (err != ShaderStatus::Ok) {
-        // Where the error is: the innermost included file when the parser was inside one, else the
-        // shader itself (Godot prints the files around the line; here the caller gets it).
         const std::vector<ShaderLanguage::FilePosition> includePositions =
             m_Parser.GetIncludePositions();
+
+        // Godot's HashMap keeps the files in the order they first appear (its [] adds a file the first time).
+        std::string current;
+        std::vector<std::pair<std::string, std::vector<std::string>>> includes;
+        const auto fileLines = [&includes](const std::string &file) -> std::vector<std::string> & {
+            for (auto &[includePath, lines] : includes) {
+                if (includePath == file) {
+                    return lines;
+                }
+            }
+            return includes.emplace_back(file, std::vector<std::string>()).second;
+        };
+        fileLines("") = std::vector<std::string>();
+        std::vector<std::string> includeStack;
+        const std::vector<std::string> shaderLines = Split(code, "\n");
+
+        // Reconstruct the files.
+        for (int i = 0; i < int(shaderLines.size()); i++) {
+            std::string l = shaderLines[i];
+            if (l.starts_with(kIncludeEnterHint)) {
+                const std::string incPath = ReplaceFirst(l, kIncludeEnterHint, "");
+
+                l = "#include \"" + incPath + "\"";
+                fileLines(current).push_back("#include \"" + incPath + "\""); // Restore the include directive
+                includeStack.push_back(current);
+                current = incPath;
+                fileLines(incPath) = std::vector<std::string>();
+
+            } else if (l.starts_with(kIncludeExitHint)) {
+                if (includeStack.size()) {
+                    current = includeStack[includeStack.size() - 1];
+                    includeStack.resize(includeStack.size() - 1);
+                }
+            } else {
+                fileLines(current).push_back(l);
+            }
+        }
+
+        // Print the files.
+        for (const auto &[includePath, lines] : includes) {
+            int errLine = kNoErrorLine;
+            for (const ShaderLanguage::FilePosition &includePosition : includePositions) {
+                if (includePosition.file == includePath) {
+                    errLine = includePosition.line;
+                }
+            }
+            if (errLine < 0) {
+                // Skip files that don't contain errors.
+                continue;
+            }
+
+            if (includePath.empty()) {
+                if (path == "") {
+                    RUNIC_LOG_INFO("RUNIC: shader compiler: --Main Shader--");
+                } else {
+                    RUNIC_LOG_INFO("RUNIC: shader compiler: --{}--", path);
+                }
+            } else {
+                RUNIC_LOG_INFO("RUNIC: shader compiler: --{}--", includePath);
+            }
+            const std::vector<std::string> &v = lines;
+            for (int i = 0; i < int(v.size()); i++) {
+                if (i == errLine - 1) {
+                    // Mark the error line to be visible without having to look at
+                    // the trace at the end.
+                    RUNIC_LOG_INFO("RUNIC: shader compiler: E{:4}-> {}", i + 1, v[i]);
+                } else if (i >= errLine - 1 - kLinesAroundError && i <= errLine - 1 + kLinesAroundError) {
+                    // Print 4 lines around the error line.
+                    RUNIC_LOG_INFO("RUNIC: shader compiler: {:5} | {}", i + 1, v[i]);
+                }
+            }
+        }
+
+        // Where the error is: the innermost included file when the parser was inside one, else the shader itself.
+        // Godot prints it as a shader error; the caller also gets it (the diagnostic).
         m_Diagnostic = ShaderDiagnostic{};
         if (std::ssize(includePositions) > kOutsideIncludes) {
             m_Diagnostic.file = includePositions.back().file;
@@ -1757,6 +1851,8 @@ ShaderStatus ShaderCompiler::Compile(ShaderMode mode, const std::string &code,
             m_Diagnostic.line = m_Parser.GetErrorLine();
         }
         m_Diagnostic.message = m_Parser.GetErrorText();
+        RUNIC_LOG_ERROR("RUNIC: shader compiler: SHADER ERROR: {}\n   at: ({}:{})", m_Diagnostic.message,
+                        m_Diagnostic.file, m_Diagnostic.line);
         return err;
     }
     m_Diagnostic = ShaderDiagnostic{};

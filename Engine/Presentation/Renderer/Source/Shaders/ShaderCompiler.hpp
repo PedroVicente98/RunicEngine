@@ -42,6 +42,8 @@
 
 namespace Runic::Renderer::Detail {
 
+class MaterialStorage;
+
 class ShaderCompiler {
   public:
     enum Stage {
@@ -150,6 +152,13 @@ class ShaderCompiler {
     DefaultIdentifierActions m_Actions;
     ShaderDiagnostic m_Diagnostic;
 
+    // Godot's RSG::material_storage, whose global shader parameters the parser checks a global uniform against (in
+    // the editor only); none until the renderer gives it (D110).
+    MaterialStorage *m_MaterialStorage = nullptr;
+
+    // Godot's _get_global_shader_uniform_type: a global shader parameter's type in the shading language.
+    ShaderLanguage::DataType GetGlobalShaderUniformType(const std::string &name);
+
   public:
     ShaderStatus Compile(ShaderMode mode, const std::string &code, IdentifierActions *actions,
                          const std::string &path, GeneratedCode &outGenCode);
@@ -159,6 +168,8 @@ class ShaderCompiler {
     const std::list<ShaderWarning> &GetWarnings() const { return m_Parser.GetWarnings(); }
 
     void Initialize(DefaultIdentifierActions actions);
+    // The material storage whose global shader parameters Compile checks global uniforms against, in the editor.
+    void SetMaterialStorage(MaterialStorage *materialStorage) { m_MaterialStorage = materialStorage; }
     ShaderCompiler();
 };
 

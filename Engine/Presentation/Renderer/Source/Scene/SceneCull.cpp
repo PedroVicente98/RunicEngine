@@ -214,13 +214,13 @@ RenderData SceneCull::Cull(const std::vector<Instance> &instances, const std::ve
                 continue;
             }
             const RenderSurface element{&surface, material, instance.transform, mirror, nonUniform, depth};
-            if (!material->shader->IsOpaque()) {
+            if (!material->shaderData->IsOpaque()) {
                 if (!shadowPass) {
                     alpha->push_back(element);
                 }
                 continue;
             }
-            if (shadowPass && !material->shader->CastsShadows()) {
+            if (shadowPass && !material->shaderData->CastsShadows()) {
                 continue;
             }
             out.push_back(element);

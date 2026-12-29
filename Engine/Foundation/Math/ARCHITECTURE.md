@@ -21,7 +21,7 @@ A place in the world is not a vector here: it is Core's 64-bit `WorldPosition`, 
 
 | Header | Holds |
 | --- | --- |
-| `Math.hpp` | `Vec2`, `Vec3`, `Vec4`, `Quat`, `Mat3`, `Mat4`, `IVec2`, `IVec3`; the 64-bit `DVec3`, `DQuat`, `DMat3`; `kPi`, `kTwoPi`, `kHalfPi`, `kRadiansPerDegree`, `kEpsilon`, the unit axes, `kUp`, `kForward`; `Dot`, `Cross`, `Length`, `LengthSquared`, `Distance`, `Normalize`, `Min`, `Max`, `Abs`, `Clamp`, `Lerp`, `Transpose`, `Inverse`; `IdentityQuat`, `Conjugate`, `AngleAxis`, `LookRotation`, `Slerp`, `ToMat3`; `IdentityMat4`, `ComposeTransform`, `TransformPoint`, `TransformDirection`; it includes `Approx.hpp` |
+| `Math.hpp` | `Vec2`, `Vec3`, `Vec4`, `Quat`, `Mat3`, `Mat4`, `IVec2`, `IVec3`, `IVec4`; the 64-bit `DVec3`, `DQuat`, `DMat3`; `kPi`, `kTwoPi`, `kHalfPi`, `kRadiansPerDegree`, `kEpsilon`, the unit axes, `kUp`, `kForward`; `Dot`, `Cross`, `Length`, `LengthSquared`, `Distance`, `Normalize`, `Min`, `Max`, `Abs`, `Clamp`, `Lerp`, `Transpose`, `Inverse`; `IdentityQuat`, `Conjugate`, `AngleAxis`, `LookRotation`, `Slerp`, `ToMat3`; `IdentityMat4`, `ComposeTransform`, `TransformPoint`, `TransformDirection`; it includes `Approx.hpp` |
 | `Approx.hpp` | `IsEqualApprox` (scalar, with a tolerance, `Vec2`, `Vec3`) and `IsZeroApprox`, all `constexpr` (Godot 4.8's `is_equal_approx`, `is_zero_approx`) |
 | `AABB.hpp` | `AABB` (corner and size): points, overlap, enclosure, merge, intersection, growth, corners, support, rays, segments, planes; `RayHit` |
 | `Plane.hpp` | `Plane` (unit normal and distance): signed distance, sides, projection, rays, segments, the point of three planes |

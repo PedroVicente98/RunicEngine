@@ -34,6 +34,7 @@ using Mat4 = glm::mat4;
 
 using IVec2 = glm::ivec2;
 using IVec3 = glm::ivec3;
+using IVec4 = glm::ivec4; // Godot's Vector4i (the Renderer's shader values, REN-6)
 
 // 64-bit forms, for work that must keep world-scale precision (authored volumes, positions in a
 // region); they never mix with the 32-bit forms implicitly.

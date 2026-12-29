@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <span>
 #include <string>
-#include <variant>
 
 namespace Runic::Renderer {
 
@@ -47,11 +46,6 @@ struct MaterialShaderSource {
     std::string path;
     std::string code;
 };
-
-// A material parameter (Godot's uniform values): the uniform's declared type decides which kind it
-// takes; a texture uniform takes a Texture2DId (none: the uniform's hint default).
-using ShaderValue = std::variant<bool, std::int32_t, std::uint32_t, float, Math::Vec2, Math::Vec3,
-                                 Math::Vec4, Math::Mat4, Texture2DId>;
 
 // An 8-bit RGBA image, rows packed top to bottom (Godot's Image in FORMAT_RGBA8). A texture made
 // from it has no mipmaps yet.

@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <map>
 
 namespace Runic::Renderer::Detail {
@@ -5651,6 +5652,794 @@ bool ShaderLanguage::IsSamplerType(DataType type) { return type > TYPE_MAT4 && t
 bool ShaderLanguage::ShaderLanguage::IsHintColor(ShaderLanguage::ShaderNode::Uniform::Hint hint) {
     return hint == ShaderLanguage::ShaderNode::Uniform::HINT_SOURCE_COLOR ||
            hint == ShaderLanguage::ShaderNode::Uniform::HINT_COLOR_CONVERSION_DISABLED;
+}
+
+namespace {
+
+// Godot reads a bvec constant's flags from its scalars as ints (p_value[i].sint), whose bytes past the bool the parser
+// leaves unset; they are read as booleans here (P49).
+std::int32_t BoolFlag(const ShaderLanguage::Scalar &scalar, int bit) { return std::int32_t(scalar.boolean) << bit; }
+
+} // namespace
+
+ShaderValue ShaderLanguage::ConstantValueToVariant(const std::vector<Scalar> &value, DataType type, int inArraySize,
+                                                   ShaderNode::Uniform::Hint hint) {
+    int arraySize = inArraySize;
+
+    if (value.size() > 0) {
+        ShaderValue result;
+        switch (type) {
+        case ShaderLanguage::TYPE_BOOL:
+            if (arraySize > 0) {
+                std::vector<std::int32_t> array;
+                for (int i = 0; i < arraySize; i++) {
+                    array.push_back(value[i].boolean);
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(value[0].boolean);
+            }
+            break;
+        case ShaderLanguage::TYPE_BVEC2:
+            arraySize *= 2;
+
+            if (arraySize > 0) {
+                std::vector<std::int32_t> array;
+                for (int i = 0; i < arraySize; i++) {
+                    array.push_back(value[i].boolean);
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(BoolFlag(value[0], 0) | BoolFlag(value[1], 1));
+            }
+            break;
+        case ShaderLanguage::TYPE_BVEC3:
+            arraySize *= 3;
+
+            if (arraySize > 0) {
+                std::vector<std::int32_t> array;
+                for (int i = 0; i < arraySize; i++) {
+                    array.push_back(value[i].boolean);
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(BoolFlag(value[0], 0) | BoolFlag(value[1], 1) | BoolFlag(value[2], 2));
+            }
+            break;
+        case ShaderLanguage::TYPE_BVEC4:
+            arraySize *= 4;
+
+            if (arraySize > 0) {
+                std::vector<std::int32_t> array;
+                for (int i = 0; i < arraySize; i++) {
+                    array.push_back(value[i].boolean);
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(BoolFlag(value[0], 0) | BoolFlag(value[1], 1) | BoolFlag(value[2], 2) |
+                                     BoolFlag(value[3], 3));
+            }
+            break;
+        case ShaderLanguage::TYPE_INT:
+            if (arraySize > 0) {
+                std::vector<std::int32_t> array;
+                for (int i = 0; i < arraySize; i++) {
+                    array.push_back(value[i].sint);
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(value[0].sint);
+            }
+            break;
+        case ShaderLanguage::TYPE_IVEC2:
+            if (arraySize > 0) {
+                arraySize *= 2;
+
+                std::vector<std::int32_t> array;
+                for (int i = 0; i < arraySize; i++) {
+                    array.push_back(value[i].sint);
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(Math::IVec2(value[0].sint, value[1].sint));
+            }
+            break;
+        case ShaderLanguage::TYPE_IVEC3:
+            if (arraySize > 0) {
+                arraySize *= 3;
+
+                std::vector<std::int32_t> array;
+                for (int i = 0; i < arraySize; i++) {
+                    array.push_back(value[i].sint);
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(Math::IVec3(value[0].sint, value[1].sint, value[2].sint));
+            }
+            break;
+        case ShaderLanguage::TYPE_IVEC4:
+            if (arraySize > 0) {
+                arraySize *= 4;
+
+                std::vector<std::int32_t> array;
+                for (int i = 0; i < arraySize; i++) {
+                    array.push_back(value[i].sint);
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(Math::IVec4(value[0].sint, value[1].sint, value[2].sint, value[3].sint));
+            }
+            break;
+        case ShaderLanguage::TYPE_UINT:
+            if (arraySize > 0) {
+                std::vector<std::int32_t> array;
+                for (int i = 0; i < arraySize; i++) {
+                    array.push_back(std::int32_t(value[i].uint));
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(value[0].uint);
+            }
+            break;
+        case ShaderLanguage::TYPE_UVEC2:
+            if (arraySize > 0) {
+                arraySize *= 2;
+
+                std::vector<std::int32_t> array;
+                for (int i = 0; i < arraySize; i++) {
+                    array.push_back(std::int32_t(value[i].uint));
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(Math::IVec2(std::int32_t(value[0].uint), std::int32_t(value[1].uint)));
+            }
+            break;
+        case ShaderLanguage::TYPE_UVEC3:
+            if (arraySize > 0) {
+                arraySize *= 3;
+
+                std::vector<std::int32_t> array;
+                for (int i = 0; i < arraySize; i++) {
+                    array.push_back(std::int32_t(value[i].uint));
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(
+                    Math::IVec3(std::int32_t(value[0].uint), std::int32_t(value[1].uint), std::int32_t(value[2].uint)));
+            }
+            break;
+        case ShaderLanguage::TYPE_UVEC4:
+            if (arraySize > 0) {
+                arraySize *= 4;
+
+                std::vector<std::int32_t> array;
+                for (int i = 0; i < arraySize; i++) {
+                    array.push_back(std::int32_t(value[i].uint));
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(Math::IVec4(std::int32_t(value[0].uint), std::int32_t(value[1].uint),
+                                                 std::int32_t(value[2].uint), std::int32_t(value[3].uint)));
+            }
+            break;
+        case ShaderLanguage::TYPE_FLOAT:
+            if (arraySize > 0) {
+                std::vector<float> array;
+                for (int i = 0; i < arraySize; i++) {
+                    array.push_back(value[i].real);
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(value[0].real);
+            }
+            break;
+        case ShaderLanguage::TYPE_VEC2:
+            if (arraySize > 0) {
+                arraySize *= 2;
+
+                std::vector<Math::Vec2> array;
+                for (int i = 0; i < arraySize; i += 2) {
+                    array.push_back(Math::Vec2(value[i].real, value[i + 1].real));
+                }
+                result = ShaderValue(array);
+            } else {
+                result = ShaderValue(Math::Vec2(value[0].real, value[1].real));
+            }
+            break;
+        case ShaderLanguage::TYPE_VEC3:
+            if (arraySize > 0) {
+                arraySize *= 3;
+
+                if (ShaderLanguage::IsHintColor(hint)) {
+                    std::vector<Color> array;
+                    for (int i = 0; i < arraySize; i += 3) {
+                        array.push_back(Color(value[i].real, value[i + 1].real, value[i + 2].real));
+                    }
+                    result = ShaderValue(array);
+                } else {
+                    std::vector<Math::Vec3> array;
+                    for (int i = 0; i < arraySize; i += 3) {
+                        array.push_back(Math::Vec3(value[i].real, value[i + 1].real, value[i + 2].real));
+                    }
+                    result = ShaderValue(array);
+                }
+            } else {
+                if (ShaderLanguage::IsHintColor(hint)) {
+                    result = ShaderValue(Color(value[0].real, value[1].real, value[2].real));
+                } else {
+                    result = ShaderValue(Math::Vec3(value[0].real, value[1].real, value[2].real));
+                }
+            }
+            break;
+        case ShaderLanguage::TYPE_VEC4:
+            if (arraySize > 0) {
+                arraySize *= 4;
+
+                if (ShaderLanguage::IsHintColor(hint)) {
+                    std::vector<Color> array;
+                    for (int i = 0; i < arraySize; i += 4) {
+                        array.push_back(Color(value[i].real, value[i + 1].real, value[i + 2].real, value[i + 3].real));
+                    }
+                    result = ShaderValue(array);
+                } else {
+                    std::vector<Math::Vec4> array;
+                    for (int i = 0; i < arraySize; i += 4) {
+                        array.push_back(
+                            Math::Vec4(value[i].real, value[i + 1].real, value[i + 2].real, value[i + 3].real));
+                    }
+                    result = ShaderValue(array);
+                }
+            } else {
+                if (ShaderLanguage::IsHintColor(hint)) {
+                    result = ShaderValue(Color(value[0].real, value[1].real, value[2].real, value[3].real));
+                } else {
+                    result = ShaderValue(Math::Vec4(value[0].real, value[1].real, value[2].real, value[3].real));
+                }
+            }
+            break;
+        case ShaderLanguage::TYPE_MAT2:
+            if (arraySize > 0) {
+                arraySize *= 4;
+
+                std::vector<float> array;
+                for (int i = 0; i < arraySize; i += 4) {
+                    array.push_back(value[i].real);
+                    array.push_back(value[i + 1].real);
+                    array.push_back(value[i + 2].real);
+                    array.push_back(value[i + 3].real);
+                }
+                result = ShaderValue(array);
+            } else {
+                // Godot's Transform2D(x.x, x.y, y.x, y.y, origin): the matrix's columns become its rows (P50).
+                result = ShaderValue(
+                    ShaderValue::Transform2D(value[0].real, value[2].real, value[1].real, value[3].real, 0.0f, 0.0f));
+            }
+            break;
+        case ShaderLanguage::TYPE_MAT3: {
+            if (arraySize > 0) {
+                arraySize *= 9;
+
+                std::vector<float> array;
+                for (int i = 0; i < arraySize; i += 9) {
+                    for (int j = 0; j < 9; j++) {
+                        array.push_back(value[i + j].real);
+                    }
+                }
+                result = ShaderValue(array);
+            } else {
+                // Godot's Basis rows take the matrix's columns (P50).
+                Math::Basis p;
+                p.rows[0][0] = value[0].real;
+                p.rows[0][1] = value[1].real;
+                p.rows[0][2] = value[2].real;
+                p.rows[1][0] = value[3].real;
+                p.rows[1][1] = value[4].real;
+                p.rows[1][2] = value[5].real;
+                p.rows[2][0] = value[6].real;
+                p.rows[2][1] = value[7].real;
+                p.rows[2][2] = value[8].real;
+                result = ShaderValue(p);
+            }
+            break;
+        }
+        case ShaderLanguage::TYPE_MAT4: {
+            if (arraySize > 0) {
+                arraySize *= 16;
+
+                std::vector<float> array;
+                for (int i = 0; i < arraySize; i += 16) {
+                    for (int j = 0; j < 16; j++) {
+                        array.push_back(value[i + j].real);
+                    }
+                }
+                result = ShaderValue(array);
+            } else {
+                // Godot's Projection of four columns.
+                const Math::Mat4 p(Math::Vec4(value[0].real, value[1].real, value[2].real, value[3].real),
+                                   Math::Vec4(value[4].real, value[5].real, value[6].real, value[7].real),
+                                   Math::Vec4(value[8].real, value[9].real, value[10].real, value[11].real),
+                                   Math::Vec4(value[12].real, value[13].real, value[14].real, value[15].real));
+                result = ShaderValue(p);
+            }
+            break;
+        }
+        case ShaderLanguage::TYPE_ISAMPLER2DARRAY:
+        case ShaderLanguage::TYPE_ISAMPLER2D:
+        case ShaderLanguage::TYPE_ISAMPLER3D:
+        case ShaderLanguage::TYPE_SAMPLER2DARRAY:
+        case ShaderLanguage::TYPE_SAMPLER2D:
+        case ShaderLanguage::TYPE_SAMPLER3D:
+        case ShaderLanguage::TYPE_USAMPLER2DARRAY:
+        case ShaderLanguage::TYPE_USAMPLER2D:
+        case ShaderLanguage::TYPE_USAMPLER3D:
+        case ShaderLanguage::TYPE_SAMPLERCUBE:
+        case ShaderLanguage::TYPE_SAMPLERCUBEARRAY:
+        case ShaderLanguage::TYPE_SAMPLEREXT: {
+            // Texture types, likely not relevant here.
+            break;
+        }
+        case ShaderLanguage::TYPE_STRUCT:
+            break;
+        case ShaderLanguage::TYPE_VOID:
+            break;
+        case ShaderLanguage::TYPE_MAX:
+            break;
+        }
+        return result;
+    }
+    return ShaderValue();
+}
+
+ShaderValue ShaderLanguage::GetDefaultDatatypeValue(DataType type, int inArraySize, ShaderNode::Uniform::Hint hint) {
+    int arraySize = inArraySize;
+
+    // Godot's VariantInitializer and VariantDefaultInitializer: each type's default.
+    ShaderValue result;
+    switch (type) {
+    case ShaderLanguage::TYPE_BOOL:
+        if (arraySize > 0) {
+            result = ShaderValue(std::vector<std::int32_t>(arraySize, false));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::BOOL);
+        }
+        break;
+    case ShaderLanguage::TYPE_BVEC2:
+        arraySize *= 2;
+
+        if (arraySize > 0) {
+            result = ShaderValue(std::vector<std::int32_t>(arraySize, false));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::INT);
+        }
+        break;
+    case ShaderLanguage::TYPE_BVEC3:
+        arraySize *= 3;
+
+        if (arraySize > 0) {
+            result = ShaderValue(std::vector<std::int32_t>(arraySize, false));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::INT);
+        }
+        break;
+    case ShaderLanguage::TYPE_BVEC4:
+        arraySize *= 4;
+
+        if (arraySize > 0) {
+            result = ShaderValue(std::vector<std::int32_t>(arraySize, false));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::INT);
+        }
+        break;
+    case ShaderLanguage::TYPE_INT:
+        if (arraySize > 0) {
+            result = ShaderValue(std::vector<std::int32_t>(arraySize, 0));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::INT);
+        }
+        break;
+    case ShaderLanguage::TYPE_IVEC2:
+        if (arraySize > 0) {
+            arraySize *= 2;
+
+            result = ShaderValue(std::vector<std::int32_t>(arraySize, 0));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::VECTOR2I);
+        }
+        break;
+    case ShaderLanguage::TYPE_IVEC3:
+        if (arraySize > 0) {
+            arraySize *= 3;
+
+            result = ShaderValue(std::vector<std::int32_t>(arraySize, 0));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::VECTOR3I);
+        }
+        break;
+    case ShaderLanguage::TYPE_IVEC4:
+        if (arraySize > 0) {
+            arraySize *= 4;
+
+            result = ShaderValue(std::vector<std::int32_t>(arraySize, 0));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::VECTOR4I);
+        }
+        break;
+    case ShaderLanguage::TYPE_UINT:
+        if (arraySize > 0) {
+            result = ShaderValue(std::vector<std::int32_t>(arraySize, 0U));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::INT);
+        }
+        break;
+    case ShaderLanguage::TYPE_UVEC2:
+        if (arraySize > 0) {
+            arraySize *= 2;
+
+            result = ShaderValue(std::vector<std::int32_t>(arraySize, 0U));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::VECTOR2I);
+        }
+        break;
+    case ShaderLanguage::TYPE_UVEC3:
+        if (arraySize > 0) {
+            arraySize *= 3;
+
+            result = ShaderValue(std::vector<std::int32_t>(arraySize, 0U));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::VECTOR3I);
+        }
+        break;
+    case ShaderLanguage::TYPE_UVEC4:
+        if (arraySize > 0) {
+            arraySize *= 4;
+
+            result = ShaderValue(std::vector<std::int32_t>(arraySize, 0U));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::VECTOR4I);
+        }
+        break;
+    case ShaderLanguage::TYPE_FLOAT:
+        if (arraySize > 0) {
+            result = ShaderValue(std::vector<float>(arraySize, 0.0f));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::FLOAT);
+        }
+        break;
+    case ShaderLanguage::TYPE_VEC2:
+        if (arraySize > 0) {
+            result = ShaderValue(std::vector<Math::Vec2>(arraySize, Math::Vec2(0.0f, 0.0f)));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::VECTOR2);
+        }
+        break;
+    case ShaderLanguage::TYPE_VEC3:
+        if (arraySize > 0) {
+            if (hint == ShaderLanguage::ShaderNode::Uniform::HINT_SOURCE_COLOR) {
+                result = ShaderValue(std::vector<Color>(arraySize, Color(0.0f, 0.0f, 0.0f)));
+            } else {
+                result = ShaderValue(std::vector<Math::Vec3>(arraySize, Math::Vec3(0.0f, 0.0f, 0.0f)));
+            }
+        } else {
+            if (hint == ShaderLanguage::ShaderNode::Uniform::HINT_SOURCE_COLOR) {
+                result = ShaderValue::Construct(ShaderValue::COLOR);
+            } else {
+                result = ShaderValue::Construct(ShaderValue::VECTOR3);
+            }
+        }
+        break;
+    case ShaderLanguage::TYPE_VEC4:
+        if (arraySize > 0) {
+            if (hint == ShaderLanguage::ShaderNode::Uniform::HINT_SOURCE_COLOR) {
+                result = ShaderValue(std::vector<Color>(arraySize, Color(0.0f, 0.0f, 0.0f, 0.0f)));
+            } else {
+                result = ShaderValue(std::vector<Math::Vec4>(arraySize, Math::Vec4(0.0f, 0.0f, 0.0f, 0.0f)));
+            }
+        } else {
+            if (hint == ShaderLanguage::ShaderNode::Uniform::HINT_SOURCE_COLOR) {
+                result = ShaderValue::Construct(ShaderValue::COLOR);
+            } else {
+                result = ShaderValue::Construct(ShaderValue::VECTOR4);
+            }
+        }
+        break;
+    case ShaderLanguage::TYPE_MAT2:
+        if (arraySize > 0) {
+            result = ShaderValue(std::vector<float>(std::size_t(arraySize) * 4, 0.0f));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::TRANSFORM2D);
+        }
+        break;
+    case ShaderLanguage::TYPE_MAT3: {
+        if (arraySize > 0) {
+            result = ShaderValue(std::vector<float>(std::size_t(arraySize) * 9, 0.0f));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::BASIS);
+        }
+        break;
+    }
+    case ShaderLanguage::TYPE_MAT4: {
+        if (arraySize > 0) {
+            result = ShaderValue(std::vector<float>(std::size_t(arraySize) * 16, 0.0f));
+        } else {
+            result = ShaderValue::Construct(ShaderValue::PROJECTION);
+        }
+        break;
+    }
+    default: {
+    } break;
+    }
+    return result;
+}
+
+namespace {
+
+// uniform_to_property_info's hint strings.
+constexpr std::string_view kHintFlagOn = "On"; // RTR("On"): the editor translates it
+constexpr std::string_view kHintFlagsXy = "x,y";
+constexpr std::string_view kHintFlagsXyz = "x,y,z";
+constexpr std::string_view kHintFlagsXyzw = "x,y,z,w";
+constexpr std::string_view kHintEnumSeparator = ",";
+constexpr std::string_view kTexture2DType = "Texture2D";
+constexpr std::string_view kTextureLayeredType = "TextureLayered";
+constexpr std::string_view kTexture3DType = "Texture3D";
+constexpr std::string_view kExternalTextureType = "ExternalTexture";
+constexpr std::uint32_t kUintRangeMin = 0;
+
+// "<element type>/<element hint>:<hint string>", Godot's typed-array hint.
+std::string TypeHintString(ShaderValue::Type type, PropertyHint hint, std::string_view hintString) {
+    return std::format("{}/{}:{}", int(type), int(hint), hintString);
+}
+
+// Godot's MAKE_RESOURCE_TYPE_HINT.
+std::string MakeResourceTypeHint(std::string_view type) {
+    return TypeHintString(ShaderValue::OBJECT, PROPERTY_HINT_RESOURCE_TYPE, type);
+}
+
+std::string RangeHintString(const float (&range)[3]) {
+    return Rtos(range[0]) + "," + Rtos(range[1]) + "," + Rtos(range[2]);
+}
+
+std::string JoinEnumNames(const std::vector<std::string> &names) {
+    std::string joined;
+    for (std::size_t i = 0; i < names.size(); i++) {
+        if (i > 0) {
+            joined += kHintEnumSeparator;
+        }
+        joined += names[i];
+    }
+    return joined;
+}
+
+} // namespace
+
+PropertyInfo ShaderLanguage::UniformToPropertyInfo(const ShaderNode::Uniform &uniform) {
+    PropertyInfo pi;
+    switch (uniform.type) {
+    case ShaderLanguage::TYPE_VOID:
+        pi.type = ShaderValue::NIL;
+        break;
+    case ShaderLanguage::TYPE_BOOL:
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::PACKED_INT32_ARRAY;
+            pi.hint = PROPERTY_HINT_TYPE_STRING;
+            pi.hintString = TypeHintString(ShaderValue::INT, PROPERTY_HINT_FLAGS, kHintFlagOn);
+        } else {
+            pi.type = ShaderValue::BOOL;
+        }
+        break;
+    case ShaderLanguage::TYPE_BVEC2:
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::PACKED_INT32_ARRAY;
+            pi.hint = PROPERTY_HINT_TYPE_STRING;
+            pi.hintString = TypeHintString(ShaderValue::INT, PROPERTY_HINT_FLAGS, kHintFlagsXy);
+        } else {
+            pi.type = ShaderValue::INT;
+            pi.hint = PROPERTY_HINT_FLAGS;
+            pi.hintString = kHintFlagsXy;
+        }
+        break;
+    case ShaderLanguage::TYPE_BVEC3:
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::PACKED_INT32_ARRAY;
+            pi.hint = PROPERTY_HINT_TYPE_STRING;
+            pi.hintString = TypeHintString(ShaderValue::INT, PROPERTY_HINT_FLAGS, kHintFlagsXyz);
+        } else {
+            pi.type = ShaderValue::INT;
+            pi.hint = PROPERTY_HINT_FLAGS;
+            pi.hintString = kHintFlagsXyz;
+        }
+        break;
+    case ShaderLanguage::TYPE_BVEC4:
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::PACKED_INT32_ARRAY;
+            pi.hint = PROPERTY_HINT_TYPE_STRING;
+            pi.hintString = TypeHintString(ShaderValue::INT, PROPERTY_HINT_FLAGS, kHintFlagsXyzw);
+        } else {
+            pi.type = ShaderValue::INT;
+            pi.hint = PROPERTY_HINT_FLAGS;
+            pi.hintString = kHintFlagsXyzw;
+        }
+        break;
+    case ShaderLanguage::TYPE_UINT:
+    case ShaderLanguage::TYPE_INT: {
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::PACKED_INT32_ARRAY;
+            // TODO: Handle range and encoding for for unsigned values.
+        } else if (uniform.hint == ShaderLanguage::ShaderNode::Uniform::HINT_ENUM) {
+            pi.type = ShaderValue::INT;
+            pi.hint = PROPERTY_HINT_ENUM;
+            pi.hintString = JoinEnumNames(uniform.hintEnumNames);
+        } else {
+            pi.type = ShaderValue::INT;
+            pi.hint = PROPERTY_HINT_RANGE;
+            if (uniform.hint == ShaderLanguage::ShaderNode::Uniform::HINT_RANGE) {
+                pi.hintString = RangeHintString(uniform.hintRange);
+            } else if (uniform.type == ShaderLanguage::TYPE_UINT) {
+                pi.hintString = std::format("{},{}", kUintRangeMin, std::numeric_limits<std::uint32_t>::max());
+            } else {
+                pi.hintString = std::format("{},{}", std::numeric_limits<std::int32_t>::min(),
+                                            std::numeric_limits<std::int32_t>::max());
+            }
+        }
+    } break;
+    case ShaderLanguage::TYPE_UVEC2:
+    case ShaderLanguage::TYPE_IVEC2: {
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::PACKED_INT32_ARRAY;
+            // TODO: Handle vector pairs?
+        } else {
+            pi.type = ShaderValue::VECTOR2I;
+        }
+    } break;
+    case ShaderLanguage::TYPE_UVEC3:
+    case ShaderLanguage::TYPE_IVEC3: {
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::PACKED_INT32_ARRAY;
+            // TODO: Handle vector pairs?
+        } else {
+            pi.type = ShaderValue::VECTOR3I;
+        }
+    } break;
+    case ShaderLanguage::TYPE_UVEC4:
+    case ShaderLanguage::TYPE_IVEC4: {
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::PACKED_INT32_ARRAY;
+            // TODO: Handle vector pairs?
+        } else {
+            pi.type = ShaderValue::VECTOR4I;
+        }
+    } break;
+    case ShaderLanguage::TYPE_FLOAT: {
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::PACKED_FLOAT32_ARRAY;
+        } else {
+            pi.type = ShaderValue::FLOAT;
+            if (uniform.hint == ShaderLanguage::ShaderNode::Uniform::HINT_RANGE) {
+                pi.hint = PROPERTY_HINT_RANGE;
+                pi.hintString = RangeHintString(uniform.hintRange);
+            }
+        }
+    } break;
+    case ShaderLanguage::TYPE_VEC2:
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::PACKED_VECTOR2_ARRAY;
+        } else {
+            pi.type = ShaderValue::VECTOR2;
+        }
+        break;
+    case ShaderLanguage::TYPE_VEC3:
+        if (uniform.arraySize > 0) {
+            if (ShaderLanguage::IsHintColor(uniform.hint)) {
+                pi.hint = PROPERTY_HINT_COLOR_NO_ALPHA;
+                pi.type = ShaderValue::PACKED_COLOR_ARRAY;
+            } else {
+                pi.type = ShaderValue::PACKED_VECTOR3_ARRAY;
+            }
+        } else {
+            if (ShaderLanguage::IsHintColor(uniform.hint)) {
+                pi.hint = PROPERTY_HINT_COLOR_NO_ALPHA;
+                pi.type = ShaderValue::COLOR;
+            } else {
+                pi.type = ShaderValue::VECTOR3;
+            }
+        }
+        break;
+    case ShaderLanguage::TYPE_VEC4: {
+        if (uniform.arraySize > 0) {
+            if (ShaderLanguage::IsHintColor(uniform.hint)) {
+                pi.type = ShaderValue::PACKED_COLOR_ARRAY;
+            } else {
+                pi.type = ShaderValue::PACKED_VECTOR4_ARRAY;
+            }
+        } else {
+            if (ShaderLanguage::IsHintColor(uniform.hint)) {
+                pi.type = ShaderValue::COLOR;
+            } else {
+                pi.type = ShaderValue::VECTOR4;
+            }
+        }
+    } break;
+    case ShaderLanguage::TYPE_MAT2:
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::PACKED_FLOAT32_ARRAY;
+        } else {
+            pi.type = ShaderValue::TRANSFORM2D;
+        }
+        break;
+    case ShaderLanguage::TYPE_MAT3:
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::PACKED_FLOAT32_ARRAY;
+        } else {
+            pi.type = ShaderValue::BASIS;
+        }
+        break;
+    case ShaderLanguage::TYPE_MAT4:
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::PACKED_FLOAT32_ARRAY;
+        } else {
+            pi.type = ShaderValue::PROJECTION;
+        }
+        break;
+    case ShaderLanguage::TYPE_SAMPLER2D:
+    case ShaderLanguage::TYPE_ISAMPLER2D:
+    case ShaderLanguage::TYPE_USAMPLER2D: {
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::ARRAY;
+            pi.hint = PROPERTY_HINT_ARRAY_TYPE;
+            pi.hintString = MakeResourceTypeHint(kTexture2DType);
+        } else {
+            pi.type = ShaderValue::OBJECT;
+            pi.hint = PROPERTY_HINT_RESOURCE_TYPE;
+            pi.hintString = kTexture2DType;
+        }
+    } break;
+    case ShaderLanguage::TYPE_SAMPLER2DARRAY:
+    case ShaderLanguage::TYPE_ISAMPLER2DARRAY:
+    case ShaderLanguage::TYPE_USAMPLER2DARRAY:
+    case ShaderLanguage::TYPE_SAMPLERCUBE:
+    case ShaderLanguage::TYPE_SAMPLERCUBEARRAY: {
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::ARRAY;
+            pi.hint = PROPERTY_HINT_ARRAY_TYPE;
+            pi.hintString = MakeResourceTypeHint(kTextureLayeredType);
+        } else {
+            pi.type = ShaderValue::OBJECT;
+            pi.hint = PROPERTY_HINT_RESOURCE_TYPE;
+            pi.hintString = kTextureLayeredType;
+        }
+    } break;
+    case ShaderLanguage::TYPE_SAMPLER3D:
+    case ShaderLanguage::TYPE_ISAMPLER3D:
+    case ShaderLanguage::TYPE_USAMPLER3D: {
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::ARRAY;
+            pi.hint = PROPERTY_HINT_ARRAY_TYPE;
+            pi.hintString = MakeResourceTypeHint(kTexture3DType);
+        } else {
+            pi.type = ShaderValue::OBJECT;
+            pi.hint = PROPERTY_HINT_RESOURCE_TYPE;
+            pi.hintString = kTexture3DType;
+        }
+    } break;
+    case ShaderLanguage::TYPE_SAMPLEREXT: {
+        if (uniform.arraySize > 0) {
+            pi.type = ShaderValue::ARRAY;
+            pi.hint = PROPERTY_HINT_ARRAY_TYPE;
+            pi.hintString = MakeResourceTypeHint(kExternalTextureType);
+        } else {
+            pi.type = ShaderValue::OBJECT;
+            pi.hint = PROPERTY_HINT_RESOURCE_TYPE;
+            pi.hintString = kExternalTextureType;
+        }
+    } break;
+    case ShaderLanguage::TYPE_STRUCT: {
+        // FIXME: Implement this.
+    } break;
+    case ShaderLanguage::TYPE_MAX:
+        break;
+    }
+    pi.usage = uniform.propertyUsage;
+    return pi;
 }
 
 std::uint32_t ShaderLanguage::GetDatatypeSize(ShaderLanguage::DataType type) {

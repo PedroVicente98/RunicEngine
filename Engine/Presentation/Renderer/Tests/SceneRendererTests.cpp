@@ -58,7 +58,7 @@ struct SceneFile {
         std::vector<std::uint32_t> indices;
     };
     struct Material {
-        Math::Vec4 albedo{1.0f};
+        Color albedo{1.0f, 1.0f, 1.0f, 1.0f}; // a source_color uniform takes Godot's Color
         float uvScale = 1.0f;
         bool textured = false;
     };
@@ -131,7 +131,8 @@ SceneFile LoadScene() {
             Expect(in, "shader");
             EXPECT_EQ(Read<std::string>(in), "lit.gdshader");
             Expect(in, "albedo");
-            material.albedo = Math::Vec4{ReadVec3(in), Read<float>(in)}; // braces: read in order
+            const Math::Vec4 albedo{ReadVec3(in), Read<float>(in)}; // braces: read in order
+            material.albedo = Color(albedo.r, albedo.g, albedo.b, albedo.a);
             Expect(in, "uv_scale");
             material.uvScale = Read<float>(in);
             Expect(in, "texture");
@@ -343,6 +344,63 @@ TEST(SceneRenderer, ABrokenMaterialShaderNamesItsLine) {
     ASSERT_FALSE(shader);
     EXPECT_NE(shader.GetError().message.find("engine:test_broken.gdshader:4:"), std::string::npos)
         << shader.GetError().message;
+}
+
+// Godot's Shader resource takes any shader_type; the scene renderer draws spatial materials, and says so at line 1.
+TEST(SceneRenderer, AMaterialShaderOfAnotherTypeFails) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    auto renderer = SceneRenderer::Create(*test.device);
+    ASSERT_TRUE(renderer) << renderer.GetError().message;
+    auto shader = renderer.Value()->CreateMaterialShader(
+        {"engine:test_canvas.gdshader", "shader_type canvas_item;\nvoid fragment() {}\n"});
+    ASSERT_FALSE(shader);
+    EXPECT_NE(shader.GetError().message.find("engine:test_canvas.gdshader:1:"), std::string::npos)
+        << shader.GetError().message;
+}
+
+// Godot's Shader::set_code: when the preprocessor fails, the code goes on as written and the shading language reports
+// the error, at the first directive (D85).
+TEST(SceneRenderer, AMaterialShadersPreprocessorErrorNamesTheDirective) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    auto renderer = SceneRenderer::Create(*test.device);
+    ASSERT_TRUE(renderer) << renderer.GetError().message;
+    auto shader = renderer.Value()->CreateMaterialShader(
+        {"engine:test_include.gdshader",
+         "shader_type spatial;\n#include \"engine:test_missing.gdshaderinc\"\nvoid fragment() {}\n"});
+    ASSERT_FALSE(shader);
+    EXPECT_NE(shader.GetError().message.find("engine:test_include.gdshader:2:"), std::string::npos)
+        << shader.GetError().message;
+}
+
+// A material whose shader is freed draws with the default material (Godot's shader_free leaves its materials without
+// data), and freeing what was freed changes nothing.
+TEST(SceneRenderer, AMaterialOutlivesItsShader) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    auto renderer = SceneRenderer::Create(*test.device);
+    ASSERT_TRUE(renderer) << renderer.GetError().message;
+    SceneRenderer &scene = *renderer.Value();
+    auto shader = scene.CreateMaterialShader({"lit.gdshader", ReadText(kSceneDir / "lit.gdshader")});
+    ASSERT_TRUE(shader) << shader.GetError().message;
+    const MaterialId material = scene.CreateMaterial(shader.Value());
+    ASSERT_TRUE(material);
+    const std::vector<Math::Vec3> positions{{-1.0f, -1.0f, -3.0f}, {1.0f, -1.0f, -3.0f}, {0.0f, 1.0f, -3.0f}};
+    const std::vector<std::uint32_t> indices{0, 2, 1};
+    const MeshSurfaceData surface{positions, {}, {}, {}, indices, material};
+    const MeshId mesh = scene.CreateMesh({&surface, 1});
+    ASSERT_TRUE(scene.CreateInstance(mesh, Math::Mat4(1.0f)));
+    const RenderTargetId target = scene.CreateRenderTarget({16, 16});
+    ASSERT_TRUE(target);
+    scene.Free(shader.Value());
+    scene.Free(shader.Value());
+    scene.Render(target, CameraSpec{});
+    EXPECT_EQ(scene.LastRenderStats().visibleInstances, 1u);
+    EXPECT_FALSE(scene.SetMaterialParameter(material, "roughness", 0.5f)); // no shader: no uniform
+    scene.Free(material);
+    EXPECT_FALSE(scene.SetMaterialParameter(material, "roughness", 0.5f));
+    ExpectValidationClean(*test.device);
 }
 
 TEST(SceneRenderer, RefusesParametersTheShaderDoesNotDeclare) {

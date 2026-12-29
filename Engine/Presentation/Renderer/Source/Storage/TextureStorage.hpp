@@ -34,9 +34,9 @@
 // Godot's RendererRD::TextureStorage: the default textures, the canvas textures, the textures (2D, layered, 3D,
 // proxies, drawables, textures over the device's own) with Godot's table of image formats to device formats, the
 // atlases' texture lists and the render targets. Godot's file is shared by REN-6's parts (D97): checkpoint 1's step 5,
-// part 3 brings the textures, part 4 the render targets; the canvas texture info, the texture blit shader and the
-// drawable textures' blit and default material come with the material storage (part 5), the drawable textures'
-// mipmaps and the render targets' back buffer effects with the copy effects (checkpoint 5), the area light atlas's
+// part 3 brings the textures, part 4 the render targets, part 5 (with the material storage) the canvas texture info,
+// the texture blit shader and the drawable textures' blit and default material; the drawable textures' mipmaps and
+// the render targets' back buffer effects come with the copy effects (checkpoint 5), the area light atlas's
 // update with the lights (checkpoint 3), the decals, their atlas's update and their data with checkpoint 6, the render
 // targets' signed distance field with the canvas's SDF shader (REN-7). Godot's singleton becomes a storage the renderer
 // context holds (no singletons): it is given the device and the framebuffer cache. Godot's Ref<Image> is a Core::Image
@@ -52,14 +52,19 @@
 #include "RenderingServerEnums.hpp"
 #include "Rid.hpp"
 #include "RidOwner.hpp"
+#include "Shaders/ShaderCompiler.hpp"
+#include "Shaders/ShaderRd.hpp"
 #include "Storage/RendererTextureStorage.hpp"
 
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace Runic::Renderer::Detail {
@@ -70,6 +75,12 @@ class MaterialStorage;
 
 class TextureStorage : public RendererTextureStorage {
   public:
+    static constexpr int BLIT_TEXTURE_SAMPLERS_BINDING_FIRST_INDEX = 5;
+    // The texture blit shader's uniform sets: its textures (and the global shader uniforms), and its material's (Godot
+    // names them in texture_drawable_blit_rect and writes the material's as a number elsewhere).
+    static constexpr std::uint32_t kTexBlitTextureSet = 0;
+    static constexpr std::uint32_t kTexBlitMaterialSet = 1;
+
     enum DefaultRDTexture {
         DEFAULT_RD_TEXTURE_WHITE,
         DEFAULT_RD_TEXTURE_BLACK,
@@ -475,8 +486,34 @@ class TextureStorage : public RendererTextureStorage {
     void RenderTargetClearSdf(RenderTarget *rt);
     Math::Rect2i RenderTargetGetSdfRectInternal(const RenderTarget *rt) const;
 
-    // Godot's RenderTargetSDF (the canvas's SDF shader and its pipelines) comes with the canvas (REN-7); Godot's
-    // TextureBlitShader with the material storage (part 5).
+    // Godot's RenderTargetSDF (the canvas's SDF shader and its pipelines) comes with the canvas (REN-7).
+
+    struct TextureBlitShader {
+        // Godot's TexBlitShaderRD, tex_blit.glsl's ShaderRD: TexBlitShaderInitialize makes it.
+        std::unique_ptr<GeneratedShaderRd> shader;
+        ShaderCompiler compiler;
+
+        bool initialized = false;
+        Core::Rid defaultShader;
+        Core::Rid defaultMaterial;
+        Core::Rid defaultShaderVersion;
+    } m_TexBlitShader;
+
+    struct TexBlitPushConstant {
+        float offset[2];             // 8 - 8
+        float size[2];               // 8 - 16
+        float modulate[4];           // 16 - 32
+        float pad[2];                // 8 - 40
+        std::uint32_t convertToSrgb; // 4 - 44
+        float time;                  // 4 - 48
+        // 128 is the max size of a push constant. We can replace "pad" but we can't add any more.
+    };
+
+    // Godot's MaterialStorage::get_singleton(), which TexBlitShaderInitialize gives (no singletons, D89).
+    MaterialStorage *m_MaterialStorage = nullptr;
+    // Godot's RSG::rasterizer->get_total_time(): the renderer compositor's (step 6) total time, which its owner gives;
+    // 0 until then, as the compositor's time starts.
+    std::function<double()> m_TotalTime;
 
     // Godot's FramebufferCacheRD singleton, which the render targets' framebuffers come from.
     FramebufferCacheRd &m_FramebufferCache;
@@ -489,6 +526,14 @@ class TextureStorage : public RendererTextureStorage {
     static constexpr Core::ImageFormat kImageFormatMax = Core::ImageFormat(Core::kImageFormatCount);
 
   public:
+    // Godot's _tex_blit_shader_initialize, given the device the blit's ShaderRD compiles with and the material storage
+    // (Godot's singleton) it registers the texture blit shader type with and keeps; and _tex_blit_shader_free, which
+    // has to be a separate call from the storage's destruction because it frees materials and shaders.
+    void TexBlitShaderInitialize(RenderDevice &device, MaterialStorage &materialStorage);
+    void TexBlitShaderFree();
+    // The renderer compositor's get_total_time (step 6), read by the drawable textures' blit.
+    void SetTotalTimeSource(std::function<double()> totalTime) { m_TotalTime = std::move(totalTime); }
+
     TextureStorage(RenderingDevice &device, FramebufferCacheRd &framebufferCache);
     virtual ~TextureStorage();
     TextureStorage(const TextureStorage &) = delete;
@@ -519,6 +564,8 @@ class TextureStorage : public RendererTextureStorage {
     void CanvasTextureSetTextureFilter(Core::Rid item, RSE::CanvasItemTextureFilter filter) override;
     void CanvasTextureSetTextureRepeat(Core::Rid item, RSE::CanvasItemTextureRepeat repeat) override;
 
+    CanvasTextureInfo CanvasTextureGetInfo(Core::Rid texture, RSE::CanvasItemTextureFilter baseFilter,
+                                           RSE::CanvasItemTextureRepeat baseRepeat, bool useSrgb, bool textureIsData);
     void CanvasTextureSetInvalidationCallback(Core::Rid canvasTexture, InvalidationCallback callback, void *userdata);
 
     /* Texture API */
@@ -549,6 +596,10 @@ class TextureStorage : public RendererTextureStorage {
     void TextureExternalUpdate(Core::Rid texture, int width, int height, std::uint64_t externalBuffer) override;
     void TextureProxyUpdate(Core::Rid proxy, Core::Rid base) override;
 
+    void TextureDrawableBlitRect(std::span<const Core::Rid> textures, const Math::Rect2i &rect, Core::Rid material,
+                                 const Math::Vec4 &modulate, std::span<const Core::Rid> sourceTextures,
+                                 int toMipmap) override;
+
     Core::Image texture2dPlaceholder;
     std::vector<Core::Image> texture2dArrayPlaceholder;
     std::vector<Core::Image> cubemapPlaceholder;
@@ -562,6 +613,9 @@ class TextureStorage : public RendererTextureStorage {
     Core::Image Texture2dGet(Core::Rid texture) const override;
     Core::Image Texture2dLayerGet(Core::Rid texture, int layer) const override;
     std::vector<Core::Image> Texture3dGet(Core::Rid texture) const override;
+
+    // texture_drawable_generate_mipmaps comes with the copy effects (checkpoint 5).
+    Core::Rid TextureDrawableGetDefaultMaterial() const override;
 
     void TextureReplace(Core::Rid texture, Core::Rid byTexture) override;
     void TextureReplaceCompatible(Core::Rid texture, Core::Rid byTexture) override;

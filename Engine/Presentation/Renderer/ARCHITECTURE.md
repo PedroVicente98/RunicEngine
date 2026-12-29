@@ -90,8 +90,10 @@ own device; since step 3 they are Godot's own calls (`TextureCreateShared`, `Tex
 `SceneRenderer.hpp`, `SceneTypes.hpp` (REN-3): one `SceneRenderer` on a device holds what Godot reaches through the
 RenderingServer and its RSG globals (the renderer context):
 
-- Materials: `CreateMaterialShader` (a spatial shader in Godot's shading language; a broken one fails with
-  `path:line: message`), `CreateMaterial`, `SetMaterialParameter` (a `ShaderValue` checked against the uniform's type).
+- Materials: `CreateMaterialShader` (a spatial shader in Godot's shading language, kept by Godot's material storage
+  since REN-6 step 5, part 5; a broken one, or one of another `shader_type`, fails with `path:line: message`),
+  `CreateMaterial`, `SetMaterialParameter` (a `ShaderValue` of the uniform's property type: a `source_color` uniform
+  takes a `Color`, a sampler a texture).
 - `CreateTexture2D` (RGBA8 images, or any Core `Image` since REN-6 step 5, part 3), `CreateMesh` (surfaces from
   Godot's arrays, packed as Godot packs them), `GetMeshAABB`.
 - The scene: `CreateInstance` (a mesh and a transform), `SetInstanceTransform`, `SetInstanceMaterialOverride`,
@@ -122,13 +124,18 @@ RenderingServer and its RSG globals (the renderer context):
     diameter and height) with one material per color.
   - `RenderStats::cellOffsets`: the cells given an offset in the last frame.
 
-Material shaders (code in Godot's shading language) compile at run time inside the module (`Source/Shaders/`):
-`TranslateMaterialShader` preprocesses, parses and translates the code (REN-2), and Godot's `ShaderRD`
-(`Source/Shaders/ShaderRd`, REN-6 checkpoint 1, step 4) puts the translation into the scene shader's template and
-compiles each variant, as Godot's `version_set_code` and `version_get_shader` do. A material that does not parse
-reports its file (an `#include`d file when the error is there) and line; a preprocessor error goes on to the parser, as
-in Godot's `Shader::set_code`, which reports the first directive's line (D85); GLSL that does not compile logs Godot's
-"Error compiling" with the numbered code, and the material fails.
+Material shaders (code in Godot's shading language) compile at run time inside the module, as Godot's do (REN-6
+checkpoint 1, step 5, part 5): the facade does what Godot's `Shader` resource does (`Shader::set_code` preprocesses the
+code; a preprocessor error goes on to the parser, which reports the first directive's line, D85), and Godot's material
+storage (`Source/Storage/MaterialStorage`) keeps the shader and asks the scene shader for its data: its `set_code`
+compiles the code with Godot's shader compiler (`Source/Shaders/ShaderCompiler`, REN-2) and Godot's `ShaderRD`
+(`Source/Shaders/ShaderRd`, step 4) puts the translation into the scene shader's template and compiles each variant, as
+Godot's `version_set_code` and `version_get_shader` do. A material that does not parse reports its file (an
+`#include`d file when the error is there) and line; GLSL that does not compile logs Godot's "Error compiling" with the
+numbered code, and the material fails. The storage also keeps the materials and their uniform sets (updated when the
+frame begins, as Godot's `update_dirty_resources` does), the default samplers, the global shader uniforms and an
+instance's uniforms in their buffer, and the texture blit's shader and default material, which a drawable texture's
+blit uses.
 
 ## Owns
 
@@ -153,7 +160,9 @@ in Godot's `Shader::set_code`, which reports the first directive's line (D85); G
   changes or Vulkan reports it out of date (each time after flushing every frame, as Godot does).
 - The storage (REN-3, `Source/Storage/`): Godot's default textures and samplers, textures (Godot's texture storage since
   REN-6 checkpoint 1, step 5, part 3: 2D, layered and 3D textures, proxies, drawables, placeholders, canvas textures),
-  materials (their uniform buffers and texture sets, compiled through the scene shader's template), meshes (vertex and
+  shaders and materials (Godot's material storage since part 5: their uniform buffers and texture sets, the queue of
+  their updates, the default samplers and a viewport's own, the global shader uniforms' buffer with the instances'
+  slots in it, the texture blit's shader and default material), meshes (vertex and
   index buffers in Godot's packed format, bounds), render targets (Godot's since part 4: the color, its multisampled
   color, its views' slices, the back buffer and its mipmaps, the overrides' slices, the SDF's dummy texture, and their
   framebuffers from the framebuffer cache).
@@ -512,7 +521,8 @@ Part 3, the editor's side of the language (Godot's `TOOLS_ENABLED` code):
   hint marks its argument with the same byte. The parser's maps are unordered here, so the options of an identifier
   come sorted by name (Godot's come in the order they were found; its editor sorts them). An option's
   `default_value` (a Variant that only GDScript fills) is not kept, and the include completion is a `std::function`.
-- **A material's preprocessor error (D85):** `TranslateMaterialShader` does what `Shader::set_code` does: when the
+- **A material's preprocessor error (D85):** the material path does what `Shader::set_code` does (Phase A's
+  `TranslateMaterialShader` did; since part 5 of step 5 the facade's `CreateMaterialShader` does): when the
   preprocessor fails, the code goes on as written and the parser reports the first directive ("Tokenizer: Unknown
   character #35: '#'") at its line. Phase A gave the preprocessor's message; the editor's preprocessing gives it.
 - **Godot's bugs stay (P38):** `create_define` is never called; `preprocess_for_editor` adds the defines to the
@@ -673,6 +683,74 @@ Part 4, `texture_storage`: render targets:
   the multisampled color, its clear and resolve; the overrides and their slices; the back buffer; Godot's settings, the
   SDF's rect and dummy texture; the texture's proxies through a resize).
 
+Part 5, `material_storage`: shaders, materials, samplers and the shader uniforms:
+
+- **Godot's material storage, whole** (`Storage/MaterialStorage`, its base `Storage/RendererMaterialStorage.hpp`): the
+  default samplers (every filter and repeat with Godot's mipmap bias and anisotropy) and a viewport's own set; the
+  global shader uniforms (add, remove, list, set, override, get, type, the project's list, `global_shader_parameters_load_settings`)
+  and their buffer of 16-byte slots, updated by Godot's dirty regions, with an instance's slots in it; shaders (code,
+  path hint, the embedded set, the parameter list and defaults, the default textures of a uniform, the native source
+  code) and materials (shader, parameters, next pass, render priority, `is_animated`, `casts_shadows`, the cull mode,
+  `material_update_dependency`) with the queue of their updates; the shader and material data bases with Godot's
+  std140 filling (`_fill_std140_variant_ubo_value`, `_fill_std140_ubo_value`, `_fill_std140_ubo_empty`), the texture
+  uniforms' defaults and `update_parameters_uniform_set`; the texture blit's shader and material data. What a later
+  checkpoint brings is named in place (texture streaming's feedback: checkpoint 6).
+- **Godot's instance uniforms, whole** (`Storage/InstanceUniforms`): an instance's uniforms from its materials, their
+  slots in the global buffer, their values, defaults and property list (Godot's `RendererMaterialStorage` passed per
+  call, D109).
+- **Godot's Variant as a typed shader value** (D105, `Public/ShaderValue.hpp`, `Shaders/ShaderValue.cpp`): Godot's
+  whole type list, with the constructors, conversions and comparison the storage and the shading language read;
+  RunicDocs' "typed shader value for uniforms". It replaces Phase A's `std::variant`. The shading language's Variant
+  helpers (`constant_value_to_variant`, `get_default_datatype_value`, `uniform_to_property_info`) and
+  `variant_converters` (`Storage/VariantConverters.hpp`) take it; `PropertyInfo` (D108, `Shaders/PropertyInfo.hpp`)
+  describes a parameter; Godot's `Color` (D106, `Public/Color.hpp`) is the Renderer's type where a value tells a color
+  from a vector (the device's clear colors and the texture storage keep `Math::Vec4`); Godot's `Vector4i` is Math's
+  `IVec4` (D107, a change outside the module, recorded as such); `SelfList` (`Storage/SelfList.hpp`).
+- **No singletons** (D109): the storage is an object the scene renderer holds, built over the device and the texture
+  storage with Godot's project settings as values (D58: the global buffer's size, the nearest-mipmap setting, the
+  project's global uniforms); the request functions are `std::function`s the scene shader and the texture storage
+  register; a material's data knows its storage as it knows its `self`; Godot's `Engine::is_editor_hint()` is
+  `SetEditorHint` (D99); Godot's mutex is a recursive mutex.
+- **The global uniforms' type in the compiler** (D110): Godot's `_get_global_shader_uniform_type` reads the storage the
+  compiler is given (`ShaderCompiler::SetMaterialStorage`), and only with the editor hint, as Godot's; the compiler
+  prints Godot's compile error (each file's code with the error's line marked) and keeps the diagnostic for the
+  facade. `RenderingServer::global_shader_uniform_type_get_shader_datatype` is the storage's.
+- **The texture blit comes forward from step 6** (D111): `tex_blit.glsl` and `samplers_inc.glsl`
+  (`Shaders/Scene/`), the texture storage's blit shader with its compiler, default shader and default material, a
+  drawable texture's blit (`texture_drawable_blit_rect`) and default material, and `canvas_texture_get_info`, which
+  the material storage's texture uniforms read. The blit's time comes from a total-time source the compositor gives
+  (step 6; 0 until then); the uniform set cache is the one registered with the device (the scene renderer makes it,
+  as Godot's compositor does); the decal atlas's mark is named for checkpoint 6 and the drawable mipmaps for
+  checkpoint 5. `SceneShaderSources` (Runic's) loads an embedded scene source for both shaders.
+- **The scene path on the storage** (D112): the scene shader's shader and material data derive from the storage's
+  (Godot's `set_code` with the compiler under its mutex, `is_animated`, `casts_shadows`, the native code,
+  `update_parameters` through `update_parameters_uniform_set`), registered for spatial shaders; its default and
+  overdraw shaders and materials are the storage's. The facade's `CreateMaterialShader` is Godot's `Shader` resource:
+  it preprocesses, refuses a `shader_type` other than spatial at line 1, and gives the code to a storage shader;
+  `SetMaterialParameter` takes a value of the uniform's property type (a `source_color` uniform takes a `Color`, a
+  sampler a texture; RunicClient's colors moved with it). `Render` updates the global uniforms and the queued
+  materials before culling, the two steps of Godot's `update_dirty_resources` this part has (part 6 brings it whole).
+  A user's materials are freed before their shaders and before the scene shader; the texture blit's shader is freed
+  first, as Godot's `finalize` does. Phase A's `MaterialShader` is gone; its tests translate through the compiler.
+- **Godot's bugs stay:** a `bvec` default's flags are read from its scalars as integers whose bytes the parser leaves
+  unset; they are read as booleans here (P49). `constant_value_to_variant` transposes `mat2` and `mat3` defaults (P50).
+  The roughness texture's detection condition holds for every hint (P51). With a global buffer whose size is not a
+  multiple of the region's 1024 slots, the last region's update runs past the buffer and the device refuses it (P52).
+  `material_casts_shadows` returns true for a shader that casts no shadows and has no next pass (P53).
+- **A Godot bug fixed** (P54): when a slice of a texture took its parent's previous-frame stages, the parent kept the
+  access it recorded in that frame, and a later barrier of the whole texture named that access without its stages (a
+  drawable texture blitted, read back, blitted and read back again: the validation layer reports it). The parent's
+  access is cleared there, so such a barrier takes Godot's own failsafe for an unknown access across slices
+  (`Device/RenderGraph.cpp`, `Runic (REN-6)`).
+- **Tests:** `MaterialStorage.*` (7, on a GPU with the validation layer: the global uniforms in their buffer, with
+  overrides and freed slots; the default samplers and a viewport's; a texture blit shader's parameters, defaults and
+  material, freed under its material; a drawable texture's blit with the default material, a rect, a modulate and a
+  material of its own; a shader reading a global uniform before and after it changes; the canvas texture info; an
+  instance's uniforms and their slots), `SceneRenderer.*` (3 more: a shader of another type fails at line 1, a
+  preprocessor error names its directive, a material outlives its shader),
+  `DeviceResources.ASliceDrawnAfterAReadbackKeepsItsBarriersValid` (P54); `MaterialShader.*` translate through the
+  compiler; the first lit scene still matches Godot 4.8's image.
+
 ## The 4.7.2 to 4.8 changes (REN-14)
 
 REN-14 took Godot 4.8's changes to every file the Renderer derives from (RunicDocs › Godot port map): the diff of each
@@ -696,7 +774,7 @@ The reference image was rendered again by the official Godot 4.8 binary.
 | `rendering_device_graph.cpp`: the parent early exit for slices, separate copy-engine clears, the NVIDIA store-op workaround, rasterization rate maps, compute-pass and group hooks | Not taken: no texture slices, copy-engine clears or discardable attachments (slice 14b); the rest is Metal's |
 | `rendering_device_driver_vulkan.cpp`, `rendering_context_driver_vulkan.cpp`: ray query and SPIR-V 1.4, the PowerVR Rogue creation lock, the debug-marker name type, the messenger's object filter, Swappy, the AMD integrated-GPU allocation count | Not taken: ray tracing is slice 14b; Runic creates shaders and pipelines on one thread, names through debug utils only and prints no objects; Swappy is Android's. The AMD flag needs Godot's patch to VMA (`thirdparty/vulkan/patches/0004`), and third-party code is never edited: an open item |
 | `shader_rd.cpp`: cached variants loaded in parallel, compressed embedded code | Cached variants: ported with ShaderRD whole (REN-6 checkpoint 1, step 4). Compressed code: not taken, Runic embeds its `.glsl` files as text (D82) |
-| `material_storage.cpp`, `mesh_storage.cpp`, `texture_storage.cpp`, `rendering_server.cpp`: texture streaming feedback, `samplerExternalOES` defaults (Runic's default branch already covers it), multimesh, storage-buffer surfaces, decals, `texture_replace`, 3D textures, format validation, the surface decoder's fix, new project settings | Not taken in REN-14: none of these was in the code Runic took; `texture_storage.cpp`'s `texture_replace`, 3D textures and format validation came with Godot's texture storage (REN-6 checkpoint 1, step 5, part 3); streaming is REN-6 checkpoint 6 |
+| `material_storage.cpp`, `mesh_storage.cpp`, `texture_storage.cpp`, `rendering_server.cpp`: texture streaming feedback, `samplerExternalOES` defaults (Runic's default branch already covers it), multimesh, storage-buffer surfaces, decals, `texture_replace`, 3D textures, format validation, the surface decoder's fix, new project settings | Not taken in REN-14: none of these was in the code Runic took; `texture_storage.cpp`'s `texture_replace`, 3D textures and format validation came with Godot's texture storage (REN-6 checkpoint 1, step 5, part 3), and `material_storage.cpp`'s `samplerExternalOES` default and the streaming states it gathers with Godot's material storage (part 5); streaming itself is REN-6 checkpoint 6 |
 | `renderer_scene_cull.cpp`: XR projections on the camera, the light culler's cascades, inactive particles | Not taken: XR is excluded; the light culler and particles are slice 14b |
 | `material.cpp`: particle animation outside particle billboards, the refraction and proximity-fade fixes, streaming feedback for triplanar | Not taken: the gizmo and label materials use none of them |
 | `renderer_compositor_rd.cpp`, `projection.cpp` | Nothing to take: one blit mode here; the combined projection is XR's |
@@ -712,7 +790,7 @@ The reference image was rendered again by the official Godot 4.8 binary.
 | REN-4 | Debug drawing on the Runic renderer: Core's DebugGeometry (CORE-3) drawn batched with depth-tested and overlay materials; toggled layers; the basic view modes (wireframe, overdraw, unshaded) and the draw counters | Every debug shape and text draws batched in one frame; layers and view modes toggle; the counters show objects, primitives and draw calls | **Implemented** (Phase A, slice 5): `DebugLayerTest.*` (11 tests since slice 11) (shapes and text batched, depth and overlay, opacity, text, cached meshes, a hidden layer, the physics geometry as its own layer (slice 11, for EDT-3), the three view modes, the render info), the render info of the first lit scene in `SceneRenderer.*`, `DeviceResources.DrawsOnlyInsideTheScissor` and `AWireframePipelineDrawsEdges`, `OffscreenScreen.ShowsASceneRendererTarget`; 81 tests in `RunicRendererTests` pass with validation (synchronization included) clean on Intel (Mesa), NVIDIA and lavapipe |
 | REN-5 | Presenter into the renderer: the presenter's change lists go straight into storage by RenderInstanceId; instances keep 64-bit positions per cell, with one camera-relative offset per visible cell each frame; no rebase | 50,000 static instances cost nothing per frame unless they change; a 20 km walk shows no jitter and no hitch; the cost per changed instance is measured and recorded | **Implemented** (Phase A, slice 8): `CellOffsets.*` (3) and `Presenter.*` (10) in `Tests/PresenterTests.cpp` pass with validation clean (slice 12 added a mesh instance in its cell 8,600 km out and mirrored, drawing as at the origin); RunicClient's `programs.runic_client_moving` draws the moving entities 20 km out from the RenderFrame alone, and `programs.runic_client_cooked` draws cooked meshes in their cells. Measurements below |
 | REN-14 | Godot 4.8: the 4.7.2 to 4.8 changes of every file the Renderer derives from | Each change in the code Runic took is ported or named with its slice; the first lit scene matches Godot 4.8's image within the tolerance | **Implemented** (Phase B, slice 14a): the table above; 7 new tests; the first lit scene against Godot 4.8's image: 100% of the pixels within 8/255 on lavapipe (largest difference 1/255), 99.997% on NVIDIA |
-| REN-6 | Godot 4.8's rendering whole, in seven checkpoints (RunicDocs › Godot port map › REN-6) | Each checkpoint's Godot files are ported whole and its reference scenes match Godot 4.8 within the tolerance | **In progress** (Phase B, slice 14b): checkpoint 1, steps 1 to 4 (the device's common types, the driver interface and the Vulkan driver, the device and the graph, ShaderRD and the shader editor's side, whole) and step 5's parts 1 to 3 (the storage's foundations, Godot's Image in Core with its decompressors, the texture storage's textures) done; the steps are in RunicEngine's `phase-b/README.md` |
+| REN-6 | Godot 4.8's rendering whole, in seven checkpoints (RunicDocs › Godot port map › REN-6) | Each checkpoint's Godot files are ported whole and its reference scenes match Godot 4.8 within the tolerance | **In progress** (Phase B, slice 14b): checkpoint 1, steps 1 to 4 (the device's common types, the driver interface and the Vulkan driver, the device and the graph, ShaderRD and the shader editor's side, whole) and step 5's parts 1 to 5 (the storage's foundations, Godot's Image in Core with its decompressors, the texture storage's textures and render targets, the material storage) done; the steps are in RunicEngine's `phase-b/README.md` |
 
 ## Measurements (REN-5)
 

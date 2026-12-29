@@ -30,6 +30,7 @@
 /**************************************************************************/
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/shader_language.h; rewritten in Runic types.
 
+#include "Shaders/PropertyInfo.hpp"
 #include "Shaders/ShaderCommon.hpp"
 #include "Shaders/ShaderWarnings.hpp"
 #if RUNIC_DEVELOPMENT_BUILD
@@ -37,6 +38,7 @@
 #endif
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <list>
 #include <map>
 #include <set>
@@ -351,15 +353,6 @@ class ShaderLanguage {
         REPEAT_DISABLE,
         REPEAT_ENABLE,
         REPEAT_DEFAULT,
-    };
-
-    // The flags of Godot's PropertyUsageFlags a uniform carries (core/object/property_info.h): it is stored and shown
-    // in the editor unless no_storage or no_editor clears the flag (4.8).
-    enum PropertyUsageFlags : std::uint32_t {
-        PROPERTY_USAGE_NONE = 0,
-        PROPERTY_USAGE_STORAGE = 1 << 1,
-        PROPERTY_USAGE_EDITOR = 1 << 2,
-        PROPERTY_USAGE_DEFAULT = PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR,
     };
 
     enum { MAX_INSTANCE_UNIFORM_INDICES = 16 };
@@ -881,6 +874,12 @@ class ShaderLanguage {
     static bool IsFloatType(DataType inType);
     static bool IsSamplerType(DataType inType);
     static bool IsHintColor(ShaderNode::Uniform::Hint hint);
+    // Godot's three Variant helpers, on the typed shader value: a constant's (a uniform default's) value, a type's
+    // default value and a uniform's property info.
+    static ShaderValue ConstantValueToVariant(const std::vector<Scalar> &value, DataType type, int arraySize,
+                                              ShaderNode::Uniform::Hint hint = ShaderNode::Uniform::HINT_NONE);
+    static ShaderValue GetDefaultDatatypeValue(DataType type, int arraySize, ShaderNode::Uniform::Hint hint);
+    static PropertyInfo UniformToPropertyInfo(const ShaderNode::Uniform &uniform);
     static std::uint32_t GetDatatypeSize(DataType inType);
     static std::uint32_t GetDatatypeComponentCount(DataType inType);
 
@@ -988,7 +987,8 @@ class ShaderLanguage {
     HasBuiltin(const std::unordered_map<std::string, ShaderLanguage::FunctionInfo> &functions,
                const std::string &name, bool checkGlobalFuncs = false);
 
-    typedef DataType (*GlobalShaderUniformGetTypeFunc)(const std::string &name);
+    // Godot's function pointer: a function here, so that the compiler gives one bound to its material storage (D110).
+    using GlobalShaderUniformGetTypeFunc = std::function<DataType(const std::string &name)>;
 
     struct FilePosition {
         std::string file;

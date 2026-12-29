@@ -58,8 +58,8 @@ namespace Runic::Renderer::Detail {
 
 class DebugLayerRenderer {
   public:
-    DebugLayerRenderer(RenderDevice &device, SceneShaderForwardClustered &sceneShader, TextureStorage &textures,
-                       MeshStorage &meshes);
+    DebugLayerRenderer(RenderDevice &device, SceneShaderForwardClustered &sceneShader, MaterialStorage &materials,
+                       TextureStorage &textures, MeshStorage &meshes);
     ~DebugLayerRenderer();
     DebugLayerRenderer(const DebugLayerRenderer &) = delete;
     DebugLayerRenderer &operator=(const DebugLayerRenderer &) = delete;
@@ -106,7 +106,7 @@ class DebugLayerRenderer {
     void FreeSurface(MeshStorage::Surface &surface);
 
     RenderDevice &m_Device;
-    SceneShaderForwardClustered &m_SceneShader;
+    MaterialStorage &m_Materials;
     TextureStorage &m_Textures;
     MeshStorage &m_Meshes;
 
@@ -124,10 +124,14 @@ class DebugLayerRenderer {
     std::array<GpuStream, kBatchCount> m_GpuText{};
     std::map<Core::DebugMeshId, CachedMesh> m_CachedMeshes;
 
-    std::array<std::shared_ptr<SceneShaderForwardClustered::ShaderData>, kBatchCount> m_ShapeShaders{};
-    std::array<std::shared_ptr<SceneShaderForwardClustered::ShaderData>, kBatchCount> m_TextShaders{};
-    std::array<std::unique_ptr<SceneShaderForwardClustered::MaterialData>, kBatchCount> m_ShapeMaterials{};
-    std::array<std::unique_ptr<SceneShaderForwardClustered::MaterialData>, kBatchCount> m_TextMaterials{};
+    // The material storage's shaders and materials (SceneShaderForwardClustered's data), freed with the layer.
+    std::array<Core::Rid, kBatchCount> m_ShapeShaders{};
+    std::array<Core::Rid, kBatchCount> m_TextShaders{};
+    std::array<Core::Rid, kBatchCount> m_ShapeMaterials{};
+    std::array<Core::Rid, kBatchCount> m_TextMaterials{};
+    SceneShaderForwardClustered::MaterialData *MaterialDataOf(Core::Rid material) const;
+    Core::Result<Core::Rid> CreateShader(const std::string &path, const std::string &code);
+    Core::Rid CreateMaterial(Core::Rid shader);
     Texture2DId m_Font;
 };
 

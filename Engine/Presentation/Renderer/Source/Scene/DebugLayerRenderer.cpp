@@ -170,9 +170,10 @@ template <class T> bool UpdateStream(RenderDevice &device, BufferId buffer, cons
 
 } // namespace
 
-DebugLayerRenderer::DebugLayerRenderer(RenderDevice &device, SceneShaderForwardClustered &sceneShader,
-                                       TextureStorage &textures, MeshStorage &meshes)
-    : m_Device(device), m_SceneShader(sceneShader), m_Textures(textures), m_Meshes(meshes) {}
+// The scene shader is not kept: it must exist (its request functions make the debug materials' data in the storage).
+DebugLayerRenderer::DebugLayerRenderer(RenderDevice &device, SceneShaderForwardClustered & /*sceneShader*/,
+                                       MaterialStorage &materials, TextureStorage &textures, MeshStorage &meshes)
+    : m_Device(device), m_Materials(materials), m_Textures(textures), m_Meshes(meshes) {}
 
 DebugLayerRenderer::~DebugLayerRenderer() {
     for (auto &batch : m_GpuStreams) {
@@ -188,8 +189,20 @@ DebugLayerRenderer::~DebugLayerRenderer() {
             FreeSurface(surface);
         }
     }
-    m_TextMaterials = {};
-    m_ShapeMaterials = {};
+    for (const auto *rids : {&m_TextMaterials, &m_ShapeMaterials}) {
+        for (const Core::Rid material : *rids) {
+            if (material.IsValid()) {
+                m_Materials.MaterialFree(material);
+            }
+        }
+    }
+    for (const auto *rids : {&m_TextShaders, &m_ShapeShaders}) {
+        for (const Core::Rid shader : *rids) {
+            if (shader.IsValid()) {
+                m_Materials.ShaderFree(shader);
+            }
+        }
+    }
     if (m_Font) {
         m_Textures.Free(Core::Rid::FromUint64(m_Font.value));
     }
@@ -234,28 +247,54 @@ Core::Result<void> DebugLayerRenderer::Initialize() {
 
     for (std::size_t batch = 0; batch < kBatchCount; batch++) {
         const std::string modes = std::string(kRenderModes) + std::string(kDepthTestModes[batch]);
-        auto shapes = m_SceneShader.CreateShaderData(
-            {kShapeShaderPaths[batch], std::vformat(kShapeShaderFormat, std::make_format_args(modes))});
+        Core::Result<Core::Rid> shapes =
+            CreateShader(kShapeShaderPaths[batch], std::vformat(kShapeShaderFormat, std::make_format_args(modes)));
         if (!shapes) {
             return Core::Fail("the debug shapes material: " + shapes.GetError().message);
         }
-        auto text = m_SceneShader.CreateShaderData(
-            {kTextShaderPaths[batch], std::vformat(kTextShaderFormat, std::make_format_args(modes))});
+        m_ShapeShaders[batch] = shapes.Value();
+        Core::Result<Core::Rid> text =
+            CreateShader(kTextShaderPaths[batch], std::vformat(kTextShaderFormat, std::make_format_args(modes)));
         if (!text) {
             return Core::Fail("the debug text material: " + text.GetError().message);
         }
-        m_ShapeShaders[batch] = std::move(shapes).Value();
-        m_TextShaders[batch] = std::move(text).Value();
-        m_ShapeMaterials[batch] = std::make_unique<SceneShaderForwardClustered::MaterialData>(m_Device);
-        m_ShapeMaterials[batch]->shader = m_ShapeShaders[batch];
-        m_TextMaterials[batch] = std::make_unique<SceneShaderForwardClustered::MaterialData>(m_Device);
-        m_TextMaterials[batch]->shader = m_TextShaders[batch];
-        m_TextMaterials[batch]->parameters[std::string(kFontUniform)] = m_Font;
-        if (!m_ShapeMaterials[batch]->Update(m_Textures) || !m_TextMaterials[batch]->Update(m_Textures)) {
-            return Core::Fail("the debug materials' uniform sets");
-        }
+        m_TextShaders[batch] = text.Value();
+        m_ShapeMaterials[batch] = CreateMaterial(m_ShapeShaders[batch]);
+        m_TextMaterials[batch] = CreateMaterial(m_TextShaders[batch]);
+        // Their uniform sets are made with the queued materials' update, before the frame draws.
+        m_Materials.MaterialSetParam(m_TextMaterials[batch], std::string(kFontUniform), ShaderValue(m_Font));
     }
     return {};
+}
+
+// As StandardMaterial3D's shader is made (RenderingServer::shader_create, then shader_set_code), with a path the
+// diagnostics name.
+Core::Result<Core::Rid> DebugLayerRenderer::CreateShader(const std::string &path, const std::string &code) {
+    const Core::Rid shader = m_Materials.ShaderAllocate();
+    m_Materials.ShaderInitialize(shader);
+    m_Materials.ShaderSetPathHint(shader, path);
+    m_Materials.ShaderSetCode(shader, code);
+    const auto *data = static_cast<const SceneShaderForwardClustered::ShaderData *>(m_Materials.ShaderGetData(shader));
+    if (data == nullptr || !data->IsValid()) {
+        std::string message = data != nullptr ? std::format("{}:{}: {}", data->diagnostic.file, data->diagnostic.line,
+                                                            data->diagnostic.message)
+                                              : path;
+        m_Materials.ShaderFree(shader);
+        return Core::Fail(std::move(message));
+    }
+    return shader;
+}
+
+Core::Rid DebugLayerRenderer::CreateMaterial(Core::Rid shader) {
+    const Core::Rid material = m_Materials.MaterialAllocate();
+    m_Materials.MaterialInitialize(material);
+    m_Materials.MaterialSetShader(material, shader);
+    return material;
+}
+
+SceneShaderForwardClustered::MaterialData *DebugLayerRenderer::MaterialDataOf(Core::Rid material) const {
+    return static_cast<SceneShaderForwardClustered::MaterialData *>(
+        m_Materials.MaterialGetData(material, MaterialStorage::SHADER_TYPE_3D));
 }
 
 void DebugLayerRenderer::Set(const ::Runic::RenderData::DebugGeometry &geometry,
@@ -434,11 +473,12 @@ void DebugLayerRenderer::AppendElements(const CameraSpec &camera, Extent target,
             // After Upload, which makes the surface again when its buffers grow (Phase A set it before, so a stream's
             // first frame drew its lines as triangles; Godot's device refuses that draw).
             gpu.surface.primitive = TopologyOf(primitive);
-            append(gpu.surface, m_ShapeMaterials[batch].get(), DebugBatch(batch), identity, kBatchDepth);
+            append(gpu.surface, MaterialDataOf(m_ShapeMaterials[batch]), DebugBatch(batch), identity, kBatchDepth);
         }
         const Stream &text = m_TextStreams[batch];
         if (!text.positions.empty() && Upload(m_GpuText[batch], text, kWithUvs)) {
-            append(m_GpuText[batch].surface, m_TextMaterials[batch].get(), DebugBatch(batch), identity, kBatchDepth);
+            append(m_GpuText[batch].surface, MaterialDataOf(m_TextMaterials[batch]), DebugBatch(batch), identity,
+                   kBatchDepth);
         }
     }
 
@@ -454,7 +494,7 @@ void DebugLayerRenderer::AppendElements(const CameraSpec &camera, Extent target,
         const float depth = Math::Length(instance.position - origin);
         for (std::size_t primitive = 0; primitive < kPrimitiveCount; primitive++) {
             if (found->second.present[primitive]) {
-                append(found->second.surfaces[primitive], m_ShapeMaterials[BatchIndex(instance.batch)].get(),
+                append(found->second.surfaces[primitive], MaterialDataOf(m_ShapeMaterials[BatchIndex(instance.batch)]),
                        instance.batch, transform, depth);
             }
         }

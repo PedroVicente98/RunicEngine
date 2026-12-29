@@ -11,16 +11,23 @@
 #include "Scene/SceneShaderForwardClustered.hpp"
 #include "Scene/ScreenBlit.hpp"
 #include "Scene/ShapeMeshes.hpp"
+#include "Shaders/PropertyInfo.hpp"
+#include "Shaders/ShaderLanguage.hpp"
+#include "Shaders/ShaderPreprocessor.hpp"
+#include "Shaders/ShaderTypes.hpp"
 #include "Storage/FramebufferCacheRd.hpp"
 #include "Storage/HandlePool.hpp"
 #include "Storage/MaterialStorage.hpp"
 #include "Storage/MeshStorage.hpp"
 #include "Storage/TextureStorage.hpp"
+#include "Storage/UniformSetCacheRd.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -55,10 +62,13 @@ constexpr bool kImageDataMipmaps = false;
 constexpr float kOpaque = 1.0f; // shapes draw opaque, whatever their color's alpha
 constexpr int kHighWordShift = 32;
 
+// CreateMaterialShader: where a wrong shader_type is reported (its line cannot be told after preprocessing).
+constexpr int kShaderTypeLine = 1;
+
 // A render cell's diagonal is shorter than two cells: what an instance near a cell's edge can reach past it.
 constexpr double kCellReachMarginM = 2.0 * RenderData::kRenderCellSizeM;
 
-Math::Vec4 ColorOf(RenderData::PackedColor color) {
+Color ColorOf(RenderData::PackedColor color) {
     return {static_cast<float>(RenderData::RedOf(color)) * kChannelScale,
             static_cast<float>(RenderData::GreenOf(color)) * kChannelScale,
             static_cast<float>(RenderData::BlueOf(color)) * kChannelScale, kOpaque};
@@ -91,13 +101,18 @@ struct SceneRenderer::Impl {
     };
 
     explicit Impl(RenderDevice &device)
-        : device(device), framebufferCache(device.GetRenderingDevice()),
-          textures(device.GetRenderingDevice(), framebufferCache), userResources(textures), materials(device),
-          meshes(device), sceneShader(device), forward(device, textures, materials, sceneShader),
-          debugLayers(device, sceneShader, textures, meshes), physicsLayer(device, sceneShader, textures, meshes),
-          blit(device) {
+        : device(device), framebufferCache(device.GetRenderingDevice()), uniformSetCache(device.GetRenderingDevice()),
+          textures(device.GetRenderingDevice(), framebufferCache), userResources(textures),
+          materials(device.GetRenderingDevice(), textures), meshes(device), sceneShader(device),
+          userMaterials(materials), forward(device, textures, materials, sceneShader),
+          debugLayers(device, sceneShader, materials, textures, meshes),
+          physicsLayer(device, sceneShader, materials, textures, meshes), blit(device) {
         layersVisible.fill(kLayerVisible);
     }
+    // RendererCompositorRD::finalize: the texture blit shader's material and shader go first.
+    ~Impl() { textures.TexBlitShaderFree(); }
+    Impl(const Impl &) = delete;
+    Impl &operator=(const Impl &) = delete;
 
     // The texture storage's textures and render targets the renderer's users made and have not freed (Godot's
     // RenderingServer leaves that to its users): freed when the renderer goes, after the materials and passes that use
@@ -120,22 +135,43 @@ struct SceneRenderer::Impl {
         std::unordered_set<Core::Rid, Core::RidHash> renderTargets;
     };
 
-    // The members go in reverse order: materials and shaders before the storage they use, the framebuffer cache
-    // after the render targets whose framebuffers it holds.
+    // The material storage's shaders and materials the renderer's users made (Godot's Shader and Material resources'
+    // RIDs) and have not freed, each material with its shader: freed when the renderer goes, the materials first,
+    // before the scene shader their data belongs to.
+    struct UserMaterials {
+        explicit UserMaterials(Detail::MaterialStorage &storage) : storage(storage) {}
+        ~UserMaterials() {
+            for (const auto &[material, shader] : materials) {
+                storage.MaterialFree(material);
+            }
+            for (const Core::Rid &shader : shaders) {
+                storage.ShaderFree(shader);
+            }
+        }
+        UserMaterials(const UserMaterials &) = delete;
+        UserMaterials &operator=(const UserMaterials &) = delete;
+
+        Detail::MaterialStorage &storage;
+        std::unordered_set<Core::Rid> shaders;
+        std::unordered_map<Core::Rid, Core::Rid> materials;
+    };
+
+    // The members go in reverse order: materials and shaders before the storage they use, the framebuffer and
+    // uniform set caches after the render targets and textures their framebuffers and sets hold.
     RenderDevice &device;
     Detail::FramebufferCacheRd framebufferCache; // Godot's FramebufferCacheRD singleton
+    Detail::UniformSetCacheRd uniformSetCache;   // Godot's UniformSetCacheRD singleton
     Detail::TextureStorage textures;
     UserResources userResources;
     Detail::MaterialStorage materials;
     Detail::MeshStorage meshes;
     SceneShaderForwardClustered sceneShader;
+    UserMaterials userMaterials;
     Detail::RenderForwardClustered forward;
     Detail::DebugLayerRenderer debugLayers;
     Detail::DebugLayerRenderer physicsLayer; // the physics geometry (slice 11)
     Detail::ScreenBlit blit;
 
-    HandlePool<std::shared_ptr<SceneShaderForwardClustered::ShaderData>> shaderData;
-    HandlePool<std::unique_ptr<SceneShaderForwardClustered::MaterialData>> materialData;
     HandlePool<Instance> instances;
     HandlePool<Light> lights;
     EnvironmentSpec environment;
@@ -156,12 +192,22 @@ struct SceneRenderer::Impl {
 
     static constexpr bool kLayerVisible = true; // every debug layer starts visible
 
+    // _geometry_instance_add_surface: a material the renderer's users made, when its shader compiled (else none, and
+    // the default material draws); the default material for none.
     SceneShaderForwardClustered::MaterialData *Material(MaterialId id) {
         if (!id) {
-            return &sceneShader.DefaultMaterial();
+            return sceneShader.DefaultMaterial();
         }
-        auto *material = materialData.Get(id.value);
-        return material != nullptr ? material->get() : nullptr;
+        const Core::Rid material = Core::Rid::FromUint64(id.value);
+        if (!userMaterials.materials.contains(material)) {
+            return nullptr;
+        }
+        auto *data = static_cast<SceneShaderForwardClustered::MaterialData *>(
+            materials.MaterialGetData(material, Detail::MaterialStorage::SHADER_TYPE_3D));
+        if (data == nullptr || !data->shaderData->IsValid()) {
+            return nullptr;
+        }
+        return data;
     }
 };
 
@@ -171,10 +217,13 @@ SceneRenderer::~SceneRenderer() = default;
 Core::Result<std::unique_ptr<SceneRenderer>> SceneRenderer::Create(RenderDevice &device) {
     // The texture storage makes its default textures as it is built (Godot's TextureStorage constructor).
     auto impl = std::make_unique<Impl>(device);
-    if (!impl->materials.Initialize()) {
+    // The material storage makes its default samplers as it is built (Godot's MaterialStorage constructor).
+    if (!impl->materials.SamplersRdGetDefault().IsValid()) {
         return Core::Fail("the scene renderer's default samplers");
     }
-    if (Core::Result<void> shader = impl->sceneShader.Initialize(impl->textures); !shader) {
+    // RendererCompositorRD's constructor: the texture blit shader, then the scene renderer.
+    impl->textures.TexBlitShaderInitialize(device, impl->materials);
+    if (Core::Result<void> shader = impl->sceneShader.Initialize(impl->materials); !shader) {
         return Core::Fail("the scene shader: " + shader.GetError().message);
     }
     if (Core::Result<void> forward = impl->forward.Initialize(); !forward) {
@@ -195,40 +244,79 @@ Core::Result<std::unique_ptr<SceneRenderer>> SceneRenderer::Create(RenderDevice 
 // ---- materials ---------------------------------------------------------------------------------
 
 Core::Result<MaterialShaderId> SceneRenderer::CreateMaterialShader(const MaterialShaderSource &source) {
-    Core::Result<std::shared_ptr<SceneShaderForwardClustered::ShaderData>> data =
-        m_Impl->sceneShader.CreateShaderData(source);
-    if (!data) {
-        return data.GetError();
+    Impl &d = *m_Impl;
+    // Godot's Shader resource (scene/resources/shader.cpp, set_code): the preprocessor runs here, not in the storage.
+    // When it fails, the code goes on as written and the shading language reports the error at the first directive
+    // (D85; the editor's preprocessing, PreprocessForEditor, gives the preprocessor's own message).
+    std::string preprocessedCode = source.code;
+    Detail::ShaderPreprocessor preprocessor;
+    preprocessor.Preprocess(source.code, source.path, preprocessedCode);
+    // Try to get the shader type from the final, fully preprocessed shader code. Godot's resource takes any type (its
+    // mode); the scene renderer draws spatial materials, so another fails here, where its path is known.
+    const std::string type = Detail::ShaderLanguage::GetShaderType(preprocessedCode);
+    const std::string &spatial = *std::next(Detail::ShaderTypes::Get().GetTypesList().begin(), Detail::SHADER_SPATIAL);
+    if (type != spatial) {
+        return Core::Fail(std::format("{}:{}: shader_type is \"{}\"; this material must be \"{}\"", source.path,
+                                      kShaderTypeLine, type, spatial));
     }
-    return MaterialShaderId{m_Impl->shaderData.Insert(std::move(data).Value())};
+    const Core::Rid shader = d.materials.ShaderAllocate();
+    d.materials.ShaderInitialize(shader);
+    d.materials.ShaderSetPathHint(shader, source.path);
+    d.materials.ShaderSetCode(shader, preprocessedCode);
+    // The storage compiled it (its scene shader data): the diagnostic of a code that did not compile, or of variants
+    // the device refused.
+    const auto *data = static_cast<const SceneShaderForwardClustered::ShaderData *>(d.materials.ShaderGetData(shader));
+    if (data == nullptr || !data->IsValid()) {
+        std::string message =
+            data != nullptr && !data->diagnostic.message.empty()
+                ? std::format("{}:{}: {}", data->diagnostic.file, data->diagnostic.line, data->diagnostic.message)
+                : std::format("{}: the shader's variants did not compile", source.path);
+        d.materials.ShaderFree(shader);
+        return Core::Fail(std::move(message));
+    }
+    d.userMaterials.shaders.insert(shader);
+    return MaterialShaderId{shader.GetId()};
 }
 
 MaterialId SceneRenderer::CreateMaterial(MaterialShaderId shader) {
-    auto *data = m_Impl->shaderData.Get(shader.value);
-    if (data == nullptr) {
+    Impl &d = *m_Impl;
+    const Core::Rid shaderRid = Core::Rid::FromUint64(shader.value);
+    if (!d.userMaterials.shaders.contains(shaderRid)) {
         return {};
     }
-    auto material = std::make_unique<SceneShaderForwardClustered::MaterialData>(m_Impl->device);
-    material->shader = *data;
-    return MaterialId{m_Impl->materialData.Insert(std::move(material))};
+    const Core::Rid material = d.materials.MaterialAllocate();
+    d.materials.MaterialInitialize(material);
+    d.materials.MaterialSetShader(material, shaderRid);
+    d.userMaterials.materials.emplace(material, shaderRid);
+    return MaterialId{material.GetId()};
 }
 
 Core::Result<void> SceneRenderer::SetMaterialParameter(MaterialId material, std::string_view name,
                                                        const ShaderValue &value) {
-    auto *data = m_Impl->materialData.Get(material.value);
-    if (data == nullptr) {
+    Impl &d = *m_Impl;
+    const auto found = d.userMaterials.materials.find(Core::Rid::FromUint64(material.value));
+    if (found == d.userMaterials.materials.end()) {
         return Core::Fail("no such material");
     }
-    SceneShaderForwardClustered::MaterialData &m = **data;
-    const auto uniform = m.shader->uniforms.find(std::string(name));
-    if (uniform == m.shader->uniforms.end()) {
+    const auto &[materialRid, shaderRid] = *found;
+    if (!d.userMaterials.shaders.contains(shaderRid)) {
+        return Core::Fail("the material's shader was freed");
+    }
+    // Godot's material_set_param takes any value; the facade checks what the inspector would: the uniform is one the
+    // shader lists (get_shader_parameter_list), and the value of its property's type (a texture's is its RID).
+    std::vector<Detail::PropertyInfo> parameters;
+    d.materials.GetShaderParameterList(shaderRid, &parameters);
+    const auto parameter = std::find_if(parameters.begin(), parameters.end(), [&](const Detail::PropertyInfo &info) {
+        return info.name == name && (info.usage & Detail::PROPERTY_USAGE_GROUP) == 0;
+    });
+    if (parameter == parameters.end()) {
         return Core::Fail(std::format("the material's shader declares no uniform '{}'", name));
     }
-    if (!Detail::MaterialStorage::ParameterFits(uniform->second, value)) {
+    const ShaderValue::Type expected = parameter->type == ShaderValue::OBJECT ? ShaderValue::RID : parameter->type;
+    if (value.GetType() != expected) {
         return Core::Fail(std::format("'{}' takes another type of value", name));
     }
-    m.parameters[std::string(name)] = value;
-    m.dirty = true;
+    d.materials.MaterialSetParam(materialRid, std::string(name), value);
     return {};
 }
 
@@ -342,6 +430,10 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
     if (!d.userResources.renderTargets.contains(renderTarget)) {
         return;
     }
+    // RenderingServerDefault::_draw: Utilities::update_dirty_resources before the viewports draw (the utilities come
+    // with part 6): the global shader uniforms first, which can queue materials, then the queued materials.
+    d.materials.UpdateGlobalShaderUniforms();
+    d.materials.UpdateQueuedMaterials();
     const Math::IVec2 targetSize = d.textures.RenderTargetGetSize(renderTarget);
     const Extent size{std::uint32_t(targetSize.x), std::uint32_t(targetSize.y)};
     // REN-5: one offset per cell within the camera's reach, worked out in 64 bits from its origin; an instance is
@@ -544,8 +636,18 @@ void SceneRenderer::BlitRenderTargetToScreen(DrawListId list, WindowId screen, R
 
 const RenderStats &SceneRenderer::LastRenderStats() const { return m_Impl->stats; }
 
-void SceneRenderer::Free(MaterialShaderId id) { m_Impl->shaderData.Remove(id.value); }
-void SceneRenderer::Free(MaterialId id) { m_Impl->materialData.Remove(id.value); }
+void SceneRenderer::Free(MaterialShaderId id) {
+    const Core::Rid shader = Core::Rid::FromUint64(id.value);
+    if (m_Impl->userMaterials.shaders.erase(shader) != 0) {
+        m_Impl->materials.ShaderFree(shader);
+    }
+}
+void SceneRenderer::Free(MaterialId id) {
+    const Core::Rid material = Core::Rid::FromUint64(id.value);
+    if (m_Impl->userMaterials.materials.erase(material) != 0) {
+        m_Impl->materials.MaterialFree(material);
+    }
+}
 void SceneRenderer::Free(Texture2DId id) {
     const Core::Rid texture = Core::Rid::FromUint64(id.value);
     if (m_Impl->userResources.textures2d.erase(texture) != 0) {

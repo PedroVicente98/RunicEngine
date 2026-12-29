@@ -168,8 +168,8 @@ TEST(ShaderLanguage, NoStorageAndNoEditorClearAUniformsPropertyUsage) {
                              SpatialInfo()),
               ShaderStatus::Ok)
         << parser.GetErrorText();
-    EXPECT_EQ(parser.GetShader()->uniforms.at("hidden").propertyUsage, ShaderLanguage::PROPERTY_USAGE_NONE);
-    EXPECT_EQ(parser.GetShader()->uniforms.at("kept").propertyUsage, ShaderLanguage::PROPERTY_USAGE_DEFAULT);
+    EXPECT_EQ(parser.GetShader()->uniforms.at("hidden").propertyUsage, PROPERTY_USAGE_NONE);
+    EXPECT_EQ(parser.GetShader()->uniforms.at("kept").propertyUsage, PROPERTY_USAGE_DEFAULT);
 
     ShaderLanguage duplicated;
     EXPECT_NE(duplicated.Compile("shader_type spatial;\nuniform float twice : no_storage, no_storage;\n"

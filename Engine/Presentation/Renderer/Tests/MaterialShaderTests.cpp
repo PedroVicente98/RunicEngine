@@ -6,7 +6,8 @@
 #include "GpuTestSupport.hpp"
 #include "RenderDevice.hpp"
 #include "Shaders/GlslCompiler.hpp"
-#include "Shaders/MaterialShader.hpp"
+#include "Shaders/ShaderCompiler.hpp"
+#include "Shaders/ShaderPreprocessor.hpp"
 #include "Shaders/ShaderRd.hpp"
 #include "Shaders/ShaderStrings.hpp"
 #include "Shaders/ShaderTemplate.hpp"
@@ -19,6 +20,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 
 using namespace Runic::Renderer;
 using namespace Runic::Renderer::Detail;
@@ -69,10 +71,23 @@ const RdShaderCode &TestTemplateCode() {
     return kCode;
 }
 
+// A spatial material for the test template: its file, its includes and the template's identifier actions.
+struct MaterialShaderSpec {
+    ShaderSource source;
+    ShaderIncludeLoader includes;
+    ShaderCompiler::DefaultIdentifierActions actions;
+};
+
+// A material's code translated, before any template: the GLSL pieces, its uniforms by name; on failure the diagnostic.
+struct MaterialShaderTranslation {
+    ShaderCompiler::GeneratedCode code;
+    std::unordered_map<std::string, Detail::ShaderLanguage::ShaderNode::Uniform> uniforms;
+    ShaderDiagnostic diagnostic;
+};
+
 MaterialShaderSpec SpatialMaterial(std::string code,
                                    std::map<std::string, std::string> includes = {}) {
     MaterialShaderSpec spec;
-    spec.mode = SHADER_SPATIAL;
     spec.source = {"engine:test_material.gdshader", std::move(code)};
     spec.includes = MemoryLoader(std::move(includes));
     spec.actions.renames["ALBEDO"] = "albedo";
@@ -89,9 +104,26 @@ void fragment() {
 }
 )";
 
+// What a spatial material goes through in the material storage, with the test template's actions: Godot's Shader
+// resource preprocesses the code (when the preprocessor fails, the code goes on as written, D85), then the scene
+// shader's ShaderData::set_code compiles it with its entry points and keeps its uniforms.
 ShaderStatus Translate(const MaterialShaderSpec &spec, MaterialShaderTranslation &translation) {
+    translation = MaterialShaderTranslation{};
+    ShaderPreprocessor preprocessor(spec.includes);
+    std::string code = spec.source.code;
+    preprocessor.Preprocess(spec.source.code, spec.source.path, code);
+    ShaderCompiler compiler;
+    compiler.Initialize(spec.actions);
     ShaderCompiler::IdentifierActions actions;
-    return TranslateMaterialShader(spec, actions, translation);
+    actions.entryPointStages["vertex"] = ShaderCompiler::STAGE_VERTEX;
+    actions.entryPointStages["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
+    actions.entryPointStages["light"] = ShaderCompiler::STAGE_FRAGMENT;
+    actions.uniforms = &translation.uniforms;
+    const ShaderStatus status = compiler.Compile(SHADER_SPATIAL, code, &actions, spec.source.path, translation.code);
+    if (status != ShaderStatus::Ok) {
+        translation.diagnostic = compiler.GetDiagnostic();
+    }
+    return status;
 }
 
 // What ShaderRD's version_set_code keeps of a translation.
@@ -174,13 +206,6 @@ TEST(MaterialShader, APreprocessorErrorIsReportedAtTheDirective) {
     EXPECT_EQ(translation.diagnostic.file, "engine:test_material.gdshader");
     EXPECT_EQ(translation.diagnostic.line, 2);
     EXPECT_NE(translation.diagnostic.message.find("'#'"), std::string::npos) << translation.diagnostic.message;
-}
-
-TEST(MaterialShader, AModeThatDoesNotMatchTheCodeFails) {
-    MaterialShaderTranslation translation;
-    EXPECT_NE(Translate(SpatialMaterial("shader_type canvas_item;\nvoid fragment() {}\n"), translation),
-              ShaderStatus::Ok);
-    EXPECT_EQ(translation.diagnostic.line, 1);
 }
 
 TEST(MaterialShader, DrawsWithItsUniforms) {

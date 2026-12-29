@@ -74,6 +74,10 @@ std::string Repeat(std::string_view text, int count);
 std::string FloatToString(double value);
 // The same for a float, the shortest text that reads back as that float (so 0.1F prints 0.1).
 std::string FloatToString(float value);
+// Godot's rtos (String::num with its default decimals): 14 decimals, fewer above 10, the trailing zeros dropped but one
+// after the point ("1.0", "0.00999999977648" for 0.01F), "nan", "inf" and "-inf". The shading language's property
+// hints print with it.
+std::string Rtos(double value);
 // The text stripped at both ends, each of Godot's invalid file name characters (: / \\ ? * " | % < >) replaced with
 // '_' (Godot's String::validate_filename).
 std::string ValidateFilename(std::string_view text);

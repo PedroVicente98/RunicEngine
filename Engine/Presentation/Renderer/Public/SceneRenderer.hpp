@@ -19,6 +19,7 @@
 #include "RenderDevice.hpp"
 #include "Result.hpp"
 #include "SceneTypes.hpp"
+#include "ShaderValue.hpp"
 
 #include <memory>
 #include <string_view>

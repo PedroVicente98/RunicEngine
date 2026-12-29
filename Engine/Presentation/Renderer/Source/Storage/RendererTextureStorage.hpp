@@ -34,9 +34,9 @@
 // Godot's RendererTextureStorage, the interface the texture storage implements (TextureStorage.hpp), with the texture
 // types of Godot's rendering_server_types (a file not taken whole: its logic comes with the technique that needs it).
 // Godot's file is shared by REN-6's parts (D97): checkpoint 1's step 5, part 3 brings the default clear color, the
-// canvas textures, the textures, the atlases' texture lists and the streaming state; the drawable textures' blit,
-// mipmaps and default material come with the material storage (part 5) and the copy effects (checkpoint 5), the decals
-// with checkpoint 6; part 4 brings the render targets. Godot's Ref<Image> is a Core::Image (D96), its
+// canvas textures, the textures, the atlases' texture lists and the streaming state; part 5 the drawable textures'
+// blit and default material, with the material storage; their mipmaps come with the copy effects (checkpoint 5), the
+// decals with checkpoint 6; part 4 brings the render targets. Godot's Ref<Image> is a Core::Image (D96), its
 // Vector<Ref<Image>> a span of them, its String a std::string, its Color a Math::Vec4, its Size2 a Math::Vec2, its
 // Size2i and Point2i a Math::IVec2, its Rect2i a Math::Rect2i, and a device texture's RID a TextureId. Contract:
 // ARCHITECTURE.md.
@@ -122,6 +122,10 @@ class RendererTextureStorage {
     virtual void TextureExternalUpdate(Core::Rid proxy, int width, int height, std::uint64_t externalBuffer) = 0;
     virtual void TextureProxyUpdate(Core::Rid proxy, Core::Rid base) = 0;
 
+    virtual void TextureDrawableBlitRect(std::span<const Core::Rid> textures, const Math::Rect2i &rect,
+                                         Core::Rid material, const Math::Vec4 &modulate,
+                                         std::span<const Core::Rid> sourceTextures, int toMipmap) = 0;
+
     // these two APIs can be used together or in combination with the others.
     virtual void Texture2dPlaceholderInitialize(Core::Rid texture) = 0;
     virtual void Texture2dLayeredPlaceholderInitialize(Core::Rid texture, RSE::TextureLayeredType layeredType) = 0;
@@ -130,6 +134,9 @@ class RendererTextureStorage {
     virtual Core::Image Texture2dGet(Core::Rid texture) const = 0;
     virtual Core::Image Texture2dLayerGet(Core::Rid texture, int layer) const = 0;
     virtual std::vector<Core::Image> Texture3dGet(Core::Rid texture) const = 0;
+
+    // texture_drawable_generate_mipmaps comes with the copy effects (checkpoint 5).
+    virtual Core::Rid TextureDrawableGetDefaultMaterial() const = 0;
 
     virtual void TextureReplace(Core::Rid texture, Core::Rid byTexture) = 0;
     virtual void TextureReplaceCompatible(Core::Rid texture, Core::Rid byTexture) = 0;
