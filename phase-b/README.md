@@ -22,8 +22,12 @@ timeline, decisions, problems, metrics, commits). Work that does not build yet i
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
 **Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 4 below (steps 1 to 3 are done):
-the shader side, `shader_rd` whole and what the shader language, compiler, preprocessor and types still miss
-(`shader_include_db` came with step 3).
+the shader side, in three commits. 1 of 3 is done (61ced99): Godot's CryptoCore in Core on Mbed TLS 4.1.2, which
+the shader cache names its files with (D79, D80). Next, 2 of 3: `shader_rd` whole (`Source/Shaders/ShaderRd`, with
+Phase A's `ShaderTemplate` kept as its build-time half, which the bake tool shares) and its users on it; then 3 of 3:
+the shader language's code completion and the preprocessor's editor entry. The language's three Variant helpers
+(`constant_value_to_variant`, `get_default_datatype_value`, `uniform_to_property_info`) and the compiler's global
+shader uniform type read the material storage, so they come with it in step 5 (Open items).
 RunicDocs › Godot port map › "REN-6 · checkpoint 1" lists its Godot files (about 50,000 lines not yet ported), so
 the checkpoint goes in seven steps, each read whole, built and checked on the three presets and committed on its own
 (provisional split, Open items); the checkpoint's reference scenes and the comparison close it:
@@ -61,7 +65,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 3 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it); step 4 (the shader side) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9 |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 3 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it); step 4 (the shader side) in progress: 1 of 3 done (Godot's CryptoCore in Core, on Mbed TLS 4.1.2) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99 (1 of 3) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
