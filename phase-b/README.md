@@ -24,9 +24,12 @@ the slices after it up to slice 18 · Material editor (EDT-25, RunicEngine#298),
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 5 below (steps 1 to 4 are done):
-storage, in seven parts (provisional split, D90 in Open items), each read whole, built, checked on the three presets
-and committed on its own:
+**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 6 below, the scene renderer (steps 1
+to 5 are done). It starts by reading its Godot files whole and splitting it into parts, as step 5 was split; the split
+goes in Open items.
+
+Step 5, the storage, was done in seven parts (provisional split, D90 in Open items), each read whole, built, checked
+on the three presets and committed on its own:
 
    1. The foundations: `rendering_server_enums`, `storage/utilities`, `framebuffer_cache_rd`, `pipeline_cache_rd`,
       `forward_id_storage`. **Done** (193e632).
@@ -58,7 +61,10 @@ and committed on its own:
       whole, a notifier's deferred call through the program's sink (D116); the scene path on the storage, Phase A's
       mesh storage gone. Four Godot bugs fixed (P57, P59 to P61), one kept (P58).
    7. `render_scene_buffers_rd`, `render_scene_data_rd`, `render_data_rd`, `render_buffer_custom_data_rd` and their
-      bases. **Next.**
+      bases. **Done** (f7ea4fc): Godot's render scene buffers whole with their configuration and the custom data's
+      base, the VRS texture waiting for checkpoint 5; Godot's render scene data but for `update_ubo`, which comes with
+      the scene renderer (D117), as `render_data_rd` and its base do (D118); the forward renderer's buffers are Godot's,
+      configured as a viewport configures them (D119). One Godot bug fixed (P64), one kept (P65).
 
 A function of these files that calls a later checkpoint's module comes with that checkpoint (copy effects: 5; lights
 and the area light atlas: 3; fog and GI: 4; decals, particles, skeletons and texture streaming: 6; the canvas: REN-7),
@@ -79,9 +85,10 @@ the checkpoint goes in seven steps, each read whole, built and checked on the th
 4. The shader side: `shader_rd`, `shader_include_db`, and what the shader language, compiler, preprocessor and types
    still miss (global shader uniforms, includes).
 5. Storage: `texture_storage`, `material_storage`, `mesh_storage` (LODs and the shadow mesh from IMP-4, blend shapes,
-   multimesh), `utilities`, `forward_id_storage`, `render_scene_buffers_rd`, `render_data_rd`, `render_scene_data_rd`,
+   multimesh), `utilities`, `forward_id_storage`, `render_scene_buffers_rd`, `render_scene_data_rd`,
    the uniform-set, framebuffer and pipeline caches, `instance_uniforms`, the `storage/` bases.
-6. The scene renderer: `renderer_scene_render(_rd)`, the rest of `render_forward_clustered` and
+6. The scene renderer: `renderer_scene_render(_rd)` (with `render_data_rd` and `storage/render_data`, D118, and
+   `RenderSceneDataRD::update_ubo`, D117), the rest of `render_forward_clustered` and
    `scene_shader_forward_clustered`, `renderer_compositor(_rd)`, `renderer_viewport`, `scene/resources/material`, the
    remaining shaders (`best_fit_normal`, `samplers_inc`, `tex_blit`).
 7. The checkpoint's reference scenes in Godot 4.8 (texture types and formats, materials, meshes with LODs) and the
@@ -103,7 +110,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) in progress: 6 of 7 done (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -335,6 +342,16 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   RunicDocs' rule, values per call change every multimesh setter; changing costs four setters); a visibility
   notifier's deferred call goes through a sink the program sets, at once without one (D116; a queue of the utilities'
   own is the other way; changing costs one setter).
+- **REN-6 step 5, part 7's decisions (provisional; D117 to D119 in RunicDocs › Active development decisions):**
+  `RenderSceneDataRD::update_ubo` comes with the scene renderer in step 6, since it reads the scene renderer, the
+  environment, the sky, the light storage and the camera attributes; the forward renderer keeps its fill until then
+  (D117; an interface of what it reads, or sources as D115, are the other ways, a design Godot does not have; changing
+  costs moving one function); `render_data_rd` and `storage/render_data` go to step 6, their fields being the scene
+  renderer's nested types and the cull's (D118; forward declarations cannot name nested types; changing costs moving
+  two small files); the forward renderer's per-target buffers are a `RenderSceneBuffersRD`, made as
+  `render_buffers_create` makes them and configured as a viewport configures them, so its depth is Godot's D32 with
+  stencil, or D24 with stencil (D119; keeping Phase A's textures until step 6 is the other way, two buffer systems for
+  a step; changing costs one function).
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
