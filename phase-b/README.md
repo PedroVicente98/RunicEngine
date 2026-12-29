@@ -52,9 +52,13 @@ and committed on its own:
       and Phase A's `MaterialShader` is gone (D112). A render graph bug of Godot's found by the new tests is fixed
       (P54).
    6. `mesh_storage` with `storage/mesh_storage` (the multimesh interpolation) and `rendering_server.cpp`'s surface
-      packing; `storage_rd/utilities`. **Next.**
+      packing; `storage_rd/utilities`. **Done** (434a668): Godot's mesh storage whole with its base but for the
+      skeletons and mesh instances (checkpoint 6); the surface packing on typed arrays (D113); the transform interpolator
+      in the Renderer (D114); the frame, motion vector and physics sources the program sets (D115); the RD utilities
+      whole, a notifier's deferred call through the program's sink (D116); the scene path on the storage, Phase A's
+      mesh storage gone. Four Godot bugs fixed (P57, P59 to P61), one kept (P58).
    7. `render_scene_buffers_rd`, `render_scene_data_rd`, `render_data_rd`, `render_buffer_custom_data_rd` and their
-      bases.
+      bases. **Next.**
 
 A function of these files that calls a later checkpoint's module comes with that checkpoint (copy effects: 5; lights
 and the area light atlas: 3; fog and GI: 4; decals, particles, skeletons and texture streaming: 6; the canvas: REN-7),
@@ -99,7 +103,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) in progress: 5 of 7 done (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) in progress: 6 of 7 done (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -321,6 +325,16 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   Godot's `Shader` resource, `SetMaterialParameter` takes the uniform's property type (a `source_color` uniform takes a
   `Color`), and Phase A's `MaterialShader` is gone (D112; keeping Phase A's path beside the storage is the other way,
   two material systems until step 6).
+- **REN-6 step 5, part 6's decisions (provisional; D113 to D116 in RunicDocs › Active development decisions):** Godot's
+  surface Array of Variants is `SurfaceArrays`, a typed variant per mesh array, with the packing as functions over the
+  storage (D113; Godot's whole Variant, or one typed vector per array, are the other ways; changing costs the
+  functions' parameter types); Godot's transform interpolator and the core math it reads sit in the Renderer, its one
+  caller (D114; Math, where Godot keeps them, is the other way, a change outside the package; changing costs moving
+  two files); the frame number, the motion vector counts, the physics frame and its fraction are sources the program
+  sets, at Godot's initial values until the compositor and the main loop come (D115; Godot's singletons are against
+  RunicDocs' rule, values per call change every multimesh setter; changing costs four setters); a visibility
+  notifier's deferred call goes through a sink the program sets, at once without one (D116; a queue of the utilities'
+  own is the other way; changing costs one setter).
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
