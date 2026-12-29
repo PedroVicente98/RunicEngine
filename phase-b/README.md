@@ -21,16 +21,14 @@ timeline, decisions, problems, metrics, commits). Work that does not build yet i
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 4 below (steps 1 to 3 are done):
-the shader side, in three commits. 1 of 3 is done (61ced99): Godot's CryptoCore in Core on Mbed TLS 4.1.2, which
-the shader cache names its files with (D79, D80). 2 of 3 is done (f653f78): `shader_rd` whole
-(`Source/Shaders/ShaderRd`, its device-free half `ShaderTemplate` shared with the bake tool, Godot's build script run
-when a shader is made, the scene shader on ShaderRD versions; D81 to D83). Next, 3 of 3: the shader language's code
-completion (`ShaderLanguage::complete`, `get_warnings_ptr`, Godot's `EditorLanguage` completion types) and the
-preprocessor's editor entry (`preprocess_for_editor`, `create_define`, `_prepare_state`), with the Renderer's wrapped
-origin lines joined (P14). The language's three Variant helpers
-(`constant_value_to_variant`, `get_default_datatype_value`, `uniform_to_property_info`) and the compiler's global
-shader uniform type read the material storage, so they come with it in step 5 (Open items).
+**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 5 below (steps 1 to 4 are done):
+storage, with the shading language's three Variant helpers (`constant_value_to_variant`, `get_default_datatype_value`,
+`uniform_to_property_info`) and the compiler's global shader uniform type, which read the material storage. Step 5 is
+about 18,700 lines of Godot, so it goes in parts, each read whole, built, checked and committed on its own, as step 4
+did (provisional split, Open items); the split is written here when the step starts. Step 4 (the shader side) is done
+in three commits: 61ced99 (Godot's CryptoCore in Core on Mbed TLS 4.1.2; D79, D80), f653f78 (`shader_rd` whole; D81
+to D83) and e7b4661 (the shading language's editor side in development builds: the preprocessor's two entry points,
+`ShaderLanguage::Complete`, Godot's `EditorLanguage` types, Godot's nine preprocessor tests; D84 to D86, P38, P39).
 RunicDocs › Godot port map › "REN-6 · checkpoint 1" lists its Godot files (about 50,000 lines not yet ported), so
 the checkpoint goes in seven steps, each read whole, built and checked on the three presets and committed on its own
 (provisional split, Open items); the checkpoint's reference scenes and the comparison close it:
@@ -68,7 +66,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 3 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it); step 4 (the shader side) in progress: 2 of 3 done (Godot's CryptoCore in Core, on Mbed TLS 4.1.2; Godot's ShaderRD whole) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99 (1 of 3), f653f78 (2 of 3) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661 |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -221,7 +219,7 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   now fails on a derived file whose header or line of origin is missing or changed. It accepts an origin line the
   formatter wrapped (P14: those are joined when their package next touches them). Removing it costs one script and
   two tests.
-- **REN-6 step 4's decisions (provisional; each in RunicDocs › Active development decisions, D79 to D83, with its
+- **REN-6 step 4's decisions (provisional; each in RunicDocs › Active development decisions, D79 to D86, with its
   alternatives and the cost of changing it):** Godot's CryptoCore comes whole into Core on Mbed TLS 4.1.2, Godot 4.8's
   version (D79; Runic's own hash code is the other way, and the cache's names would rest on code no Godot test checks),
   initialized once by the entry point (D80; one class in `EntryPoint.cpp`); the engine's version and commit come from
@@ -230,9 +228,15 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   `GeneratedShaderRd` standing for the classes Godot's build generates, the device-free half (`ShaderTemplate`) shared
   with the bake tool, the groups compiled on the device's worker pool (D82; generated classes are the other way); Phase
   A's material compile is removed and the scene shader compiles through ShaderRD versions, with Runic's `#line`
-  directives kept so GLSL errors name their file and line (D83). The shader language's three Variant helpers
-  (`constant_value_to_variant`, `get_default_datatype_value`, `uniform_to_property_info`) and the compiler's global
-  shader uniform type read the material storage, so they come with it in step 5.
+  directives kept so GLSL errors name their file and line (D83); Godot's editor-only code (`TOOLS_ENABLED`: the
+  preprocessor's editor entry, the code completion, `EditorLanguage`) compiles in development builds (D84; compiling it
+  always is the other way, one condition in five files); a material's preprocessor error goes on to the parser, as in
+  Godot's `Shader::set_code` (D85; Phase A's preprocessor message is the other way, a few lines in
+  `TranslateMaterialShader`); the completion in Runic types: the cursor and the call hint's marks are the byte 0xFF,
+  an identifier's options come sorted by name, no Variant default value (D86; one header and one constant). The shader
+  language's three Variant helpers (`constant_value_to_variant`, `get_default_datatype_value`,
+  `uniform_to_property_info`) and the compiler's global shader uniform type read the material storage, so they come
+  with it in step 5.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
