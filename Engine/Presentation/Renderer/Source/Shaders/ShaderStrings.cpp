@@ -47,6 +47,8 @@ constexpr char kLastControlWhitespace = '\r';
 constexpr std::string_view kHexPrefix = "0x";
 constexpr int kHexBase = 16;
 constexpr std::size_t kSingleCharacter = 1;
+constexpr int kEmptyStringSize = 0; // Godot's empty String holds no buffer, not even the null
+constexpr int kTerminatorSize = 1;  // the null that ends a Godot String
 constexpr std::uint64_t kFnvOffsetBasis = 14695981039346656037ULL;
 constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
 
@@ -69,6 +71,10 @@ bool IsHexDigit(char c) { return IsDigit(c) || (c >= 'a' && c <= 'f') || (c >= '
 
 bool IsAsciiIdentifierChar(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || IsDigit(c) || c == '_';
+}
+
+int SizeWithTerminator(std::string_view text) {
+    return text.empty() ? kEmptyStringSize : static_cast<int>(text.size()) + kTerminatorSize;
 }
 
 std::string StripEdges(std::string_view text) {

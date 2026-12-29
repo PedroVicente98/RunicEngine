@@ -124,7 +124,8 @@ Material shaders (code in Godot's shading language) compile at run time inside t
 `TranslateMaterialShader` preprocesses, parses and translates the code (REN-2), and Godot's `ShaderRD`
 (`Source/Shaders/ShaderRd`, REN-6 checkpoint 1, step 4) puts the translation into the scene shader's template and
 compiles each variant, as Godot's `version_set_code` and `version_get_shader` do. A material that does not parse
-reports its file (an `#include`d file when the error is there) and line; GLSL that does not compile logs Godot's
+reports its file (an `#include`d file when the error is there) and line; a preprocessor error goes on to the parser, as
+in Godot's `Shader::set_code`, which reports the first directive's line (D85); GLSL that does not compile logs Godot's
 "Error compiling" with the numbered code, and the material fails.
 
 ## Owns
@@ -138,7 +139,9 @@ reports its file (an `#include`d file when the error is there) and line; GLSL th
 - The shader code (REN-2, `Source/Shaders/`): the preprocessor (macros, `#if` conditions, includes through a loader the
   caller gives), the parser with its built-ins per shader mode (`ShaderTypes`, built once and never changed) and
   warnings, the GLSL compiler of Godot's shading language, GLSL templates in Godot's `.glsl` format, glslang (GLSL to
-  SPIR-V, Vulkan 1.1 and SPIR-V 1.3, no optimizer; initialized once per process) and SPIRV-Reflect (layouts).
+  SPIR-V, Vulkan 1.1 and SPIR-V 1.3, no optimizer; initialized once per process) and SPIRV-Reflect (layouts). In
+  development builds also the editor's side of the language: the preprocessor's errors, disabled regions and
+  completion, and the parser's code completion and call hints (REN-6 checkpoint 1, step 4).
 - Godot's device state (REN-6): the RID owners and the dependencies between resources, the staging buffers for
   uploads and downloads, the transfer workers, the linear uniform set pools, the framebuffer and vertex formats, the
   frames in flight (Godot's frame queue size, 2 by default: command buffers, fences, semaphores and the resources each
@@ -167,8 +170,8 @@ reports its file (an `#include`d file when the error is there) and line; GLSL th
 - The window, its events and its surface's lifetime rules (Runic::Window; the device destroys the surface it was
   given before the window closes, as the Window contract asks).
 - Assets (textures and meshes come in as data; loading them is the caller's), the render thread (REN-5), the
-  presenter's change lists (REN-5). Global shader uniforms (an empty buffer is bound) and the shader editor's code
-  completion (EDT). Omni and spot lights, sky, fog, GI, decals, particles, reflection probes, lightmaps and the post
+  presenter's change lists (REN-5). Global shader uniforms (an empty buffer is bound; step 5) and the shader editor
+  itself (EDT), which asks this module for the completion. Omni and spot lights, sky, fog, GI, decals, particles, reflection probes, lightmaps and the post
   effects (REN-6); the parallel-split directional shadows (REN-6).
 
 ## Allowed dependencies
@@ -238,7 +241,7 @@ images into textures, parameters into the material), and a material keeps its sh
 | The driver interface and the Vulkan driver, whole (REN-6 checkpoint 1, step 2): the context, the device and its extensions, VMA, buffers (dynamic and persistent ones too), textures and their shared slices, samplers, vertex formats, barriers, fences and semaphores, queues and pools, swap chains, shaders from Godot's container with re-spirv, uniform sets and their linear pools, transfers, render passes and subpasses, pipelines and their cache, compute, ray tracing, timestamps, labels, breadcrumbs and the device fault report | Android's Swappy and pre-rotation (Godot compiles them only on Android); the device's use of the rest (step 3) |
 | The storage and the scene renderer (REN-3): Godot's default textures and samplers, texture and render target storage, material storage with the scene shader's ShaderData and MaterialData, mesh storage with Godot's vertex packing, the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the scene shader unchanged, the DFG integration, the tonemapper | RendererSceneCull's BVH (a frustum test per instance stands for it), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), the ubershader and background pipeline compiles, MSAA, decals, GI, sky, fog, particles, multimesh, skeletons and blend shapes, LODs, occlusion culling, the material's next pass, the alpha-scissor path (transparent materials draw from REN-4) |
 | The debug drawing (REN-4): the editor gizmos' material settings (unshaded, vertex color as albedo in sRGB, transparency, `no_depth_test` for the overlay), the alpha pass for transparent elements sorted back to front, Godot's overdraw material and its black clear, the unshaded mode (no lights, an ambient light of 1), the wireframe raster state, the render info counted per render list, the blit to a screen | Godot's other 25 view modes (lighting, normal buffer, GI and the cluster views), its MSDF text for labels (the Text module's; a bitmap font stands for it), gizmo handles and picking (the editor's), thick lines as quads |
-| The shading language (REN-2): the preprocessor, the parser with its constant folding, built-ins and warnings, the GLSL compiler, glslang's settings, the reflection of uniform sets and push constants, the pipeline cache's header; ShaderRD whole (REN-6 checkpoint 1, step 4): `glsl_builders.py`'s sections and includes, the stage templates, variants and groups, versions compiled as group tasks, placeholders, the shader cache on disk in Godot's format, the native source code | The editor's code completion (step 4, part 3), global shader uniforms (step 5), the SPIR-V container formats of other drivers, the shader include resource (a loader the caller gives stands for it), the compressed embedded code of Godot's generated headers (D82) |
+| The shading language (REN-2): the preprocessor, the parser with its constant folding, built-ins and warnings, the GLSL compiler, glslang's settings, the reflection of uniform sets and push constants, the pipeline cache's header; ShaderRD whole (REN-6 checkpoint 1, step 4): `glsl_builders.py`'s sections and includes, the stage templates, variants and groups, versions compiled as group tasks, placeholders, the shader cache on disk in Godot's format, the native source code; the editor's side in development builds (step 4, part 3): the preprocessor's editor entry and the parser's code completion with Godot's `EditorLanguage` types | Global shader uniforms (step 5), the SPIR-V container formats of other drivers, the shader include resource (a loader the caller gives stands for it), the compressed embedded code of Godot's generated headers (D82) |
 
 One change from Godot's algorithm (EDT-1, kept in the 4.8 port): every reader of a write in the frame carries the
 write's memory dependency itself. Godot's graph gives it to the first reader only, and a later reader that depends on
@@ -476,7 +479,49 @@ with its checks and messages), and the part of Godot's build that turns a `.glsl
   the version defines, ray tracing sections, a built-in include put in where the stage is cut), `ShaderRd.*` (8, on
   the GPU: variants that run, a group compiled into its placeholders when enabled, a disabled variant, code that does
   not compile, the native source code, the cache file's format, a version saved to the cache and loaded from it, the
-  variants on a four-thread pool), `MaterialShader.*` (5, the draw through a ShaderRD version).
+  variants on a four-thread pool), `MaterialShader.*` (6, the draw through a ShaderRD version, a preprocessor error
+  reported at its directive).
+
+Part 3, the editor's side of the language (Godot's `TOOLS_ENABLED` code):
+
+- **The preprocessor's two entry points:** Godot 4.8 splits `preprocess` in two, and so does Runic:
+  `Preprocess(code, filename, result, includes)`, the runtime's (Godot's `Shader::set_code` calls it; on an error the
+  result is left as it was), and `PreprocessForEditor` (the error with its include positions, the regions the
+  conditions disable, the completion at the cursor: directives, pragmas, `defined` and the defines in a condition,
+  include paths through a function the caller gives). `PrepareState` is Godot's `_prepare_state` (the built-in
+  `CURRENT_RENDERER` defines), `CreateDefine` its `create_define`.
+- **The parser's code completion:** `ShaderLanguage::Complete` is Godot's `complete` whole: the keywords of the
+  cursor's context, then the shader types, the render and stencil modes not yet set, the entry points not yet
+  written, a struct's members, what an identifier can name (block variables above the cursor, arguments, built-ins of
+  the function, constants, varyings, uniforms, functions, stage functions, built-in functions not restricted there),
+  the call hint of the call the cursor is in (overloads one per line, the argument at the cursor marked), a vector's
+  components with their axis colors, and a uniform's hints. Godot's `get_warnings_ptr` is `GetWarnings` (the list
+  rather than its first element). The completion types are Godot's `EditorLanguage` (`EditorLanguage.hpp`).
+- **Development builds (D84):** Godot compiles this code in editor builds (`TOOLS_ENABLED`); Runic compiles it with
+  `RUNIC_DEVELOPMENT_BUILD` (Core's flag: the RunicEditor and the development programs are development builds), so a
+  shipping build carries none of it.
+- **Runic types (D86):** the cursor is the byte 0xFF (Godot's U+FFFF; UTF-8 text never holds that byte), and the call
+  hint marks its argument with the same byte. The parser's maps are unordered here, so the options of an identifier
+  come sorted by name (Godot's come in the order they were found; its editor sorts them). An option's
+  `default_value` (a Variant that only GDScript fills) is not kept, and the include completion is a `std::function`.
+- **A material's preprocessor error (D85):** `TranslateMaterialShader` does what `Shader::set_code` does: when the
+  preprocessor fails, the code goes on as written and the parser reports the first directive ("Tokenizer: Unknown
+  character #35: '#'") at its line. Phase A gave the preprocessor's message; the editor's preprocessing gives it.
+- **Godot's bugs stay (P38):** `create_define` is never called; `preprocess_for_editor` adds the defines to the
+  completion options without checking that the caller asked for options (only code with the editor's cursor sets the
+  flag that does it).
+- **Phase A's slip, fixed (P39):** Godot's `String::size()` counts the null that ends a text, and the preprocessor reads
+  up to it: the null ends a directive on the last line as a line feed does. Phase A read the size as the length, so
+  `#define X 1` on a file's last line without a line feed defined X as nothing, and `#define X ##` there was accepted.
+  `SizeWithTerminator` (`ShaderStrings`) stands for Godot's `size()` where the preprocessor reads it.
+- **Tests:** Godot's nine preprocessor tests (`tests/servers/rendering/test_shader_preprocessor.cpp`, each under its
+  name: `SimpleDefines`, `AvoidMergingAdjacentTokens`, `ComplexDefines`, `Concatenation`, `NestedConcatenation`,
+  `ConcatenationSortingNetwork`, `JoinsLineContinuations`, `UndefinedBehavior`, `InvalidConcatenations`); the runtime
+  entry (`AnErrorLeavesTheResultAsItWas`, `ListsTheFilesItIncluded`, `ADirectiveOnTheLastLineKeepsItsBody`); the
+  editor's (`ReportsAnErrorWithItsLine`, `GivesTheEditorTheRegionsAConditionDisables`, `CompletesADirective`,
+  `CompletesAConditionWithTheDefines`, `CompletesAPragmaAndAnIncludePath`); `ShaderLanguageCompletion.*` (10: shader
+  types, render modes, entry points, identifiers, struct members, vector components, a user function's and a
+  built-in's call hint, uniform hints, context keywords).
 
 ## The 4.7.2 to 4.8 changes (REN-14)
 

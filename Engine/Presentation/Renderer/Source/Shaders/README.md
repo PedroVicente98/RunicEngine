@@ -8,8 +8,9 @@ The shader code (REN-2), derived from Godot's `servers/rendering` (the shading l
 | `ShaderCommon.hpp` | What the shader code shares: shader modes, the status codes, a diagnostic (file, line, message), a source file and the include loader, the renderer constants Godot asks its servers for, the bug-report macros. |
 | `ShaderStrings.hpp`, `.cpp` | The Godot String helpers the code calls, over `std::string`. |
 | `ShaderExpression.hpp`, `.cpp` | The `#if` evaluator (64-bit integers, Godot Expression's priorities). |
-| `ShaderPreprocessor.hpp`, `.cpp` | Godot's preprocessor: macros, conditions, includes (marked `@@>`/`@@<` for the parser's lines). |
-| `ShaderLanguage.hpp`, `.cpp` | Godot's parser: tokens, the syntax tree, types, constant folding, warnings. |
+| `ShaderPreprocessor.hpp`, `.cpp` | Godot's preprocessor: macros, conditions, includes (marked `@@>`/`@@<` for the parser's lines); the runtime's entry point, and in development builds the editor's (errors, disabled regions, completion). |
+| `ShaderLanguage.hpp`, `.cpp` | Godot's parser: tokens, the syntax tree, types, constant folding, warnings; in development builds the editor's code completion and call hints. |
+| `EditorLanguage.hpp` | Godot's `EditorLanguage` completion types (development builds): what the preprocessor's and the parser's completion return. |
 | `ShaderTypes.hpp`, `.cpp` | The built-ins, render modes and stencil modes of every shader mode (a constant table). |
 | `ShaderWarnings.hpp`, `.cpp` | Warning codes, names, messages and flags. |
 | `ShaderCompiler.hpp`, `.cpp` | Godot's compiler: the syntax tree to GLSL, with a template's identifier actions. |

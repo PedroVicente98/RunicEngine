@@ -27,8 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_device_commons.cpp;
-// rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/rendering_device_commons.cpp; rewritten in Runic types.
 // The format queries and name tables of the render device (RenderDeviceTypes.hpp), one to one.
 
 #include "RenderDeviceTypes.hpp"

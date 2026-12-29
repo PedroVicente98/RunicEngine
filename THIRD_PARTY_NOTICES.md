@@ -22,8 +22,8 @@ lists its files in its Origin table):
   reads its `.glsl` files), `servers/rendering/renderer_rd` (shader_rd, renderer_compositor_rd, the forward_clustered
   renderer and scene shader, storage_rd's texture, material, mesh, light and render-scene-data storage, effects),
   their shaders (`renderer_rd/shaders`: the scene shader and its includes, blit, tonemap, integrate_dfg), `drivers/vulkan`
-  (rendering_context_driver_vulkan, rendering_device_driver_vulkan), `modules/glslang`, `scene/resources` (material)
-  and `core/string` (ustring's number printing) in Runic::Renderer;
+  (rendering_context_driver_vulkan, rendering_device_driver_vulkan), `modules/glslang`, `scene/resources` (material),
+  `core/string` (ustring's number printing) and `core/object` (editor_language's completion types) in Runic::Renderer;
 - `core/io` (image), `drivers/png` (png_driver_common), `modules/jpg` (image_loader_libjpeg_turbo), `modules/etcpak`,
   `modules/cvtt` and `modules/astcenc` (the compressors' calls), `editor/import/3d` (resource_importer_scene's
   naming suffixes and mesh steps), `scene/resources/3d` (importer_mesh), `modules/gltf` (gltf_document's unused-vertex

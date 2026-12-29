@@ -163,6 +163,19 @@ TEST(MaterialShader, AnErrorInAnIncludeNamesTheIncludedFile) {
     EXPECT_EQ(translation.diagnostic.line, 2);
 }
 
+// Godot's Shader::set_code: when the preprocessor fails, the code goes on as written and the shading language reports
+// the error, at the first directive (D85).
+TEST(MaterialShader, APreprocessorErrorIsReportedAtTheDirective) {
+    MaterialShaderTranslation translation;
+    EXPECT_NE(Translate(SpatialMaterial("shader_type spatial;\n#include \"engine:test_missing.gdshaderinc\"\n"
+                                        "void fragment() {}\n"),
+                        translation),
+              ShaderStatus::Ok);
+    EXPECT_EQ(translation.diagnostic.file, "engine:test_material.gdshader");
+    EXPECT_EQ(translation.diagnostic.line, 2);
+    EXPECT_NE(translation.diagnostic.message.find("'#'"), std::string::npos) << translation.diagnostic.message;
+}
+
 TEST(MaterialShader, AModeThatDoesNotMatchTheCodeFails) {
     MaterialShaderTranslation translation;
     EXPECT_NE(Translate(SpatialMaterial("shader_type canvas_item;\nvoid fragment() {}\n"), translation),

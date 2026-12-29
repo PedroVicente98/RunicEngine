@@ -28,11 +28,14 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992),
-// servers/rendering/shader_preprocessor.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/shader_preprocessor.h; rewritten in Runic types.
 
 #include "Shaders/ShaderCommon.hpp"
+#if RUNIC_DEVELOPMENT_BUILD
+#include "Shaders/EditorLanguage.hpp"
+#endif
 #include <cstdint>
+#include <functional>
 #include <list>
 #include <map>
 #include <set>
@@ -218,6 +221,7 @@ class ShaderPreprocessor {
     void AddToOutput(const std::string &str);
     void SetError(const std::string &error, int line);
 
+    static Define CreateDefine(const std::string &body);
     static void InsertBuiltinDefine(const std::string &name, const std::string &value,
                                     State &state);
 
@@ -225,14 +229,30 @@ class ShaderPreprocessor {
 
     ShaderStatus Preprocess(State *state, const std::string &code, std::string &outResult);
 
+    void PrepareState(ShaderPreprocessor::State &state, const std::string &filename, bool saveRegions);
+
   public:
-    // Preprocesses code, the text of the file filename (empty for code given directly), resolving
-    // its #include directives through the loader.
-    ShaderStatus Preprocess(const std::string &code, const std::string &filename,
-                            std::string &outResult, std::string *outErrorText = nullptr,
-                            std::list<FilePosition> *outErrorPosition = nullptr,
-                            std::list<Region> *outRegions = nullptr,
+    // Preprocesses code, the text of the file filename (empty for code given directly), resolving its #include
+    // directives through the loader; outIncludes receives the paths of the files it included. On an error outResult is
+    // left as it was (Godot's Shader::set_code then gives the shading language the code as written).
+    ShaderStatus Preprocess(const std::string &code, const std::string &filename, std::string &outResult,
                             std::set<std::string> *outIncludes = nullptr);
+
+#if RUNIC_DEVELOPMENT_BUILD
+    // Godot's function pointer, a std::function here: it lists the include paths the editor offers after #include.
+    using IncludeCompletionFunction = std::function<void(std::list<EditorLanguage::CompletionOption> *)>;
+
+    // The editor's preprocessing (Godot's preprocess_for_editor, TOOLS_ENABLED; here development builds, D84): the
+    // error with its include positions, the regions of code the conditions disable, and the completion at the cursor
+    // (the byte 0xFF in code).
+    ShaderStatus PreprocessForEditor(const std::string &code, const std::string &filename, std::string &outResult,
+                                     std::string *outErrorText = nullptr,
+                                     std::list<FilePosition> *outErrorPosition = nullptr,
+                                     std::list<Region> *outRegions = nullptr,
+                                     std::list<EditorLanguage::CompletionOption> *outCompletionOptions = nullptr,
+                                     std::list<EditorLanguage::CompletionOption> *outCompletionDefines = nullptr,
+                                     const IncludeCompletionFunction &includeCompletionFunc = nullptr);
+#endif
 
     static void GetKeywordList(std::list<std::string> *outKeywords, bool includeShaderKeywords,
                                bool ignoreContextKeywords = false);

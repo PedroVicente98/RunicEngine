@@ -28,11 +28,13 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/shader_language.h;
-// rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/shader_language.h; rewritten in Runic types.
 
 #include "Shaders/ShaderCommon.hpp"
 #include "Shaders/ShaderWarnings.hpp"
+#if RUNIC_DEVELOPMENT_BUILD
+#include "Shaders/EditorLanguage.hpp"
+#endif
 #include <atomic>
 #include <cstdint>
 #include <list>
@@ -1292,6 +1294,7 @@ class ShaderLanguage {
                                  std::unordered_map<std::string, std::string> &outDefinedModes);
 
   public:
+    // Godot's get_warnings_ptr (the list's first element, which the editor walks): here the list.
     const std::list<ShaderWarning> &GetWarnings() const { return m_Warnings; }
 
     void EnableWarningChecking(bool enabled);
@@ -1320,6 +1323,12 @@ class ShaderLanguage {
     };
 
     ShaderStatus Compile(const std::string &code, const ShaderCompileInfo &info);
+#if RUNIC_DEVELOPMENT_BUILD
+    // The editor's code completion at the cursor (the byte 0xFF in code): the options, or the call hint of the call
+    // the cursor is in (Godot's TOOLS_ENABLED; here development builds, D84).
+    ShaderStatus Complete(const std::string &code, const ShaderCompileInfo &info,
+                          std::list<EditorLanguage::CompletionOption> *outOptions, std::string &outCallHint);
+#endif
 
     std::string GetErrorText();
     std::vector<FilePosition> GetIncludePositions();

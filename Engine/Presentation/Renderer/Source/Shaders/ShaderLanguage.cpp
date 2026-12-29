@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
 
 namespace Runic::Renderer::Detail {
 
@@ -60,6 +61,59 @@ constexpr unsigned char kAsciiEnd = 0x7F;
 constexpr int kHintRangeStep = 2;
 constexpr float kDefaultIntHintStep = 1.0F;
 constexpr float kDefaultFloatHintStep = 0.001F;
+
+// The functions of a shader mode's table whose built-ins every function sees: the global variables (TIME) and the
+// constants (PI, TAU, E).
+constexpr const char *kGlobalFunction = "global";
+constexpr const char *kConstantsFunction = "constants";
+
+#if RUNIC_DEVELOPMENT_BUILD
+// A render or stencil mode with options is named "<mode>_<option>".
+constexpr const char *kModeOptionSeparator = "_";
+// A call's opening parenthesis: completion appends it to a function's name, and a hint's text has its arguments after
+// it.
+constexpr char kArgumentsOpen = '(';
+// Around the argument at the cursor in a call hint (Godot's U+FFFF, the cursor's own mark; here the same byte 0xFF).
+constexpr char kCallHintArgumentMark = kCompletionCursor;
+// The end of a built-in function's out arguments in its row (Godot's -1).
+constexpr int kOutArgumentsEnd = -1;
+// The components a swizzle may name, by vector size.
+constexpr int kVec2Components = 2;
+constexpr int kVec3Components = 3;
+constexpr int kVec4Components = 4;
+// The hints completion offers after a uniform's colon, as Godot writes them (data rows, as the keyword table's).
+constexpr const char *kSourceColorHint = "source_color";
+constexpr const char *kColorConversionDisabledHint = "color_conversion_disabled";
+constexpr const char *kIntRangeHintText = "hint_range(0, 100, 1)";
+constexpr const char *kIntEnumHintText = "hint_enum(\"Zero\", \"One\", \"Two\")";
+constexpr const char *kFloatRangeHintText = "hint_range(0.0, 1.0, 0.1)";
+constexpr const char *kFilterHints[] = {"filter_linear",  "filter_linear_mipmap",  "filter_linear_mipmap_anisotropic",
+                                        "filter_nearest", "filter_nearest_mipmap", "filter_nearest_mipmap_anisotropic"};
+constexpr const char *kRepeatHints[] = {"repeat_enable", "repeat_disable"};
+constexpr const char *kSamplerHints[] = {"hint_anisotropy",
+                                         "hint_default_black",
+                                         "hint_default_white",
+                                         "hint_default_transparent",
+                                         "hint_normal",
+                                         "hint_roughness_a",
+                                         "hint_roughness_b",
+                                         "hint_roughness_g",
+                                         "hint_roughness_gray",
+                                         "hint_roughness_normal",
+                                         "hint_roughness_r",
+                                         "hint_screen_texture",
+                                         "hint_normal_roughness_texture",
+                                         "hint_depth_texture",
+                                         "hint_blit_source0",
+                                         "hint_blit_source1",
+                                         "hint_blit_source2",
+                                         "hint_blit_source3",
+                                         kSourceColorHint};
+constexpr const char *kInstanceIndexHint = "instance_index";
+constexpr const char *kInstanceIndexHintText = "instance_index(0)";
+constexpr const char *kNoStorageHint = "no_storage";
+constexpr const char *kNoEditorHint = "no_editor";
+#endif // RUNIC_DEVELOPMENT_BUILD
 
 char CharLowercase(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
 
@@ -1388,8 +1442,7 @@ bool ShaderLanguage::FindIdentifier(const BlockNode *block, bool allowReassign,
     if (m_IsShaderInc) {
         for (int i = 0; i < SHADER_MAX; i++) {
             for (const auto &E : ShaderTypes::Get().GetFunctions(ShaderMode(i))) {
-                if ((m_CurrentFunction == E.first || E.first == "global" ||
-                     E.first == "constants") &&
+                if ((m_CurrentFunction == E.first || E.first == kGlobalFunction || E.first == kConstantsFunction) &&
                     E.second.builtIns.contains(identifier)) {
                     if (outDataType) {
                         *outDataType = E.second.builtIns.at(identifier).type;
@@ -9881,7 +9934,7 @@ ShaderLanguage::ParseShader(const std::unordered_map<std::string, FunctionInfo> 
                                  m_ShaderTypeIdentifier == std::string();
 
     const FunctionInfo &constants =
-        functions.contains("constants") ? functions.at("constants") : FunctionInfo();
+        functions.contains(kConstantsFunction) ? functions.at(kConstantsFunction) : FunctionInfo();
 
     std::unordered_map<std::string, std::string> definedRenderModes;
     std::unordered_map<std::string, std::string> definedStencilModes;
@@ -11427,14 +11480,14 @@ ShaderLanguage::ParseShader(const std::unordered_map<std::string, FunctionInfo> 
                 builtins = functions.at(name);
             }
 
-            if (functions.contains("global")) { // Adds global variables: 'TIME'
-                for (const auto &E : functions.at("global").builtIns) {
+            if (functions.contains(kGlobalFunction)) { // Adds global variables: 'TIME'
+                for (const auto &E : functions.at(kGlobalFunction).builtIns) {
                     builtins.builtIns.insert_or_assign(E.first, E.second);
                 }
             }
 
-            if (functions.contains("constants")) { // Adds global constants: 'PI', 'TAU', 'E'
-                for (const auto &E : functions.at("constants").builtIns) {
+            if (functions.contains(kConstantsFunction)) { // Adds global constants: 'PI', 'TAU', 'E'
+                for (const auto &E : functions.at(kConstantsFunction).builtIns) {
                     builtins.builtIns.insert_or_assign(E.first, E.second);
                 }
             }
@@ -12185,6 +12238,712 @@ ShaderStatus ShaderLanguage::Compile(const std::string &code, const ShaderCompil
 
     return err;
 }
+
+#if RUNIC_DEVELOPMENT_BUILD
+ShaderStatus ShaderLanguage::Complete(const std::string &code, const ShaderCompileInfo &info,
+                                      std::list<EditorLanguage::CompletionOption> *outOptions,
+                                      std::string &outCallHint) {
+    Clear();
+    m_IsShaderInc = info.isInclude;
+
+    m_Code = code;
+    m_VaryingFunctionNames = info.varyingFunctionNames;
+
+    m_Nodes = nullptr;
+    m_GlobalShaderUniformGetTypeFunc = info.globalShaderUniformTypeFunc;
+
+    m_Shader = AllocNode<ShaderNode>();
+    ParseShader(info.functions, info.renderModes, info.stencilModes, info.shaderTypes);
+
+    // Adds context keywords.
+    if (m_KeywordCompletionContext != CF_UNSPECIFIED) {
+        constexpr int sz = std::size(m_KeywordList);
+        for (int i = 0; i < sz; i++) {
+            if (m_KeywordList[i].flags == CF_UNSPECIFIED) {
+                break; // Ignore hint keywords (parsed below).
+            }
+            if (m_KeywordList[i].flags & m_KeywordCompletionContext) {
+                if (std::ranges::find(m_KeywordList[i].excludedShaderTypes, m_ShaderTypeIdentifier) !=
+                        m_KeywordList[i].excludedShaderTypes.end() ||
+                    std::ranges::find(m_KeywordList[i].excludedFunctions, m_CurrentFunction) !=
+                        m_KeywordList[i].excludedFunctions.end()) {
+                    continue;
+                }
+                EditorLanguage::CompletionOption option(m_KeywordList[i].text, EditorLanguage::CompletionKind::KEYWORD);
+                outOptions->push_back(option);
+            }
+        }
+    }
+
+    switch (m_CompletionType) {
+    case COMPLETION_NONE: {
+        // do nothing
+        return ShaderStatus::Ok;
+    } break;
+    case COMPLETION_SHADER_TYPE: {
+        for (const std::string &shaderType : info.shaderTypes) {
+            EditorLanguage::CompletionOption option(shaderType, EditorLanguage::CompletionKind::PLAIN_TEXT);
+            outOptions->push_back(option);
+        }
+        return ShaderStatus::Ok;
+    } break;
+    case COMPLETION_RENDER_MODE: {
+        if (m_IsShaderInc) {
+            for (int i = 0; i < SHADER_MAX; i++) {
+                const std::vector<ModeInfo> modes = ShaderTypes::Get().GetModes(ShaderMode(i));
+
+                for (std::size_t j = 0; j < modes.size(); j++) {
+                    const ModeInfo &modeInfo = modes[j];
+
+                    if (!modeInfo.options.empty()) {
+                        bool found = false;
+
+                        for (std::size_t k = 0; k < modeInfo.options.size(); k++) {
+                            if (std::ranges::find(m_Shader->renderModes,
+                                                  modeInfo.name + kModeOptionSeparator + modeInfo.options[k]) !=
+                                m_Shader->renderModes.end()) {
+                                found = true;
+                            }
+                        }
+
+                        if (!found) {
+                            for (std::size_t k = 0; k < modeInfo.options.size(); k++) {
+                                EditorLanguage::CompletionOption option(modeInfo.name + kModeOptionSeparator +
+                                                                            modeInfo.options[k],
+                                                                        EditorLanguage::CompletionKind::PLAIN_TEXT);
+                                outOptions->push_back(option);
+                            }
+                        }
+                    } else {
+                        const std::string name = modeInfo.name;
+
+                        if (std::ranges::find(m_Shader->renderModes, name) == m_Shader->renderModes.end()) {
+                            EditorLanguage::CompletionOption option(name, EditorLanguage::CompletionKind::PLAIN_TEXT);
+                            outOptions->push_back(option);
+                        }
+                    }
+                }
+            }
+        } else {
+            for (std::size_t i = 0; i < info.renderModes.size(); i++) {
+                const ModeInfo &modeInfo = info.renderModes[i];
+
+                if (!modeInfo.options.empty()) {
+                    bool found = false;
+
+                    for (std::size_t j = 0; j < modeInfo.options.size(); j++) {
+                        if (std::ranges::find(m_Shader->renderModes,
+                                              modeInfo.name + kModeOptionSeparator + modeInfo.options[j]) !=
+                            m_Shader->renderModes.end()) {
+                            found = true;
+                        }
+                    }
+
+                    if (!found) {
+                        for (std::size_t j = 0; j < modeInfo.options.size(); j++) {
+                            EditorLanguage::CompletionOption option(modeInfo.name + kModeOptionSeparator +
+                                                                        modeInfo.options[j],
+                                                                    EditorLanguage::CompletionKind::PLAIN_TEXT);
+                            outOptions->push_back(option);
+                        }
+                    }
+                } else {
+                    const std::string name = modeInfo.name;
+
+                    if (std::ranges::find(m_Shader->renderModes, name) == m_Shader->renderModes.end()) {
+                        EditorLanguage::CompletionOption option(name, EditorLanguage::CompletionKind::PLAIN_TEXT);
+                        outOptions->push_back(option);
+                    }
+                }
+            }
+        }
+
+        return ShaderStatus::Ok;
+    } break;
+    case COMPLETION_STENCIL_MODE: {
+        if (m_IsShaderInc) {
+            for (int i = 0; i < SHADER_MAX; i++) {
+                const std::vector<ModeInfo> modes = ShaderTypes::Get().GetStencilModes(ShaderMode(i));
+
+                for (const ModeInfo &modeInfo : modes) {
+                    if (!modeInfo.options.empty()) {
+                        bool found = false;
+
+                        for (const std::string &option : modeInfo.options) {
+                            if (std::ranges::find(m_Shader->stencilModes, modeInfo.name + kModeOptionSeparator +
+                                                                              option) != m_Shader->stencilModes.end()) {
+                                found = true;
+                            }
+                        }
+
+                        if (!found) {
+                            for (const std::string &option : modeInfo.options) {
+                                EditorLanguage::CompletionOption completionOption(
+                                    modeInfo.name + kModeOptionSeparator + option,
+                                    EditorLanguage::CompletionKind::PLAIN_TEXT);
+                                outOptions->push_back(completionOption);
+                            }
+                        }
+                    } else {
+                        const std::string name = modeInfo.name;
+
+                        if (std::ranges::find(m_Shader->stencilModes, name) == m_Shader->stencilModes.end()) {
+                            EditorLanguage::CompletionOption option(name, EditorLanguage::CompletionKind::PLAIN_TEXT);
+                            outOptions->push_back(option);
+                        }
+                    }
+                }
+            }
+        } else {
+            for (const ModeInfo &modeInfo : info.stencilModes) {
+                if (!modeInfo.options.empty()) {
+                    bool found = false;
+
+                    for (const std::string &option : modeInfo.options) {
+                        if (std::ranges::find(m_Shader->stencilModes, modeInfo.name + kModeOptionSeparator + option) !=
+                            m_Shader->stencilModes.end()) {
+                            found = true;
+                        }
+                    }
+
+                    if (!found) {
+                        for (const std::string &option : modeInfo.options) {
+                            EditorLanguage::CompletionOption completionOption(
+                                modeInfo.name + kModeOptionSeparator + option,
+                                EditorLanguage::CompletionKind::PLAIN_TEXT);
+                            outOptions->push_back(completionOption);
+                        }
+                    }
+                } else {
+                    const std::string name = modeInfo.name;
+
+                    if (std::ranges::find(m_Shader->stencilModes, name) == m_Shader->stencilModes.end()) {
+                        EditorLanguage::CompletionOption option(name, EditorLanguage::CompletionKind::PLAIN_TEXT);
+                        outOptions->push_back(option);
+                    }
+                }
+            }
+        }
+
+        return ShaderStatus::Ok;
+    } break;
+    case COMPLETION_STRUCT: {
+        if (m_Shader->structs.contains(m_CompletionStruct)) {
+            StructNode *node = m_Shader->structs[m_CompletionStruct].shaderStruct;
+            for (ShaderLanguage::MemberNode *member : node->members) {
+                EditorLanguage::CompletionOption option(member->name, EditorLanguage::CompletionKind::MEMBER_VARIABLE);
+                outOptions->push_back(option);
+            }
+        }
+
+        return ShaderStatus::Ok;
+    } break;
+    case COMPLETION_MAIN_FUNCTION: {
+        for (const auto &E : info.functions) {
+            if (!E.second.mainFunction) {
+                continue;
+            }
+            bool found = false;
+            for (std::size_t i = 0; i < m_Shader->vfunctions.size(); i++) {
+                if (m_Shader->vfunctions[i].name == E.first) {
+                    found = true;
+                    break;
+                }
+            }
+            if (found) {
+                continue;
+            }
+            EditorLanguage::CompletionOption option(E.first, EditorLanguage::CompletionKind::FUNCTION);
+            outOptions->push_back(option);
+        }
+
+        return ShaderStatus::Ok;
+    } break;
+    case COMPLETION_IDENTIFIER:
+    case COMPLETION_FUNCTION_CALL: {
+        bool compIdent = m_CompletionType == COMPLETION_IDENTIFIER;
+        // Godot's HashMap keeps the first insertion's place; the parser's maps here are unordered, so the options are
+        // kept by name (the editor sorts them anyway).
+        std::map<std::string, EditorLanguage::CompletionKind> matches;
+        std::string skipFunction;
+        BlockNode *block = m_CompletionBlock;
+
+        // Godot's built-ins of a function: a member, or a constant when the built-in is one.
+        const auto insertBuiltIns = [&matches](const FunctionInfo &function) {
+            for (const auto &E : function.builtIns) {
+                EditorLanguage::CompletionKind kind = EditorLanguage::CompletionKind::MEMBER_VARIABLE;
+                if (E.second.constant) {
+                    kind = EditorLanguage::CompletionKind::CONSTANT;
+                }
+                matches.insert_or_assign(E.first, kind);
+            }
+        };
+
+        if (m_CompletionClass == TAG_GLOBAL) {
+            while (block) {
+                if (compIdent) {
+                    for (const auto &E : block->variables) {
+                        if (E.second.line < m_CompletionLine) {
+                            matches.insert_or_assign(E.first, EditorLanguage::CompletionKind::VARIABLE);
+                        }
+                    }
+                }
+
+                if (block->parentFunction) {
+                    if (compIdent) {
+                        for (std::size_t i = 0; i < block->parentFunction->arguments.size(); i++) {
+                            matches.insert_or_assign(block->parentFunction->arguments[i].name,
+                                                     EditorLanguage::CompletionKind::VARIABLE);
+                        }
+                    }
+                    skipFunction = block->parentFunction->name;
+                }
+                block = block->parentBlock;
+            }
+
+            if (compIdent) {
+                if (m_IsShaderInc) {
+                    for (int i = 0; i < SHADER_MAX; i++) {
+                        const std::unordered_map<std::string, ShaderLanguage::FunctionInfo> &functions =
+                            ShaderTypes::Get().GetFunctions(ShaderMode(i));
+
+                        if (functions.contains(kGlobalFunction)) {
+                            insertBuiltIns(functions.at(kGlobalFunction));
+                        }
+
+                        if (functions.contains(kConstantsFunction)) {
+                            insertBuiltIns(functions.at(kConstantsFunction));
+                        }
+
+                        if (!skipFunction.empty() && functions.contains(skipFunction)) {
+                            insertBuiltIns(functions.at(skipFunction));
+                        }
+                    }
+                } else {
+                    if (info.functions.contains(kGlobalFunction)) {
+                        insertBuiltIns(info.functions.at(kGlobalFunction));
+                    }
+
+                    if (info.functions.contains(kConstantsFunction)) {
+                        insertBuiltIns(info.functions.at(kConstantsFunction));
+                    }
+
+                    if (!skipFunction.empty() && info.functions.contains(skipFunction)) {
+                        insertBuiltIns(info.functions.at(skipFunction));
+                    }
+                }
+
+                for (const auto &E : m_Shader->constants) {
+                    matches.insert_or_assign(E.first, EditorLanguage::CompletionKind::CONSTANT);
+                }
+                for (const auto &E : m_Shader->varyings) {
+                    matches.insert_or_assign(E.first, EditorLanguage::CompletionKind::VARIABLE);
+                }
+                for (const auto &E : m_Shader->uniforms) {
+                    matches.insert_or_assign(E.first, EditorLanguage::CompletionKind::MEMBER_VARIABLE);
+                }
+            }
+
+            for (std::size_t i = 0; i < m_Shader->vfunctions.size(); i++) {
+                if (!m_Shader->vfunctions[i].callable || m_Shader->vfunctions[i].name == skipFunction) {
+                    continue;
+                }
+                matches.insert_or_assign(m_Shader->vfunctions[i].rname, EditorLanguage::CompletionKind::FUNCTION);
+            }
+
+            int idx = 0;
+            bool lowEnd = kLowEndRenderer;
+
+            if (m_Stages) {
+                // Stage functions can be used in custom functions as well, that why need to check them all.
+                for (const auto &E : *m_Stages) {
+                    for (const auto &F : E.second.stageFunctions) {
+                        if (F.second.skipFunction == skipFunction && m_Stages->contains(skipFunction)) {
+                            continue;
+                        }
+                        matches.insert_or_assign(F.first, EditorLanguage::CompletionKind::FUNCTION);
+                    }
+                }
+            }
+
+            while (m_BuiltinFuncDefs[idx].name) {
+                if ((lowEnd && m_BuiltinFuncDefs[idx].highEnd) ||
+                    CheckRestrictedFunc(m_BuiltinFuncDefs[idx].name, skipFunction)) {
+                    idx++;
+                    continue;
+                }
+
+                matches.insert_or_assign(m_BuiltinFuncDefs[idx].name, EditorLanguage::CompletionKind::FUNCTION);
+                idx++;
+            }
+
+        } else { // sub-class
+            int idx = 0;
+            bool lowEnd = kLowEndRenderer;
+
+            while (m_BuiltinFuncDefs[idx].name) {
+                if (lowEnd && m_BuiltinFuncDefs[idx].highEnd) {
+                    idx++;
+                    continue;
+                }
+                if (m_BuiltinFuncDefs[idx].tag == m_CompletionClass) {
+                    matches.insert_or_assign(m_BuiltinFuncDefs[idx].name, EditorLanguage::CompletionKind::FUNCTION);
+                }
+                idx++;
+            }
+        }
+
+        for (const auto &E : matches) {
+            EditorLanguage::CompletionOption option(E.first, E.second);
+            if (E.second == EditorLanguage::CompletionKind::FUNCTION) {
+                option.insertText += kArgumentsOpen;
+            }
+            outOptions->push_back(option);
+        }
+
+        return ShaderStatus::Ok;
+    } break;
+    case COMPLETION_CALL_ARGUMENTS: {
+        std::string blockFunction;
+        BlockNode *block = m_CompletionBlock;
+        std::string calltip;
+
+        while (block) {
+            if (block->parentFunction) {
+                blockFunction = block->parentFunction->name;
+            }
+            block = block->parentBlock;
+        }
+
+        for (int i = 0, overloadIndex = 0; i < std::ssize(m_Shader->vfunctions); i++) {
+            if (!m_Shader->vfunctions[i].callable || m_Shader->vfunctions[i].rname != m_CompletionFunction) {
+                continue;
+            }
+
+            if (m_Shader->vfunctions[i].function->returnType == TYPE_STRUCT) {
+                calltip += m_Shader->vfunctions[i].function->returnStructName;
+            } else {
+                calltip += GetDatatypeName(m_Shader->vfunctions[i].function->returnType);
+            }
+
+            if (m_Shader->vfunctions[i].function->returnArraySize > 0) {
+                calltip += "[";
+                calltip += std::to_string(m_Shader->vfunctions[i].function->returnArraySize);
+                calltip += "]";
+            }
+
+            calltip += " ";
+            calltip += m_Shader->vfunctions[i].rname;
+            calltip += "(";
+
+            for (int j = 0; j < std::ssize(m_Shader->vfunctions[i].function->arguments); j++) {
+                if (j > 0) {
+                    calltip += ", ";
+                } else {
+                    calltip += " ";
+                }
+
+                if (j == m_CompletionArgument) {
+                    calltip += kCallHintArgumentMark;
+                }
+
+                if (m_Shader->vfunctions[i].function->arguments[j].isConst) {
+                    calltip += "const ";
+                }
+
+                if (m_Shader->vfunctions[i].function->arguments[j].qualifier !=
+                    ArgumentQualifier::ARGUMENT_QUALIFIER_IN) {
+                    if (m_Shader->vfunctions[i].function->arguments[j].qualifier ==
+                        ArgumentQualifier::ARGUMENT_QUALIFIER_OUT) {
+                        calltip += "out ";
+                    } else { // ArgumentQualifier::ARGUMENT_QUALIFIER_INOUT
+                        calltip += "inout ";
+                    }
+                }
+
+                if (m_Shader->vfunctions[i].function->arguments[j].type == TYPE_STRUCT) {
+                    calltip += m_Shader->vfunctions[i].function->arguments[j].structName;
+                } else {
+                    calltip += GetDatatypeName(m_Shader->vfunctions[i].function->arguments[j].type);
+                }
+                calltip += " ";
+                calltip += m_Shader->vfunctions[i].function->arguments[j].name;
+
+                if (m_Shader->vfunctions[i].function->arguments[j].arraySize > 0) {
+                    calltip += "[";
+                    calltip += std::to_string(m_Shader->vfunctions[i].function->arguments[j].arraySize);
+                    calltip += "]";
+                }
+
+                if (j == m_CompletionArgument) {
+                    calltip += kCallHintArgumentMark;
+                }
+            }
+
+            if (!m_Shader->vfunctions[i].function->arguments.empty()) {
+                calltip += " ";
+            }
+            calltip += ")";
+
+            if (overloadIndex < m_FunctionOverloadCount[m_Shader->vfunctions[i].rname]) {
+                overloadIndex++;
+                calltip += "\n";
+                continue;
+            }
+
+            outCallHint = calltip;
+            return ShaderStatus::Ok;
+        }
+
+        if (m_Stages) {
+            // Stage functions can be used in custom functions as well, that why need to check them all.
+            for (const auto &S : *m_Stages) {
+                for (const auto &E : S.second.stageFunctions) {
+                    // No need to check for the skip function here.
+                    if (m_CompletionFunction != E.first) {
+                        continue;
+                    }
+
+                    calltip += GetDatatypeName(E.second.returnType);
+                    calltip += " ";
+                    calltip += E.first;
+                    calltip += "(";
+
+                    for (int i = 0; i < std::ssize(E.second.arguments); i++) {
+                        if (i > 0) {
+                            calltip += ", ";
+                        } else {
+                            calltip += " ";
+                        }
+
+                        if (i == m_CompletionArgument) {
+                            calltip += kCallHintArgumentMark;
+                        }
+
+                        calltip += GetDatatypeName(E.second.arguments[i].type);
+                        calltip += " ";
+                        calltip += E.second.arguments[i].name;
+
+                        if (i == m_CompletionArgument) {
+                            calltip += kCallHintArgumentMark;
+                        }
+                    }
+
+                    if (!E.second.arguments.empty()) {
+                        calltip += " ";
+                    }
+                    calltip += ")";
+
+                    outCallHint = calltip;
+                    return ShaderStatus::Ok;
+                }
+            }
+        }
+
+        int idx = 0;
+        bool lowEnd = kLowEndRenderer;
+
+        while (m_BuiltinFuncDefs[idx].name) {
+            if ((lowEnd && m_BuiltinFuncDefs[idx].highEnd) ||
+                CheckRestrictedFunc(m_BuiltinFuncDefs[idx].name, blockFunction)) {
+                idx++;
+                continue;
+            }
+
+            int idx2 = 0;
+            std::unordered_set<int> outArgs;
+            while (m_BuiltinFuncOutArgs[idx2].name != nullptr) {
+                if (std::string_view(m_BuiltinFuncOutArgs[idx2].name) == m_BuiltinFuncDefs[idx].name) {
+                    for (int i = 0; i < BuiltinFuncOutArgs::MAX_ARGS; i++) {
+                        int arg = m_BuiltinFuncOutArgs[idx2].arguments[i];
+                        if (arg == kOutArgumentsEnd) {
+                            break;
+                        }
+                        outArgs.insert(arg);
+                    }
+                    break;
+                }
+                idx2++;
+            }
+
+            if (m_CompletionFunction == m_BuiltinFuncDefs[idx].name) {
+                if (m_BuiltinFuncDefs[idx].tag != m_CompletionClass) {
+                    idx++;
+                    continue;
+                }
+
+                if (!calltip.empty()) {
+                    calltip += "\n";
+                }
+
+                calltip += GetDatatypeName(m_BuiltinFuncDefs[idx].rettype);
+                calltip += " ";
+                calltip += m_BuiltinFuncDefs[idx].name;
+                calltip += "(";
+
+                bool foundArg = false;
+                for (int i = 0; i < BuiltinFuncDef::MAX_ARGS - 1; i++) {
+                    if (m_BuiltinFuncDefs[idx].args[i] == TYPE_VOID) {
+                        break;
+                    }
+
+                    if (i > 0) {
+                        calltip += ", ";
+                    } else {
+                        calltip += " ";
+                    }
+
+                    if (i == m_CompletionArgument) {
+                        calltip += kCallHintArgumentMark;
+                    }
+
+                    if (outArgs.contains(i)) {
+                        calltip += "out ";
+                    }
+
+                    calltip += GetDatatypeName(m_BuiltinFuncDefs[idx].args[i]);
+
+                    const char *argNameText = m_BuiltinFuncDefs[idx].argsNames[i];
+                    std::string argName = argNameText ? std::string(argNameText) : std::string();
+                    if (!argName.empty()) {
+                        calltip += " ";
+                        calltip += argName;
+                    }
+
+                    if (i == m_CompletionArgument) {
+                        calltip += kCallHintArgumentMark;
+                    }
+
+                    foundArg = true;
+                }
+
+                if (foundArg) {
+                    calltip += " ";
+                }
+                calltip += ")";
+            }
+            idx++;
+        }
+
+        outCallHint = calltip;
+
+        return ShaderStatus::Ok;
+
+    } break;
+    case COMPLETION_INDEX: {
+        const char colv[kVec4Components] = {'r', 'g', 'b', 'a'};
+        const char coordv[kVec4Components] = {'x', 'y', 'z', 'w'};
+        const char coordt[kVec4Components] = {'s', 't', 'p', 'q'};
+        const std::string themeColorNames[kVec4Components] = {"axis_x_color", "axis_y_color", "axis_z_color",
+                                                              "axis_w_color"};
+
+        int limit = 0;
+
+        switch (m_CompletionBase) {
+        case TYPE_BVEC2:
+        case TYPE_IVEC2:
+        case TYPE_UVEC2:
+        case TYPE_VEC2: {
+            limit = kVec2Components;
+
+        } break;
+        case TYPE_BVEC3:
+        case TYPE_IVEC3:
+        case TYPE_UVEC3:
+        case TYPE_VEC3: {
+            limit = kVec3Components;
+
+        } break;
+        case TYPE_BVEC4:
+        case TYPE_IVEC4:
+        case TYPE_UVEC4:
+        case TYPE_VEC4: {
+            limit = kVec4Components;
+
+        } break;
+        default: {
+        }
+        }
+
+        for (int i = 0; i < limit; i++) {
+            outOptions->push_back(
+                EditorLanguage::CompletionOption(std::string(1, colv[i]), EditorLanguage::CompletionKind::PLAIN_TEXT,
+                                                 EditorLanguage::CompletionLocation::OTHER, themeColorNames[i]));
+            outOptions->push_back(
+                EditorLanguage::CompletionOption(std::string(1, coordv[i]), EditorLanguage::CompletionKind::PLAIN_TEXT,
+                                                 EditorLanguage::CompletionLocation::OTHER, themeColorNames[i]));
+            outOptions->push_back(
+                EditorLanguage::CompletionOption(std::string(1, coordt[i]), EditorLanguage::CompletionKind::PLAIN_TEXT,
+                                                 EditorLanguage::CompletionLocation::OTHER, themeColorNames[i]));
+        }
+
+    } break;
+    case COMPLETION_HINT: {
+        if (m_CompletionBase == DataType::TYPE_VEC3 || m_CompletionBase == DataType::TYPE_VEC4) {
+            if (m_CurrentUniformHint == ShaderNode::Uniform::HINT_NONE) {
+                EditorLanguage::CompletionOption option(kSourceColorHint, EditorLanguage::CompletionKind::PLAIN_TEXT);
+                outOptions->push_back(option);
+                outOptions->push_back({kColorConversionDisabledHint, EditorLanguage::CompletionKind::PLAIN_TEXT});
+            }
+        } else if ((m_CompletionBase == DataType::TYPE_INT || m_CompletionBase == DataType::TYPE_FLOAT) &&
+                   !m_CompletionBaseArray) {
+            if (m_CurrentUniformHint == ShaderNode::Uniform::HINT_NONE) {
+                std::vector<std::string> options;
+
+                if (m_CompletionBase == DataType::TYPE_INT) {
+                    options.push_back(kIntRangeHintText);
+                    options.push_back(kIntEnumHintText);
+                } else {
+                    options.push_back(kFloatRangeHintText);
+                }
+
+                for (const std::string &optionText : options) {
+                    std::string hintName = optionText.substr(0, optionText.find(kArgumentsOpen));
+                    EditorLanguage::CompletionOption option(hintName, EditorLanguage::CompletionKind::PLAIN_TEXT);
+                    option.insertText = optionText;
+                    outOptions->push_back(option);
+                }
+            }
+        } else if ((int(m_CompletionBase) > int(TYPE_MAT4) && int(m_CompletionBase) < int(TYPE_STRUCT))) {
+            std::vector<std::string> options;
+            if (m_CurrentUniformFilter == FILTER_DEFAULT) {
+                options.insert(options.end(), std::begin(kFilterHints), std::end(kFilterHints));
+            }
+            if (m_CurrentUniformRepeat == REPEAT_DEFAULT) {
+                options.insert(options.end(), std::begin(kRepeatHints), std::end(kRepeatHints));
+            }
+            if (m_CompletionBaseArray) {
+                if (m_CurrentUniformHint == ShaderNode::Uniform::HINT_NONE) {
+                    options.push_back(kSourceColorHint);
+                }
+            } else {
+                if (m_CurrentUniformHint == ShaderNode::Uniform::HINT_NONE) {
+                    options.insert(options.end(), std::begin(kSamplerHints), std::end(kSamplerHints));
+                }
+            }
+
+            for (std::size_t i = 0; i < options.size(); i++) {
+                EditorLanguage::CompletionOption option(options[i], EditorLanguage::CompletionKind::PLAIN_TEXT);
+                outOptions->push_back(option);
+            }
+        }
+        if (!m_CompletionBaseArray && !m_CurrentUniformInstanceIndexDefined) {
+            EditorLanguage::CompletionOption option(kInstanceIndexHint, EditorLanguage::CompletionKind::PLAIN_TEXT);
+            option.insertText = kInstanceIndexHintText;
+            outOptions->push_back(option);
+        }
+        if (m_CurrentPropertyUsage & PROPERTY_USAGE_STORAGE) {
+            outOptions->push_back({kNoStorageHint, EditorLanguage::CompletionKind::PLAIN_TEXT});
+        }
+        if (m_CurrentPropertyUsage & PROPERTY_USAGE_EDITOR) {
+            outOptions->push_back({kNoEditorHint, EditorLanguage::CompletionKind::PLAIN_TEXT});
+        }
+    } break;
+    }
+
+    return ShaderStatus::ParseError;
+}
+#endif // RUNIC_DEVELOPMENT_BUILD
 
 std::string ShaderLanguage::GetErrorText() { return m_ErrorStr; }
 

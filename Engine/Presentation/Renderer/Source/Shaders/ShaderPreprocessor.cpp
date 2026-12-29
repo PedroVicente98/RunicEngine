@@ -45,6 +45,13 @@ namespace {
 constexpr char CURSOR = '\xFF';
 // The value of a false #if condition.
 constexpr std::int64_t kConditionFalse = 0;
+// The runtime's preprocessing keeps no regions (only the editor asks for them).
+constexpr bool kNoRegions = false;
+#if RUNIC_DEVELOPMENT_BUILD
+// The directives the editor completes: with the shader's keywords (else, if), without "defined".
+constexpr bool kWithShaderKeywords = true;
+constexpr bool kIgnoreContextKeywords = true;
+#endif
 
 } // namespace
 
@@ -221,7 +228,7 @@ ShaderPreprocessor::Tokenizer::Tokenizer(const std::string &inCode) {
     code = inCode;
     line = 0;
     index = 0;
-    size = code.size();
+    size = SizeWithTerminator(code); // Godot's String::size(), with the null
 }
 
 // ShaderPreprocessor::CommentRemover
@@ -241,14 +248,14 @@ int ShaderPreprocessor::CommentRemover::GetErrorLine() const {
 }
 
 char ShaderPreprocessor::CommentRemover::Peek() const {
-    if (index < std::ssize(code)) {
+    if (index < SizeWithTerminator(code)) {
         return code[index];
     }
     return 0;
 }
 
 bool ShaderPreprocessor::CommentRemover::Advance(char what) {
-    while (index < std::ssize(code)) {
+    while (index < SizeWithTerminator(code)) {
         char c = code[index++];
 
         if (c == '\n') {
@@ -271,7 +278,8 @@ std::string ShaderPreprocessor::CommentRemover::Strip() {
     commentsOpen = 0;
     stringsOpen = 0;
 
-    while (index < std::ssize(code)) {
+    // Godot's String::size(): the null that ends the code goes to the stripped text too (P39).
+    while (index < SizeWithTerminator(code)) {
         char c = code[index++];
 
         if (c == CURSOR) {
@@ -852,7 +860,7 @@ ShaderStatus ShaderPreprocessor::ExpandCondition(const std::string &inString, in
         int bracketStartCount = 0;
         int bracketEndCount = 0;
 
-        for (int i = 0; i < std::ssize(inString); i++) {
+        for (int i = 0; i < SizeWithTerminator(inString); i++) {
             switch (inString[i]) {
             case CURSOR:
                 m_State->completionType = COMPLETION_TYPE_CONDITION;
@@ -889,7 +897,7 @@ ShaderStatus ShaderPreprocessor::ExpandCondition(const std::string &inString, in
 
         std::vector<char> text;
         int postBracketIndex = -1;
-        int size = result.size();
+        int size = SizeWithTerminator(result); // the null completes a word at the end (P39)
 
         for (int i = (indexStart - 1); i < size; i++) {
             char c = result[i];
@@ -1142,7 +1150,7 @@ void ShaderPreprocessor::ConcatenateMacroBody(std::string &outBody) {
     while (indexStart > -1) {
         int indexEnd = indexStart + 2; // First character after ##.
         // The macro was checked during creation so this should never happen.
-        RUNIC_SHADER_FAIL_INDEX(indexEnd, outBody.size());
+        RUNIC_SHADER_FAIL_INDEX(indexEnd, SizeWithTerminator(outBody));
 
         // If there more than two # in a row, then it's not a concatenation.
         bool isConcat = true;
@@ -1218,6 +1226,13 @@ void ShaderPreprocessor::SetError(const std::string &error, int line) {
         fp.line = line + 1;
         m_State->includePositions.push_back(fp);
     }
+}
+
+ShaderPreprocessor::Define ShaderPreprocessor::CreateDefine(const std::string &body) {
+    // Godot's create_define, which nothing in Godot calls (P38).
+    Define define;
+    define.body = body;
+    return define;
 }
 
 void ShaderPreprocessor::InsertBuiltinDefine(const std::string &name, const std::string &value,
@@ -1313,27 +1328,50 @@ ShaderStatus ShaderPreprocessor::Preprocess(State *state, const std::string &cod
     return ShaderStatus::Ok;
 }
 
-ShaderStatus ShaderPreprocessor::Preprocess(const std::string &code, const std::string &filename,
-                                            std::string &outResult, std::string *outErrorText,
-                                            std::list<FilePosition> *outErrorPosition,
-                                            std::list<Region> *outRegions,
-                                            std::set<std::string> *outIncludes) {
-    State ppState;
-    ppState.includeLoader = m_IncludeLoader;
+void ShaderPreprocessor::PrepareState(ShaderPreprocessor::State &state, const std::string &filename, bool saveRegions) {
+    // Runic: the loader the includes are read through (Godot's ResourceLoader).
+    state.includeLoader = m_IncludeLoader;
     if (!filename.empty()) {
-        ppState.currentFilename = filename;
-        ppState.saveRegions = outRegions != nullptr;
+        state.currentFilename = filename;
+        state.saveRegions = saveRegions;
     }
 
     // Built-in defines.
     {
-        InsertBuiltinDefine("CURRENT_RENDERER", kCurrentRendererDefine, ppState);
-        InsertBuiltinDefine("RENDERER_COMPATIBILITY", kCompatibilityRendererDefine, ppState);
-        InsertBuiltinDefine("RENDERER_MOBILE", kMobileRendererDefine, ppState);
-        InsertBuiltinDefine("RENDERER_FORWARD_PLUS", kForwardPlusRendererDefine, ppState);
-    }
+        // Godot asks the OS for the current rendering method ("forward_plus" is 2, "mobile" 1, the rest 0): Runic's
+        // renderer is Forward+.
+        InsertBuiltinDefine("CURRENT_RENDERER", kCurrentRendererDefine, state);
 
+        InsertBuiltinDefine("RENDERER_COMPATIBILITY", kCompatibilityRendererDefine, state);
+        InsertBuiltinDefine("RENDERER_MOBILE", kMobileRendererDefine, state);
+        InsertBuiltinDefine("RENDERER_FORWARD_PLUS", kForwardPlusRendererDefine, state);
+    }
+}
+
+ShaderStatus ShaderPreprocessor::Preprocess(const std::string &code, const std::string &filename,
+                                            std::string &outResult, std::set<std::string> *outIncludes) {
+    State ppState;
+    PrepareState(ppState, filename, kNoRegions);
     ShaderStatus err = Preprocess(&ppState, code, outResult);
+    if (outIncludes) {
+        *outIncludes = ppState.includePaths;
+    }
+    ClearState();
+    return err;
+}
+
+#if RUNIC_DEVELOPMENT_BUILD
+ShaderStatus ShaderPreprocessor::PreprocessForEditor(const std::string &code, const std::string &filename,
+                                                     std::string &outResult, std::string *outErrorText,
+                                                     std::list<FilePosition> *outErrorPosition,
+                                                     std::list<Region> *outRegions,
+                                                     std::list<EditorLanguage::CompletionOption> *outCompletionOptions,
+                                                     std::list<EditorLanguage::CompletionOption> *outCompletionDefines,
+                                                     const IncludeCompletionFunction &includeCompletionFunc) {
+    State ppState;
+    PrepareState(ppState, filename, outRegions != nullptr);
+    ShaderStatus err = Preprocess(&ppState, code, outResult);
+
     if (err != ShaderStatus::Ok) {
         if (outErrorText) {
             *outErrorText = ppState.error;
@@ -1345,14 +1383,66 @@ ShaderStatus ShaderPreprocessor::Preprocess(const std::string &code, const std::
     if (outRegions) {
         *outRegions = ppState.regions[filename];
     }
-    if (outIncludes) {
-        *outIncludes = ppState.includePaths;
+
+    if (outCompletionDefines) {
+        for (const auto &E : m_State->defines) {
+            EditorLanguage::CompletionOption option(E.first, EditorLanguage::CompletionKind::CONSTANT);
+            outCompletionDefines->push_back(option);
+        }
+    }
+
+    if (outCompletionOptions) {
+        switch (ppState.completionType) {
+        case COMPLETION_TYPE_DIRECTIVE: {
+            std::list<std::string> options;
+            GetKeywordList(&options, kWithShaderKeywords, kIgnoreContextKeywords);
+
+            for (const std::string &E : options) {
+                EditorLanguage::CompletionOption option(E, EditorLanguage::CompletionKind::PLAIN_TEXT);
+                outCompletionOptions->push_back(option);
+            }
+
+        } break;
+        case COMPLETION_TYPE_PRAGMA: {
+            std::list<std::string> options;
+            ShaderPreprocessor::GetPragmaList(&options);
+
+            for (const std::string &E : options) {
+                EditorLanguage::CompletionOption option(E, EditorLanguage::CompletionKind::PLAIN_TEXT);
+                outCompletionOptions->push_back(option);
+            }
+
+        } break;
+        case COMPLETION_TYPE_CONDITION: {
+            EditorLanguage::CompletionOption option("defined", EditorLanguage::CompletionKind::PLAIN_TEXT);
+            outCompletionOptions->push_back(option);
+
+        } break;
+        case COMPLETION_TYPE_INCLUDE_PATH: {
+            if (includeCompletionFunc && outCompletionOptions) {
+                includeCompletionFunc(outCompletionOptions);
+            }
+
+        } break;
+        default: {
+        }
+        }
+    }
+
+    // Godot's: outCompletionOptions is not checked here; only code with the editor's cursor sets the flag, and the
+    // editor asks for the options with it (P38).
+    if (m_State->completionShowDefines) {
+        for (const auto &E : m_State->defines) {
+            EditorLanguage::CompletionOption option(E.first, EditorLanguage::CompletionKind::CONSTANT);
+            outCompletionOptions->push_back(option);
+        }
     }
 
     ClearState();
 
     return err;
 }
+#endif // RUNIC_DEVELOPMENT_BUILD
 
 void ShaderPreprocessor::GetKeywordList(std::list<std::string> *outKeywords,
                                         bool includeShaderKeywords, bool ignoreContextKeywords) {

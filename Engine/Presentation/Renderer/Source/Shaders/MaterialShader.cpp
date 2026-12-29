@@ -88,23 +88,12 @@ ShaderStatus TranslateMaterialShader(const MaterialShaderSpec &spec, ShaderCompi
         outTranslation.diagnostic = {spec.source.path, kUnknownLine, "no such shader mode"};
         return ShaderStatus::InvalidParameter;
     }
-    // Godot's Shader::set_code: the preprocessor first (its includes marked for the parser).
+    // Godot's Shader::set_code: the preprocessor first (its includes marked for the parser). When it fails, the code
+    // goes on as written and the shading language reports the error, at the first directive (D85; the editor's
+    // preprocessing, PreprocessForEditor, gives the preprocessor's own message).
     ShaderPreprocessor preprocessor(spec.includes);
-    std::string code;
-    std::string errorText;
-    std::list<ShaderPreprocessor::FilePosition> errorPositions;
-    if (preprocessor.Preprocess(spec.source.code, spec.source.path, code, &errorText, &errorPositions) !=
-        ShaderStatus::Ok) {
-        ShaderDiagnostic diagnostic{spec.source.path, kUnknownLine, errorText};
-        if (!errorPositions.empty()) {
-            diagnostic.line = errorPositions.back().line;
-            if (!errorPositions.back().file.empty()) {
-                diagnostic.file = errorPositions.back().file;
-            }
-        }
-        outTranslation.diagnostic = std::move(diagnostic);
-        return ShaderStatus::ParseError;
-    }
+    std::string code = spec.source.code;
+    preprocessor.Preprocess(spec.source.code, spec.source.path, code);
     // The code says what it is for; a material of another mode does not fit the template.
     const std::string type = ShaderLanguage::GetShaderType(code);
     const auto &types = ShaderTypes::Get().GetTypesList();

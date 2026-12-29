@@ -27,8 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/string/ustring.h; rewritten in
-// Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/string/ustring.h; rewritten in Runic types.
 #pragma once
 
 // The few of Godot's String and char helpers the shader code calls, as functions over std::string
@@ -47,6 +46,10 @@ bool IsDigit(char c);
 bool IsHexDigit(char c);
 bool IsAsciiIdentifierChar(char c);
 
+// Godot's String::size(): the characters and the null that ends them (0 for an empty string). Godot's preprocessor
+// walks its text up to that null, which ends the last line as a line feed ends the others (P39); a std::string reads
+// '\0' at its size().
+int SizeWithTerminator(std::string_view text);
 // The text without the bytes up to and including a space at either end (Godot's strip_edges).
 std::string StripEdges(std::string_view text);
 bool IsValidAsciiIdentifier(std::string_view text);
