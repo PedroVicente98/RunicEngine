@@ -23,7 +23,8 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
    (REN-3): the handles and what a frame does with them; its debug layers and view modes (REN-4).
 8. `Source/Storage/` — textures, materials and meshes on the device (`MaterialStorage.cpp` keeps the shaders,
    materials, samplers and the global and instance shader uniforms, as Godot's does); then `Source/Scene/`: `SceneCull.cpp` (what is
-   visible, the sun's shadow camera), `SceneShaderForwardClustered.cpp` (the scene shader, its variants and pipelines)
+   visible, the sun's shadow camera), `SceneShaderForwardClustered.cpp` (the scene shader, its variants and pipelines,
+   on `Source/Shaders/PipelineHashMapRd.hpp`)
    and `RenderForwardClustered.cpp` (the passes, in the order a frame records them); `Source/Shaders/Scene/` is the
    GLSL they compile.
 9. `Source/Scene/DebugLayerRenderer.cpp` (Core's debug geometry as alpha elements) and `ScreenBlit.cpp` (a target on
@@ -92,6 +93,7 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Shaders/ShaderStrings.hpp`, `.cpp` | `core/string/ustring.h`, `.cpp` (the helpers the shader code calls) |
 | `Source/Shaders/ShaderTemplate.hpp`, `.cpp` | `servers/rendering/renderer_rd/shader_rd.h`, `.cpp` (the stage templates: `_add_stage`, `_build_variant_code`, `_build_variant_stage_sources`) and `glsl_builders.py` (`include_file_in_rd_header`, `build_rd_header`) |
 | `Source/Shaders/ShaderRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/shader_rd.h`, `.cpp`, `servers/rendering/rendering_server_types.h` (`ShaderNativeSourceCode`) |
+| `Source/Shaders/PipelineHashMapRd.hpp` | `servers/rendering/renderer_rd/pipeline_hash_map_rd.h` (since REN-6 checkpoint 1, step 6, part 1) |
 | `Source/Shaders/GlslCompiler.hpp`, `.cpp` | `modules/glslang/register_types.cpp` |
 | `Public/ShaderValue.hpp`, `Source/Shaders/ShaderValue.cpp` | `core/variant/variant.h`, `.cpp`, `variant_op.cpp`, `core/math/transform_2d.h`, `transform_3d.h`, `projection.cpp` (the conversions the storage and the shading language read) |
 | `Source/Shaders/PropertyInfo.hpp` | `core/object/property_info.h` |
@@ -118,7 +120,7 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Scene/TransformInterpolator.hpp`, `.cpp` | `core/math/transform_interpolator.h`, `.cpp` |
 | `Source/Scene/SceneMath.hpp` | `core/math/projection.cpp`, `core/math/vector3.cpp` (the octahedral decoders too), `core/math/basis.cpp` (the axis and angle), `core/math/transform_3d.h` (`xform(AABB)`), `core/math/math_funcs.h` (`lerp`), `core/math/color.h` (`srgb_to_linear`), `servers/rendering/renderer_rd/storage_rd/material_storage.h` |
 | `Source/Scene/SceneCull.hpp`, `.cpp` | `servers/rendering/renderer_scene_cull.cpp`, `servers/rendering/renderer_rd/storage_rd/light_storage.cpp` |
-| `Source/Scene/SceneShaderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp` |
+| `Source/Scene/SceneShaderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h`, `.cpp` (whole since REN-6 checkpoint 1, step 6, part 1) |
 | `Source/Scene/DebugLayerRenderer.hpp`, `.cpp` | `scene/resources/material.cpp` (the code BaseMaterial3D writes for the gizmo and label materials), `scene/resources/immediate_mesh.cpp` (`surface_end`'s packing of a stream); the streams from Core's DebugGeometry are Runic's |
 | `Source/Scene/ScreenBlit.hpp`, `.cpp` | `servers/rendering/renderer_rd/renderer_compositor_rd.cpp` |
 | `Source/Scene/RenderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp`, `storage_rd/render_scene_data_rd.cpp`, `storage_rd/light_storage.cpp`, `effects/tone_mapper.cpp`, `renderer_scene_render_rd.cpp` (`render_buffers_create`) (under `servers/rendering/renderer_rd/`), `servers/rendering/renderer_viewport.cpp` (`_configure_3d_render_buffers`) |

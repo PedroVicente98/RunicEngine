@@ -30,12 +30,16 @@
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp; rewritten in Runic types.
 #include "Scene/SceneShaderForwardClustered.hpp"
 
+#include "Assert.hpp"
 #include "Device/ErrorChecks.hpp"
 #include "Log.hpp"
+#include "Scene/RenderForwardClustered.hpp"
 #include "Shaders/SceneShaderSources.hpp"
-#include "Storage/TextureStorage.hpp"
+#include "Shaders/ShaderStrings.hpp"
 
 #include <format>
+#include <iterator>
+#include <numbers>
 #include <string_view>
 
 namespace Runic::Renderer::Detail {
@@ -44,18 +48,16 @@ namespace {
 
 constexpr std::string_view kErrorArea = "scene shader";
 
-// GPU debug names (tools such as RenderDoc show them).
-constexpr const char *kDefaultTransformsName = "default transforms";
-
 using SL = ShaderLanguage;
+using SceneShader = SceneShaderForwardClustered;
 
 struct NamedText {
     const char *name;
     const char *text;
 };
 
-// SceneShaderForwardClustered::init's identifier actions: Godot's tables, kept as data (one row per
-// built-in, usage or render mode the compiler maps), the named-values rule's data-table case.
+// init's identifier actions: Godot's tables, kept as data (one row per built-in, usage or render mode the compiler
+// maps, in Godot's order), the named-values rule's data-table case.
 constexpr NamedText kRenames[] = {
     {"MODEL_MATRIX", "read_model_matrix"},
     {"MODEL_NORMAL_MATRIX", "model_normal_matrix"},
@@ -66,28 +68,36 @@ constexpr NamedText kRenames[] = {
     {"MODELVIEW_MATRIX", "modelview"},
     {"MODELVIEW_NORMAL_MATRIX", "modelview_normal"},
     {"MAIN_CAM_INV_VIEW_MATRIX", "scene_data.main_cam_inv_view_matrix"},
+
     {"VERTEX", "vertex"},
     {"NORMAL", "normal_highp"},
     {"TANGENT", "tangent"},
     {"BINORMAL", "binormal"},
     {"POSITION", "position"},
     {"UV", "uv_interp"},
+    {"STREAMING_LOD", "streaming_lod"},
     {"UV2", "uv2_interp"},
     {"COLOR", "color_interp"},
     {"POINT_SIZE", "point_size"},
     {"INSTANCE_ID", "INSTANCE_INDEX"},
     {"VERTEX_ID", "VERTEX_INDEX"},
     {"Z_CLIP_SCALE", "z_clip_scale"},
+
     {"ALPHA_SCISSOR_THRESHOLD", "alpha_scissor_threshold"},
     {"ALPHA_HASH_SCALE", "alpha_hash_scale"},
     {"ALPHA_ANTIALIASING_EDGE", "alpha_antialiasing_edge"},
     {"ALPHA_TEXTURE_COORDINATE", "alpha_texture_coordinate"},
+
+    // builtins
+
     {"TIME", "global_time"},
     {"EXPOSURE", "(1.0 / scene_data_block.data.emissive_exposure_normalization)"},
+    // PI, TAU and E are kNumberRenames.
     {"OUTPUT_IS_SRGB", "SHADER_IS_SRGB"},
     {"CLIP_SPACE_FAR", "SHADER_SPACE_FAR"},
     {"IN_SHADOW_PASS", "bool(scene_data_block.data.flags & SCENE_DATA_FLAGS_IN_SHADOW_PASS)"},
     {"VIEWPORT_SIZE", "read_viewport_size"},
+
     {"FRAGCOORD", "gl_FragCoord"},
     {"FRONT_FACING", "gl_FrontFacing"},
     {"NORMAL_MAP", "normal_map"},
@@ -127,16 +137,20 @@ constexpr NamedText kRenames[] = {
     {"CUSTOM2", "custom2_attrib"},
     {"CUSTOM3", "custom3_attrib"},
     {"LIGHT_VERTEX", "light_vertex"},
+
     {"NODE_POSITION_WORLD", "read_model_matrix[3].xyz"},
     {"CAMERA_POSITION_WORLD", "inv_view_matrix[3].xyz"},
     {"CAMERA_DIRECTION_WORLD", "inv_view_matrix[2].xyz"},
     {"CAMERA_VISIBLE_LAYERS", "scene_data.camera_visible_layers"},
     {"NODE_POSITION_VIEW", "(read_view_matrix * read_model_matrix)[3].xyz"},
+
     {"IS_MULTIVIEW", "OUTPUT_IS_MULTIVIEW"},
     {"VIEW_INDEX", "ViewIndex"},
     {"VIEW_MONO_LEFT", "0"},
     {"VIEW_RIGHT", "1"},
     {"EYE_OFFSET", "eye_offset"},
+
+    // for light
     {"VIEW", "view_highp"},
     {"SPECULAR_AMOUNT", "specular_amount_highp"},
     {"LIGHT_COLOR", "light_color_highp"},
@@ -148,7 +162,18 @@ constexpr NamedText kRenames[] = {
     {"ATTENUATION", "attenuation_highp"},
     {"DIFFUSE_LIGHT", "diffuse_light_highp"},
     {"SPECULAR_LIGHT", "specular_light_highp"},
-    {"STREAMING_LOD", "streaming_lod"}, // 4.8
+};
+
+struct NamedNumber {
+    const char *name;
+    double value;
+};
+
+// Godot's PI, TAU and E renames: the constants as String::num writes them (Math::PI, Math::TAU, Math::E).
+constexpr NamedNumber kNumberRenames[] = {
+    {"PI", std::numbers::pi},
+    {"TAU", std::numbers::pi * 2},
+    {"E", std::numbers::e},
 };
 
 constexpr NamedText kUsageDefines[] = {
@@ -182,27 +207,34 @@ constexpr NamedText kUsageDefines[] = {
     {"LIGHT_AREA_DIFFUSE_MULTIPLIER", "#define AREA_LIGHT_CODE_USED\n"},
     {"LIGHT_AREA_SPECULAR_MULTIPLIER", "@LIGHT_AREA_DIFFUSE_MULTIPLIER"},
     {"LIGHT_IS_AREA", "@LIGHT_AREA_DIFFUSE_MULTIPLIER"},
+
     {"ALPHA_SCISSOR_THRESHOLD", "#define ALPHA_SCISSOR_USED\n"},
     {"ALPHA_HASH_SCALE", "#define ALPHA_HASH_USED\n"},
     {"ALPHA_ANTIALIASING_EDGE", "#define ALPHA_ANTIALIASING_EDGE_USED\n"},
     {"ALPHA_TEXTURE_COORDINATE", "@ALPHA_ANTIALIASING_EDGE"},
     {"PREMUL_ALPHA_FACTOR", "#define PREMUL_ALPHA_USED\n"},
+
     {"SSS_STRENGTH", "#define ENABLE_SSS\n"},
     {"SSS_TRANSMITTANCE_DEPTH", "#define ENABLE_TRANSMITTANCE\n"},
     {"BACKLIGHT", "#define LIGHT_BACKLIGHT_USED\n"},
     {"SCREEN_UV", "#define SCREEN_UV_USED\n"},
+
     {"FOG", "#define CUSTOM_FOG_USED\n"},
     {"RADIANCE", "#define CUSTOM_RADIANCE_USED\n"},
     {"IRRADIANCE", "#define CUSTOM_IRRADIANCE_USED\n"},
+
     {"MODEL_MATRIX", "#define MODEL_MATRIX_USED\n"},
+
     {"POINT_SIZE", "#define POINT_SIZE_USED\n"},
     {"POINT_COORD", "#define POINT_COORD_USED\n"},
-    // 4.8: what the texture streaming early-depth rules read.
+
     {"DISCARD", "#define DISCARD_USED\n"},
     {"DEPTH", "#define DEPTH_USED\n"},
+
     {"STREAMING_LOD", "#define STREAMING_LOD_USED\n"},
 };
 
+// The render mode defines up to the stencil modes' (Godot's order).
 constexpr NamedText kRenderModeDefines[] = {
     {"skip_vertex_transform", "#define SKIP_TRANSFORM_USED\n"},
     {"world_vertex_coords", "#define VERTEX_WORLD_COORDS_USED\n"},
@@ -211,31 +243,45 @@ constexpr NamedText kRenderModeDefines[] = {
     {"cull_disabled", "#define DO_SIDE_CHECK\n"},
     {"particle_trails", "#define USE_PARTICLE_TRAILS\n"},
     {"depth_prepass_alpha", "#define USE_OPAQUE_PREPASS\n"},
-    {"diffuse_burley", "#define DIFFUSE_BURLEY\n"},
+
+    {"depth_draw_never", "#define DEPTH_DRAW_NEVER_USED\n"},
+    {"depth_draw_always", "#define DEPTH_DRAW_ALWAYS_USED\n"},
+    {"depth_test_disabled", "#define DEPTH_TEST_DISABLED_USED\n"},
+};
+
+constexpr NamedText kStencilModeDefines[] = {
+    {"write", "#define STENCIL_WRITE_USED\n"},
+    {"write_depth_fail", "#define STENCIL_WRITE_USED\n"},
+};
+
+// Added unless rendering/shading/overrides/force_lambert_over_burley is on.
+constexpr NamedText kDiffuseBurleyDefine = {"diffuse_burley", "#define DIFFUSE_BURLEY\n"};
+
+// The render mode defines from the diffuse modes to shadow_to_opacity and unshaded.
+constexpr NamedText kShadingRenderModeDefines[] = {
     {"diffuse_lambert_wrap", "#define DIFFUSE_LAMBERT_WRAP\n"},
     {"diffuse_toon", "#define DIFFUSE_TOON\n"},
+
     {"sss_mode_skin", "#define SSS_MODE_SKIN\n"},
+
     {"specular_schlick_ggx", "#define SPECULAR_SCHLICK_GGX\n"},
+
     {"specular_toon", "#define SPECULAR_TOON\n"},
     {"specular_disabled", "#define SPECULAR_DISABLED\n"},
     {"shadows_disabled", "#define SHADOWS_DISABLED\n"},
     {"ambient_light_disabled", "#define AMBIENT_LIGHT_DISABLED\n"},
     {"shadow_to_opacity", "#define USE_SHADOW_TO_OPACITY\n"},
     {"unshaded", "#define MODE_UNSHADED\n"},
-    {"vertex_lighting", "#define USE_VERTEX_LIGHTING\n"},
-    {"debug_shadow_splits", "#define DEBUG_DRAW_PSSM_SPLITS\n"},
-    {"fog_disabled", "#define FOG_DISABLED\n"},
-    {"specular_occlusion_disabled", "#define SPECULAR_OCCLUSION_DISABLED\n"},
-    // 4.8.
-    {"depth_draw_never", "#define DEPTH_DRAW_NEVER_USED\n"},
-    {"depth_draw_always", "#define DEPTH_DRAW_ALWAYS_USED\n"},
-    {"depth_test_disabled", "#define DEPTH_TEST_DISABLED_USED\n"},
 };
 
-// 4.8: the stencil modes that write.
-constexpr NamedText kStencilModeDefines[] = {
-    {"write", "#define STENCIL_WRITE_USED\n"},
-    {"write_depth_fail", "#define STENCIL_WRITE_USED\n"},
+// Added unless rendering/shading/overrides/force_vertex_shading is on (then RenderForwardClustered's defines have it).
+constexpr NamedText kVertexLightingDefine = {"vertex_lighting", "#define USE_VERTEX_LIGHTING\n"};
+
+constexpr NamedText kDebugRenderModeDefines[] = {
+    {"debug_shadow_splits", "#define DEBUG_DRAW_PSSM_SPLITS\n"},
+    {"fog_disabled", "#define FOG_DISABLED\n"},
+
+    {"specular_occlusion_disabled", "#define SPECULAR_OCCLUSION_DISABLED\n"},
 };
 
 constexpr std::string_view kTemplatePath = "forward_clustered/scene_forward_clustered.glsl";
@@ -245,76 +291,111 @@ constexpr const char *kBaseUniformString = "material.";
 constexpr const char *kGlobalBufferArrayVariable = "global_shader_uniforms.data";
 constexpr const char *kInstanceUniformIndexVariable = "instances.data[instance_index_interp].instance_uniforms_ofs";
 
-// RenderForwardClustered's constructor: the defines every variant gets, with the project defaults
-// (8 roughness layers, octahedral radiance arrays, specular occlusion on, Burley diffuse).
-constexpr int kRoughnessLayers = 8;
-constexpr int kSdfgiOctahedronSize = 6; // SDFGI::LIGHTPROBE_OCT_SIZE
-constexpr int kMaxDirectionalLights = 8;
-constexpr int kMaxLightmaps = 8;
-// 4.8's project settings, at their defaults: rendering/lights_and_shadows/multi_bounce_occlusion/enabled,
-// rendering/textures/streaming/enabled (the texture streaming module is not ported: REN-6 checkpoint 6) and
-// rendering/driver/depth_prepass/enable.
-constexpr bool kMultiBounceOcclusion = false;
-constexpr bool kTextureStreaming = false;
-constexpr bool kDepthPrepassEnabled = true;
+// The variants: each depth variant twice (without, then with the ubershader), then the 32 color variants, one per
+// combination of the color pass flags (Godot's group by the features each holds). A group is compiled from the start
+// when one of its variants says so.
+constexpr std::uint32_t kUbershaderIterations = 2;
+constexpr const char *kNoDefine = "";
+constexpr const char *kUbershaderDefine = "\n#define UBERSHADER\n";
+constexpr bool kEnabledByDefault = true;
+constexpr bool kNotEnabledByDefault = false;
 
-// The variants Stage A compiles (Godot's SHADER_VERSION_DEPTH_PASS and the color pass without flags).
-constexpr const char *kVariantDefines[SceneShaderForwardClustered::PIPELINE_VERSION_MAX] = {
-    "\n#define MODE_RENDER_DEPTH\n", ""};
-constexpr const char *kVariantNames[SceneShaderForwardClustered::PIPELINE_VERSION_MAX] = {"depth pass", "color pass"};
-constexpr std::size_t kColorAttachment = 0; // the color pass's first attachment: color and diffuse
-
-// The specialization constants' ids (scene_forward_clustered.glsl).
-constexpr std::uint32_t kPacked0ConstantId = 0;
-constexpr std::uint32_t kPacked1ConstantId = 1;
-constexpr std::uint32_t kEmulatePointSizeConstantId = 2;
-constexpr std::uint32_t kNoPointSizeEmulation = 0;
-
-constexpr std::uint32_t kDefaultTransformsBytes = 256; // default_vec4_xform_buffer
-
-// set_code's render modes and stencil modes: Godot's AlphaAntialiasing, StencilFlags and StencilCompare values.
-enum : int { kAlphaAntialiasingOff, kAlphaToCoverage, kAlphaToCoverageAndOne };
-enum : int { kStencilRead = 1, kStencilWrite = 2, kStencilWriteDepthFail = 4 };
-enum : int {
-    kStencilLess,
-    kStencilEqual,
-    kStencilLessOrEqual,
-    kStencilGreater,
-    kStencilNotEqual,
-    kStencilGreaterOrEqual,
-    kStencilAlways
+struct DepthVariant {
+    SceneShader::ShaderGroup group;
+    const char *defines;
+    bool defaultEnabled;
 };
-// A render mode that sets an int flag (depth_test_disabled, depth_test_inverted).
+
+constexpr DepthVariant kDepthVariants[] = {
+    {SceneShader::SHADER_GROUP_BASE, "\n#define MODE_RENDER_DEPTH\n", kEnabledByDefault}, // SHADER_VERSION_DEPTH_PASS
+    {SceneShader::SHADER_GROUP_BASE, "\n#define MODE_RENDER_DEPTH\n#define MODE_DUAL_PARABOLOID\n",
+     kEnabledByDefault}, // SHADER_VERSION_DEPTH_PASS_DP
+    {SceneShader::SHADER_GROUP_BASE, "\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_NORMAL_ROUGHNESS\n",
+     kEnabledByDefault}, // SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS
+    {SceneShader::SHADER_GROUP_ADVANCED,
+     "\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_NORMAL_ROUGHNESS\n#define MODE_RENDER_VOXEL_GI\n",
+     kNotEnabledByDefault}, // SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI
+    {SceneShader::SHADER_GROUP_MULTIVIEW, "\n#define USE_MULTIVIEW\n#define MODE_RENDER_DEPTH\n",
+     kNotEnabledByDefault}, // SHADER_VERSION_DEPTH_PASS_MULTIVIEW
+    {SceneShader::SHADER_GROUP_MULTIVIEW,
+     "\n#define USE_MULTIVIEW\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_NORMAL_ROUGHNESS\n",
+     kNotEnabledByDefault}, // SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_MULTIVIEW
+    {SceneShader::SHADER_GROUP_ADVANCED_MULTIVIEW,
+     "\n#define USE_MULTIVIEW\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_NORMAL_ROUGHNESS\n#define "
+     "MODE_RENDER_VOXEL_GI\n",
+     kNotEnabledByDefault}, // SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI_MULTIVIEW
+    {SceneShader::SHADER_GROUP_ADVANCED, "\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_MATERIAL\n",
+     kNotEnabledByDefault}, // SHADER_VERSION_DEPTH_PASS_WITH_MATERIAL
+    {SceneShader::SHADER_GROUP_ADVANCED, "\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_SDF\n",
+     kNotEnabledByDefault}, // SHADER_VERSION_DEPTH_PASS_WITH_SDF
+};
+static_assert(std::size(kDepthVariants) == SceneShader::ShaderVersion::SHADER_VERSION_COLOR_PASS,
+              "a depth variant per ShaderVersion before the color pass");
+
+constexpr const char *kColorPassFlagDefines[] = {
+    kUbershaderDefine,                    // SHADER_COLOR_PASS_FLAG_UBERSHADER
+    "\n#define MODE_SEPARATE_SPECULAR\n", // SHADER_COLOR_PASS_FLAG_SEPARATE_SPECULAR
+    "\n#define USE_LIGHTMAP\n",           // SHADER_COLOR_PASS_FLAG_LIGHTMAP
+    "\n#define USE_MULTIVIEW\n",          // SHADER_COLOR_PASS_FLAG_MULTIVIEW
+    "\n#define MOTION_VECTORS\n",         // SHADER_COLOR_PASS_FLAG_MOTION_VECTORS
+};
+
+// Set 1's binding 2, the instances (scene_forward_clustered_inc.glsl's InstanceDataBuffer): a dynamic storage buffer.
+constexpr std::uint32_t kInstanceDataBinding = 2;
+
+// set_code: a render mode that turns on an int flag (depth_test_disabled, depth_test_inverted), and no stencil_mode
+// reference (the stencil is off).
 constexpr int kSet = 1;
-// No stencil_mode reference: the stencil is off.
 constexpr int kNoStencilReference = -1;
 // The materials' versions are not embedded shaders (Godot's version_create(false)).
 constexpr bool kNotEmbedded = false;
+
+// _get_shader_version: the depth variants without the ubershader start at 0, and a color variant with no flags.
+constexpr std::uint32_t kNoUbershaderBase = 0;
+constexpr int kNoShaderFlags = 0;
+// get_vertex_input_mask: 0 is a mask not asked for yet (a variant reads at least one input).
+constexpr std::uint64_t kInputMaskNotCached = 0;
+// get_cull_mode_from_cull_variant's columns: RenderingServer's CullMode values.
+constexpr std::size_t kServerCullModeCount = RSE::CULL_MODE_BACK + 1;
+
+// _create_pipeline: the color pass's attachments (color and diffuse, separate specular, motion vectors), the depth
+// passes' normal and roughness (and voxel GI) attachments, the material pass's five, the stencil masks and the
+// specialization constants' ids (scene_forward_clustered.glsl).
+constexpr std::uint32_t kColorPassAttachments = 3;
+constexpr std::uint32_t kNormalRoughnessAttachments = 1;
+constexpr std::uint32_t kNormalRoughnessVoxelGiAttachments = 2;
+constexpr std::uint32_t kMaterialPassAttachments = 5;
+constexpr std::uint32_t kStencilMask = 255;
+constexpr std::uint32_t kNoStencilBits = 0;
+constexpr std::uint32_t kPacked0ConstantId = 0;
+constexpr std::uint32_t kPacked1ConstantId = 1;
+constexpr std::uint32_t kEmulatePointSizeConstantId = 2;
+
 // update_parameters reads the uniform set's layout from the version's first variant.
 constexpr int kFirstVariant = 0;
 constexpr bool kUseLinearColor = true;
 constexpr bool kIs3dMaterial = true;
+
+// init's default color pass shader: no color pass flags, no ubershader.
+constexpr std::uint32_t kNoColorPassFlags = 0;
+constexpr bool kNotUbershader = false;
+
+constexpr std::uint32_t kDefaultBufferBytes = 256; // default_vec4_xform_buffer, default_material_feedback_buffer
 constexpr std::uint32_t kTransformsBinding = 0;
 
-// Godot's default 3D material (Forward+).
-// Godot's overdraw material: a relatively low opacity so that more layers of overlapping objects can
-// be told apart.
-constexpr std::string_view kOverdrawShaderPath = "engine:overdraw_material.gdshader";
-constexpr std::string_view kOverdrawShaderCode = R"(
-// 3D editor Overdraw debug draw mode shader (Forward+).
+// GPU debug names (tools such as RenderDoc show them).
+constexpr const char *kDefaultTransformsName = "default transforms";
+constexpr const char *kDefaultMaterialFeedbackName = "default material feedback";
+constexpr const char *kShadowSamplerName = "shadow sampler";
 
-shader_type spatial;
-
-render_mode blend_add, unshaded, fog_disabled;
-
-void fragment() {
-	ALBEDO = vec3(0.4, 0.8, 0.8);
-	ALPHA = 0.1;
-}
-)";
+// The paths the shaders' diagnostics name (Runic: Godot gives these shaders none).
 constexpr std::string_view kDefaultShaderPath = "engine:default_material.gdshader";
+constexpr std::string_view kOverdrawShaderPath = "engine:overdraw_material.gdshader";
+constexpr std::string_view kDebugShadowSplitsShaderPath = "engine:debug_shadow_splits_material.gdshader";
+
 constexpr std::string_view kDefaultShaderCode = R"(
 // Default 3D material shader (Forward+).
+
 shader_type spatial;
 
 void vertex() {
@@ -328,26 +409,30 @@ void fragment() {
 }
 )";
 
-std::string GeneralDefines() {
-    std::string defines;
-    defines += std::format("\n#define MAX_ROUGHNESS_LOD {}.0\n", kRoughnessLayers - 1);
-    defines += "\n#define USE_RADIANCE_OCTMAP_ARRAY \n";
-    defines += std::format("\n#define SDFGI_OCT_SIZE {}\n", kSdfgiOctahedronSize);
-    defines += std::format("\n#define MAX_DIRECTIONAL_LIGHT_DATA_STRUCTS {}\n", kMaxDirectionalLights);
-    if (kMultiBounceOcclusion) {
-        defines += "\n#define MULTI_BOUNCE_OCCLUSION_ENABLED\n";
-    }
-    if (kTextureStreaming) {
-        defines += "\n#define TEXTURE_STREAMING\n";
-        if (kDepthPrepassEnabled) {
-            defines += "\n#define TEXTURE_STREAMING_DEPTH_PREPASS\n";
-        }
-    }
-    defines += std::format("\n#define MAX_LIGHTMAP_TEXTURES {}\n", kMaxLightmaps);
-    defines += std::format("\n#define MAX_LIGHTMAPS {}\n", kMaxLightmaps);
-    defines += std::format("\n#define MATERIAL_UNIFORM_SET {}\n", SceneShaderForwardClustered::kMaterialUniformSet);
-    return defines;
+constexpr std::string_view kOverdrawShaderCode = R"(
+// 3D editor Overdraw debug draw mode shader (Forward+).
+
+shader_type spatial;
+
+render_mode blend_add, unshaded, fog_disabled;
+
+void fragment() {
+	ALBEDO = vec3(0.4, 0.8, 0.8);
+	ALPHA = 0.1;
 }
+)";
+
+constexpr std::string_view kDebugShadowSplitsShaderCode = R"(
+// 3D debug shadow splits mode shader (Forward+).
+
+shader_type spatial;
+
+render_mode debug_shadow_splits, fog_disabled;
+
+void fragment() {
+	ALBEDO = vec3(1.0, 1.0, 1.0);
+}
+)";
 
 std::string DiagnosticText(const ShaderDiagnostic &diagnostic) {
     return std::format("{}:{}: {}", diagnostic.file, diagnostic.line, diagnostic.message);
@@ -373,9 +458,9 @@ void SceneShaderForwardClustered::ShaderData::SetCode(const std::string &inCode)
     ShaderCompiler::GeneratedCode genCode;
 
     blendMode = BLEND_MODE_MIX;
-    depthTestDisabled = 0;
-    depthTestInverted = 0;
-    alphaAntialiasingMode = kAlphaAntialiasingOff;
+    depthTestDisabledi = 0;
+    depthTestInvertedi = 0;
+    alphaAntialiasingMode = ALPHA_ANTIALIASING_OFF;
     int cullModei = RSE::CULL_MODE_BACK;
 
     usesPointSize = false;
@@ -409,7 +494,7 @@ void SceneShaderForwardClustered::ShaderData::SetCode(const std::string &inCode)
     int stencilReadi = 0;
     int stencilWritei = 0;
     int stencilWriteDepthFaili = 0;
-    int stencilComparei = kStencilAlways;
+    int stencilComparei = STENCIL_COMPARE_ALWAYS;
     int stencilReferencei = kNoStencilReference;
 
     ShaderCompiler::IdentifierActions actions;
@@ -417,24 +502,28 @@ void SceneShaderForwardClustered::ShaderData::SetCode(const std::string &inCode)
     actions.entryPointStages["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
     actions.entryPointStages["light"] = ShaderCompiler::STAGE_FRAGMENT;
 
-    // The render modes, usages and writes Stage A reads (Godot's whole list comes with step 6).
     actions.renderModeValues = {
         {"blend_add", {&blendMode, BLEND_MODE_ADD}},
         {"blend_mix", {&blendMode, BLEND_MODE_MIX}},
         {"blend_sub", {&blendMode, BLEND_MODE_SUB}},
         {"blend_mul", {&blendMode, BLEND_MODE_MUL}},
         {"blend_premul_alpha", {&blendMode, BLEND_MODE_PREMULTIPLIED_ALPHA}},
-        {"alpha_to_coverage", {&alphaAntialiasingMode, kAlphaToCoverage}},
-        {"alpha_to_coverage_and_one", {&alphaAntialiasingMode, kAlphaToCoverageAndOne}},
+
+        {"alpha_to_coverage", {&alphaAntialiasingMode, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE}},
+        {"alpha_to_coverage_and_one", {&alphaAntialiasingMode, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE}},
+
         {"depth_draw_never", {&depthDrawi, DEPTH_DRAW_DISABLED}},
         {"depth_draw_opaque", {&depthDrawi, DEPTH_DRAW_OPAQUE}},
         {"depth_draw_always", {&depthDrawi, DEPTH_DRAW_ALWAYS}},
-        {"depth_test_disabled", {&depthTestDisabled, kSet}},
-        {"depth_test_inverted", {&depthTestInverted, kSet}},
+
+        {"depth_test_disabled", {&depthTestDisabledi, kSet}},
+        {"depth_test_inverted", {&depthTestInvertedi, kSet}},
+
         {"cull_disabled", {&cullModei, RSE::CULL_MODE_DISABLED}},
         {"cull_front", {&cullModei, RSE::CULL_MODE_FRONT}},
         {"cull_back", {&cullModei, RSE::CULL_MODE_BACK}},
     };
+
     actions.renderModeFlags = {
         {"unshaded", &unshaded},
         {"wireframe", &wireframe},
@@ -442,27 +531,33 @@ void SceneShaderForwardClustered::ShaderData::SetCode(const std::string &inCode)
         {"world_vertex_coords", &usesWorldCoordinates},
         {"depth_prepass_alpha", &usesDepthPrepassAlpha},
     };
+
     actions.usageFlagPointers = {
         {"ALPHA", &usesAlpha},
         {"ALPHA_SCISSOR_THRESHOLD", &usesAlphaClip},
         {"ALPHA_HASH_SCALE", &usesAlphaClip},
         {"ALPHA_ANTIALIASING_EDGE", &usesAlphaAntialiasing},
         {"ALPHA_TEXTURE_COORDINATE", &usesAlphaAntialiasing},
+
         {"SSS_STRENGTH", &usesSss},
         {"SSS_TRANSMITTANCE_DEPTH", &usesTransmittance},
+
         {"DISCARD", &usesDiscard},
         {"TIME", &usesTime},
         {"ROUGHNESS", &usesRoughness},
         {"NORMAL", &usesNormal},
         {"NORMAL_MAP", &usesNormalMap},
         {"BENT_NORMAL_MAP", &usesBentNormalMap},
+
         {"POINT_SIZE", &usesPointSize},
         {"POINT_COORD", &usesPointSize},
+
         {"TANGENT", &usesTangent},
         {"BINORMAL", &usesTangent},
         {"ANISOTROPY", &usesTangent},
         {"ANISOTROPY_FLOW", &usesTangent},
     };
+
     actions.writeFlagPointers = {
         {"MODELVIEW_MATRIX", &writesModelviewOrProjection},
         {"PROJECTION_MATRIX", &writesModelviewOrProjection},
@@ -472,18 +567,21 @@ void SceneShaderForwardClustered::ShaderData::SetCode(const std::string &inCode)
         {"BINORMAL", &writesTangent},
         {"Z_CLIP_SCALE", &usesZClipScale},
     };
+
     actions.stencilModeValues = {
-        {"read", {&stencilReadi, kStencilRead}},
-        {"write", {&stencilWritei, kStencilWrite}},
-        {"write_depth_fail", {&stencilWriteDepthFaili, kStencilWriteDepthFail}},
-        {"compare_less", {&stencilComparei, kStencilLess}},
-        {"compare_equal", {&stencilComparei, kStencilEqual}},
-        {"compare_less_or_equal", {&stencilComparei, kStencilLessOrEqual}},
-        {"compare_greater", {&stencilComparei, kStencilGreater}},
-        {"compare_not_equal", {&stencilComparei, kStencilNotEqual}},
-        {"compare_greater_or_equal", {&stencilComparei, kStencilGreaterOrEqual}},
-        {"compare_always", {&stencilComparei, kStencilAlways}},
+        {"read", {&stencilReadi, STENCIL_FLAG_READ}},
+        {"write", {&stencilWritei, STENCIL_FLAG_WRITE}},
+        {"write_depth_fail", {&stencilWriteDepthFaili, STENCIL_FLAG_WRITE_DEPTH_FAIL}},
+
+        {"compare_less", {&stencilComparei, STENCIL_COMPARE_LESS}},
+        {"compare_equal", {&stencilComparei, STENCIL_COMPARE_EQUAL}},
+        {"compare_less_or_equal", {&stencilComparei, STENCIL_COMPARE_LESS_OR_EQUAL}},
+        {"compare_greater", {&stencilComparei, STENCIL_COMPARE_GREATER}},
+        {"compare_not_equal", {&stencilComparei, STENCIL_COMPARE_NOT_EQUAL}},
+        {"compare_greater_or_equal", {&stencilComparei, STENCIL_COMPARE_GREATER_OR_EQUAL}},
+        {"compare_always", {&stencilComparei, STENCIL_COMPARE_ALWAYS}},
     };
+
     actions.stencilReference = &stencilReferencei;
 
     actions.uniforms = &uniforms;
@@ -491,26 +589,26 @@ void SceneShaderForwardClustered::ShaderData::SetCode(const std::string &inCode)
     ShaderStatus err = ShaderStatus::Ok;
     {
         std::lock_guard lock(sceneShader.m_SingletonMutex);
-        err = sceneShader.m_Compiler.Compile(SHADER_SPATIAL, code, &actions, path, genCode);
-        diagnostic = sceneShader.m_Compiler.GetDiagnostic();
+        err = sceneShader.compiler.Compile(SHADER_SPATIAL, code, &actions, path, genCode);
+        diagnostic = sceneShader.compiler.GetDiagnostic();
     }
 
     if (err != ShaderStatus::Ok) {
         if (version.IsValid()) {
-            sceneShader.m_Shader->VersionFree(version);
+            sceneShader.shader->VersionFree(version);
             version = Core::Rid();
         }
         RUNIC_ERR_FAIL_MSG("Shader compilation failed.");
     }
 
     if (version.IsNull()) {
-        version = sceneShader.m_Shader->VersionCreate(kNotEmbedded);
+        version = sceneShader.shader->VersionCreate(kNotEmbedded);
     }
 
     depthDraw = DepthDraw(depthDrawi);
-    if (depthTestDisabled) {
+    if (depthTestDisabledi) {
         depthTest = DEPTH_TEST_DISABLED;
-    } else if (depthTestInverted) {
+    } else if (depthTestInvertedi) {
         depthTest = DEPTH_TEST_ENABLED_INVERTED;
     } else {
         depthTest = DEPTH_TEST_ENABLED;
@@ -528,9 +626,9 @@ void SceneShaderForwardClustered::ShaderData::SetCode(const std::string &inCode)
     usesTangent |= usesBentNormalMap;
 
     stencilEnabled = stencilReferencei != kNoStencilReference;
-    stencilFlags = stencilReadi | stencilWritei | stencilWriteDepthFaili;
-    stencilCompare = stencilComparei;
-    stencilReference = stencilReferencei;
+    stencilFlags = static_cast<std::uint32_t>(stencilReadi | stencilWritei | stencilWriteDepthFaili);
+    stencilCompare = StencilCompare(stencilComparei);
+    stencilReference = static_cast<std::uint32_t>(stencilReferencei);
 
 #if 0
     RUNIC_LOG_INFO("RUNIC: scene shader: **compiling shader:");
@@ -548,18 +646,18 @@ void SceneShaderForwardClustered::ShaderData::SetCode(const std::string &inCode)
     RUNIC_LOG_INFO("RUNIC: scene shader: \n**fragment_globals:\n{}",
                    genCode.stageGlobals[ShaderCompiler::STAGE_FRAGMENT]);
 #endif
-    sceneShader.m_Shader->VersionSetCode(version, genCode.code, genCode.uniforms,
-                                         genCode.stageGlobals[ShaderCompiler::STAGE_VERTEX],
-                                         genCode.stageGlobals[ShaderCompiler::STAGE_FRAGMENT], genCode.defines);
+    sceneShader.shader->VersionSetCode(version, genCode.code, genCode.uniforms,
+                                       genCode.stageGlobals[ShaderCompiler::STAGE_VERTEX],
+                                       genCode.stageGlobals[ShaderCompiler::STAGE_FRAGMENT], genCode.defines);
 
     uboSize = genCode.uniformTotalSize;
     uboOffsets = genCode.uniformOffsets;
     textureUniforms = genCode.textureUniforms;
 
-    ClearPipelines();
+    pipelineHashMap.ClearPipelines();
 
     // If any form of Alpha Antialiasing is enabled, set the blend mode to alpha to coverage.
-    if (alphaAntialiasingMode != kAlphaAntialiasingOff) {
+    if (alphaAntialiasingMode != ALPHA_ANTIALIASING_OFF) {
         blendMode = BLEND_MODE_ALPHA_TO_COVERAGE;
     }
 
@@ -581,7 +679,7 @@ bool SceneShaderForwardClustered::ShaderData::CastsShadows() const {
 
 ShaderNativeSourceCode SceneShaderForwardClustered::ShaderData::GetNativeSourceCode() const {
     if (version.IsValid()) {
-        return sceneShader.m_Shader->VersionGetNativeSourceCode(version);
+        return sceneShader.shader->VersionGetNativeSourceCode(version);
     } else {
         return ShaderNativeSourceCode();
     }
@@ -589,148 +687,322 @@ ShaderNativeSourceCode SceneShaderForwardClustered::ShaderData::GetNativeSourceC
 
 std::pair<ShaderRd *, Core::Rid> SceneShaderForwardClustered::ShaderData::GetNativeShaderAndVersion() const {
     if (version.IsValid()) {
-        return {sceneShader.m_Shader.get(), version};
+        return {sceneShader.shader.get(), version};
     } else {
         return {};
     }
 }
 
+std::uint16_t SceneShaderForwardClustered::ShaderData::GetShaderVersion(PipelineVersion pipelineVersion,
+                                                                        std::uint32_t colorPassFlags,
+                                                                        bool ubershader) const {
+    const std::uint32_t ubershaderBase = ubershader ? ShaderVersion::SHADER_VERSION_COLOR_PASS : kNoUbershaderBase;
+    switch (pipelineVersion) {
+    case PIPELINE_VERSION_DEPTH_PASS:
+        return std::uint16_t(ShaderVersion::SHADER_VERSION_DEPTH_PASS + ubershaderBase);
+    case PIPELINE_VERSION_DEPTH_PASS_DP:
+        return std::uint16_t(ShaderVersion::SHADER_VERSION_DEPTH_PASS_DP + ubershaderBase);
+    case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS:
+        return std::uint16_t(ShaderVersion::SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS + ubershaderBase);
+    case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI:
+        return std::uint16_t(ShaderVersion::SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI +
+                             ubershaderBase);
+    case PIPELINE_VERSION_DEPTH_PASS_MULTIVIEW:
+        return std::uint16_t(ShaderVersion::SHADER_VERSION_DEPTH_PASS_MULTIVIEW + ubershaderBase);
+    case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_MULTIVIEW:
+        return std::uint16_t(ShaderVersion::SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_MULTIVIEW +
+                             ubershaderBase);
+    case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI_MULTIVIEW:
+        return std::uint16_t(ShaderVersion::SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI_MULTIVIEW +
+                             ubershaderBase);
+    case PIPELINE_VERSION_DEPTH_PASS_WITH_MATERIAL:
+        return std::uint16_t(ShaderVersion::SHADER_VERSION_DEPTH_PASS_WITH_MATERIAL + ubershaderBase);
+    case PIPELINE_VERSION_DEPTH_PASS_WITH_SDF:
+        return std::uint16_t(ShaderVersion::SHADER_VERSION_DEPTH_PASS_WITH_SDF + ubershaderBase);
+    case PIPELINE_VERSION_COLOR_PASS: {
+        int shaderFlags = kNoShaderFlags;
+
+        if (ubershader) {
+            shaderFlags |= SHADER_COLOR_PASS_FLAG_UBERSHADER;
+        }
+
+        if (colorPassFlags & PIPELINE_COLOR_PASS_FLAG_SEPARATE_SPECULAR) {
+            shaderFlags |= SHADER_COLOR_PASS_FLAG_SEPARATE_SPECULAR;
+        }
+
+        if (colorPassFlags & PIPELINE_COLOR_PASS_FLAG_MOTION_VECTORS) {
+            shaderFlags |= SHADER_COLOR_PASS_FLAG_MOTION_VECTORS;
+        }
+
+        if (colorPassFlags & PIPELINE_COLOR_PASS_FLAG_LIGHTMAP) {
+            shaderFlags |= SHADER_COLOR_PASS_FLAG_LIGHTMAP;
+        }
+
+        if (colorPassFlags & PIPELINE_COLOR_PASS_FLAG_MULTIVIEW) {
+            shaderFlags |= SHADER_COLOR_PASS_FLAG_MULTIVIEW;
+        }
+
+        return std::uint16_t(ShaderVersion::SHADER_VERSION_COLOR_PASS * 2 + shaderFlags);
+    } break;
+    default: {
+        RUNIC_ASSERT_MSG(false, "Unknown pipeline version.");
+        return ShaderVersion::SHADER_VERSION_DEPTH_PASS;
+    } break;
+    }
+}
+
+void SceneShaderForwardClustered::ShaderData::CreatePipeline(PipelineKey pipelineKey) {
+    if constexpr (kPrintPipelineCompilationKeys) {
+        RUNIC_LOG_INFO("RUNIC: scene shader: HASH: {} VERSION: {} VERTEX: {} FRAMEBUFFER: {} CULL: {} PRIMITIVE: {} "
+                       "VERSION: {} PASS FLAGS: {} SPEC PACKED #0: {} WIREFRAME: {}",
+                       pipelineKey.Hash(), version.GetId(), pipelineKey.vertexFormatId, pipelineKey.framebufferFormatId,
+                       static_cast<int>(pipelineKey.cullMode), static_cast<int>(pipelineKey.primitiveType),
+                       static_cast<int>(pipelineKey.version), pipelineKey.colorPassFlags,
+                       pipelineKey.shaderSpecialization.packed0, pipelineKey.wireframe);
+    }
+
+    // Color pass -> attachment 0: Color/Diffuse, attachment 1: Separate Specular, attachment 2: Motion Vectors
+    const PipelineColorBlendState::Attachment blendAttachment = BlendModeToBlendAttachment(BlendMode(blendMode));
+    PipelineColorBlendState blendStateColorBlend;
+    blendStateColorBlend.attachments = {blendAttachment, PipelineColorBlendState::Attachment(),
+                                        PipelineColorBlendState::Attachment()};
+    const PipelineColorBlendState blendStateColorOpaque =
+        PipelineColorBlendState::CreateDisabled(kColorPassAttachments);
+    const PipelineColorBlendState blendStateDepthNormalRoughness =
+        PipelineColorBlendState::CreateDisabled(kNormalRoughnessAttachments);
+    const PipelineColorBlendState blendStateDepthNormalRoughnessGiprobe =
+        PipelineColorBlendState::CreateDisabled(kNormalRoughnessVoxelGiAttachments);
+
+    PipelineDepthStencilState depthStencilState;
+
+    if (depthTest != DEPTH_TEST_DISABLED) {
+        depthStencilState.enableDepthTest = true;
+        depthStencilState.enableDepthWrite = depthDraw != DEPTH_DRAW_DISABLED ? true : false;
+        depthStencilState.depthCompareOperator = CompareOp::GreaterOrEqual;
+
+        if (depthTest == DEPTH_TEST_ENABLED_INVERTED) {
+            depthStencilState.depthCompareOperator = CompareOp::Less;
+        }
+    }
+
+    const bool useStencil = stencilEnabled && pipelineKey.version == PIPELINE_VERSION_COLOR_PASS;
+    depthStencilState.enableStencil = useStencil;
+    if (useStencil) {
+        static constexpr CompareOp kStencilCompareRdTable[STENCIL_COMPARE_MAX] = {
+            CompareOp::Less,     CompareOp::Equal,          CompareOp::LessOrEqual, CompareOp::Greater,
+            CompareOp::NotEqual, CompareOp::GreaterOrEqual, CompareOp::Always,
+        };
+
+        const std::uint32_t stencilMask = kStencilMask;
+
+        PipelineDepthStencilState::StencilOperationState op;
+        op.fail = StencilOp::Keep;
+        op.pass = StencilOp::Keep;
+        op.depthFail = StencilOp::Keep;
+        op.compare = kStencilCompareRdTable[stencilCompare];
+        op.compareMask = kNoStencilBits;
+        op.writeMask = kNoStencilBits;
+        op.reference = stencilReference;
+
+        if (stencilFlags & STENCIL_FLAG_READ) {
+            op.compareMask = stencilMask;
+        }
+
+        if (stencilFlags & STENCIL_FLAG_WRITE) {
+            op.pass = StencilOp::Replace;
+            op.writeMask = stencilMask;
+        }
+
+        if (stencilFlags & STENCIL_FLAG_WRITE_DEPTH_FAIL) {
+            op.depthFail = StencilOp::Replace;
+            op.writeMask = stencilMask;
+        }
+
+        depthStencilState.frontOp = op;
+        depthStencilState.backOp = op;
+    }
+
+    const bool depthPrePassEnabled = sceneShader.depthPrepassEnabled;
+
+    const PrimitiveTopology primitiveRdTable[RSE::PRIMITIVE_MAX] = {
+        PrimitiveTopology::Points,    PrimitiveTopology::Lines,         PrimitiveTopology::LineStrip,
+        PrimitiveTopology::Triangles, PrimitiveTopology::TriangleStrip,
+    };
+
+    const bool emulatePointSizeFlag = usesPointSize && sceneShader.emulatePointSize;
+
+    PrimitiveTopology primitiveRd;
+    if (usesPointSize) {
+        primitiveRd = emulatePointSizeFlag ? PrimitiveTopology::Triangles : PrimitiveTopology::Points;
+    } else {
+        primitiveRd = primitiveRdTable[pipelineKey.primitiveType];
+    }
+
+    PipelineRasterizationState rasterState;
+    rasterState.cullMode = pipelineKey.cullMode;
+    rasterState.wireframe = wireframe || pipelineKey.wireframe;
+
+    PipelineMultisampleState multisampleState;
+    multisampleState.sampleCount =
+        sceneShader.m_Device.FramebufferFormatGetTextureSamples(pipelineKey.framebufferFormatId, kFirstPass);
+
+    PipelineColorBlendState blendState;
+    if (pipelineKey.version == PIPELINE_VERSION_COLOR_PASS) {
+        if (pipelineKey.colorPassFlags & PIPELINE_COLOR_PASS_FLAG_TRANSPARENT) {
+            if (alphaAntialiasingMode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE) {
+                multisampleState.enableAlphaToCoverage = true;
+            } else if (alphaAntialiasingMode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE) {
+                multisampleState.enableAlphaToCoverage = true;
+                multisampleState.enableAlphaToOne = true;
+            }
+
+            blendState = blendStateColorBlend;
+
+            if (depthDraw == DEPTH_DRAW_OPAQUE) {
+                depthStencilState.enableDepthWrite = false; // alpha does not draw depth
+            }
+        } else {
+            blendState = blendStateColorOpaque;
+
+            if (depthPrePassEnabled) {
+                // We already have a depth from the depth pre-pass, there is no need to write it again.
+                // In addition we can use COMPARE_OP_EQUAL instead of COMPARE_OP_LESS_OR_EQUAL.
+                // This way we can use the early depth test to discard transparent fragments before the fragment
+                // shader even starts.
+                depthStencilState.depthCompareOperator = CompareOp::Equal;
+                depthStencilState.enableDepthWrite = false;
+            }
+        }
+    } else {
+        switch (pipelineKey.version) {
+        case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS:
+        case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_MULTIVIEW:
+            blendState = blendStateDepthNormalRoughness;
+            break;
+        case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI:
+        case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI_MULTIVIEW:
+            blendState = blendStateDepthNormalRoughnessGiprobe;
+            break;
+        case PIPELINE_VERSION_DEPTH_PASS_WITH_MATERIAL:
+            // Writes to normal and roughness in opaque way.
+            blendState = PipelineColorBlendState::CreateDisabled(kMaterialPassAttachments);
+            break;
+        case PIPELINE_VERSION_DEPTH_PASS:
+        case PIPELINE_VERSION_DEPTH_PASS_DP:
+        case PIPELINE_VERSION_DEPTH_PASS_MULTIVIEW:
+        case PIPELINE_VERSION_DEPTH_PASS_WITH_SDF:
+        default:
+            break;
+        }
+    }
+
+    // Convert the specialization from the key to pipeline specialization constants.
+    std::vector<PipelineSpecializationConstant> specializationConstants;
+    PipelineSpecializationConstant sc;
+    sc.constantId = kPacked0ConstantId;
+    sc.intValue = pipelineKey.shaderSpecialization.packed0;
+    sc.type = SpecializationConstantType::Int;
+    specializationConstants.push_back(sc);
+
+    sc.constantId = kPacked1ConstantId;
+    sc.intValue = pipelineKey.shaderSpecialization.packed1;
+    sc.type = SpecializationConstantType::Int;
+    specializationConstants.push_back(sc);
+
+    sc = {}; // Sanitize value bits. "bool_value" only assigns 8 bits and keeps the remaining bits intact.
+    sc.constantId = kEmulatePointSizeConstantId;
+    sc.intValue = emulatePointSizeFlag; // Godot's bool_value
+    sc.type = SpecializationConstantType::Bool;
+    specializationConstants.push_back(sc);
+
+    const ShaderId shaderRid =
+        GetShaderVariant(pipelineKey.version, pipelineKey.colorPassFlags, pipelineKey.ubershader);
+    RUNIC_ERR_FAIL_COND(shaderRid.IsNull());
+
+    const RenderPipelineId pipeline = sceneShader.m_Device.RenderPipelineCreate(
+        shaderRid, pipelineKey.framebufferFormatId, pipelineKey.vertexFormatId, primitiveRd, rasterState,
+        multisampleState, depthStencilState, blendState, PipelineDynamicState::None, kFirstPass,
+        specializationConstants);
+    RUNIC_ERR_FAIL_COND(pipeline.IsNull());
+
+    pipelineHashMap.AddCompiledPipeline(pipelineKey.Hash(), pipeline);
+}
+
+CullMode SceneShaderForwardClustered::ShaderData::GetCullModeFromCullVariant(CullVariant cullVariant) {
+    const CullMode cullModeRdTable[CULL_VARIANT_MAX][kServerCullModeCount] = {
+        {CullMode::None, CullMode::Front, CullMode::Back},
+        {CullMode::None, CullMode::Back, CullMode::Front},
+        {CullMode::None, CullMode::None, CullMode::None}};
+
+    return cullModeRdTable[cullVariant][cullMode];
+}
+
+ShaderId SceneShaderForwardClustered::ShaderData::GetShaderVariantInternal(std::uint16_t shaderVersion) const {
+    if (version.IsValid()) {
+        return sceneShader.shader->VersionGetShader(version, shaderVersion);
+    } else {
+        return ShaderId();
+    }
+}
+
+void SceneShaderForwardClustered::ShaderData::ClearVertexInputMaskCache() {
+    for (std::uint32_t i = 0; i < VERTEX_INPUT_MASKS_SIZE; i++) {
+        vertexInputMasks[i].store(kInputMaskNotCached);
+    }
+}
+
+ShaderId SceneShaderForwardClustered::ShaderData::GetShaderVariant(PipelineVersion pipelineVersion,
+                                                                   std::uint32_t colorPassFlags,
+                                                                   bool ubershader) const {
+    return GetShaderVariantInternal(GetShaderVersion(pipelineVersion, colorPassFlags, ubershader));
+}
+
+std::uint64_t SceneShaderForwardClustered::ShaderData::GetVertexInputMask(PipelineVersion pipelineVersion,
+                                                                          std::uint32_t colorPassFlags,
+                                                                          bool ubershader) {
+    // Vertex input masks require knowledge of the shader. Since querying the shader can be expensive due to high
+    // contention and the necessary mutex, we cache the result instead.
+    const std::uint16_t shaderVersion = GetShaderVersion(pipelineVersion, colorPassFlags, ubershader);
+    std::uint64_t inputMask = vertexInputMasks[shaderVersion].load(std::memory_order_relaxed);
+    if (inputMask == kInputMaskNotCached) {
+        const ShaderId shaderRid = GetShaderVariantInternal(shaderVersion);
+        RUNIC_ERR_FAIL_COND_V(shaderRid.IsNull(), kInputMaskNotCached);
+
+        inputMask = sceneShader.m_Device.ShaderGetVertexInputAttributeMask(shaderRid);
+        vertexInputMasks[shaderVersion].store(inputMask, std::memory_order_relaxed);
+    }
+
+    return inputMask;
+}
+
 bool SceneShaderForwardClustered::ShaderData::IsValid() const {
     if (version.IsValid()) {
-        return sceneShader.m_Shader->VersionIsValid(version);
+        return sceneShader.shader->VersionIsValid(version);
     } else {
         return false;
     }
 }
 
 SceneShaderForwardClustered::ShaderData::ShaderData(SceneShaderForwardClustered &inSceneShader)
-    : sceneShader(inSceneShader), device(inSceneShader.m_Device) {}
+    : sceneShader(inSceneShader), pipelineHashMap(inSceneShader.m_Device.GetRenderingDevice()),
+      shaderListElement(this) {
+    pipelineHashMap.SetCreationObjectAndFunction(this, &ShaderData::CreatePipeline);
+    pipelineHashMap.SetCompilations(sceneShader.pipelineCompilations, &sceneShader.m_SingletonMutex);
+}
 
 SceneShaderForwardClustered::ShaderData::~ShaderData() {
-    ClearPipelines();
+    pipelineHashMap.ClearPipelines();
+
     if (version.IsValid()) {
-        sceneShader.m_Shader->VersionFree(version); // its shaders, and their pipelines with them
+        sceneShader.shader->VersionFree(version);
     }
 }
 
-// Godot's pipeline_hash_map.clear_pipelines: the pipelines made for the code before.
-void SceneShaderForwardClustered::ShaderData::ClearPipelines() {
-    for (auto &[key, pipeline] : m_Pipelines) {
-        if (device.RenderPipelineIsValid(pipeline)) {
-            device.FreeRid(pipeline);
-        }
-    }
-    m_Pipelines.clear();
-}
-
-ShaderId SceneShaderForwardClustered::ShaderData::Shader(PipelineVersion pipelineVersion) const {
-    return sceneShader.m_Shader->VersionGetShader(version, pipelineVersion);
-}
-
-// uses_alpha_pass, negated: what Stage A draws.
-bool SceneShaderForwardClustered::ShaderData::IsOpaque() const {
-    const bool hasReadScreenAlpha = usesScreenTexture || usesDepthTexture || usesNormalTexture;
-    const bool hasBaseAlpha = (usesAlpha && (!usesAlphaClip || usesAlphaAntialiasing)) || hasReadScreenAlpha;
-    const bool noDepthDraw = depthDraw == DEPTH_DRAW_DISABLED;
-    const bool noDepthTest = depthTest != DEPTH_TEST_ENABLED;
-    return !(hasBaseAlpha || usesBlendAlpha || noDepthDraw || noDepthTest);
-}
-
-CullMode SceneShaderForwardClustered::ShaderData::CullModeFor(CullVariant variant) const {
-    constexpr CullMode kCullTable[][3] = {
-        {CullMode::None, CullMode::Front, CullMode::Back},
-        {CullMode::None, CullMode::Back, CullMode::Front},
-        {CullMode::None, CullMode::None, CullMode::None},
-    };
-    return kCullTable[variant][cullMode];
-}
-
-// _create_pipeline for the opaque color pass and the depth pass.
-RenderPipelineId SceneShaderForwardClustered::ShaderData::Pipeline(const PipelineKey &key) {
-    if (const auto found = m_Pipelines.find(key); found != m_Pipelines.end()) {
-        return found->second;
-    }
-    const ShaderId shader = Shader(key.version);
-    PipelineRasterizationState rasterization;
-    rasterization.cullMode = key.cull;
-    rasterization.wireframe = wireframe || key.wireframe;
-    PipelineDepthStencilState depthStencil;
-    if (depthTest != DEPTH_TEST_DISABLED) {
-        depthStencil.enableDepthTest = true;
-        depthStencil.enableDepthWrite = depthDraw != DEPTH_DRAW_DISABLED;
-        depthStencil.depthCompareOperator =
-            depthTest == DEPTH_TEST_ENABLED_INVERTED ? CompareOp::Less : CompareOp::GreaterOrEqual;
-    }
-    PipelineColorBlendState blend;
-    if (key.version == PIPELINE_VERSION_COLOR_PASS && key.transparent) {
-        // The alpha pass: the material's blend on the color attachment; alpha does not draw depth.
-        blend.attachments.assign(key.colorAttachmentCount, PipelineColorBlendState::Attachment{});
-        if (!blend.attachments.empty()) {
-            blend.attachments[kColorAttachment] = BlendModeToBlendAttachment(BlendMode(blendMode));
-        }
-        if (depthDraw == DEPTH_DRAW_OPAQUE) {
-            depthStencil.enableDepthWrite = false;
-        }
-    } else if (key.version == PIPELINE_VERSION_COLOR_PASS) {
-        // The depth prepass already wrote the depth: the color pass tests it for equality.
-        depthStencil.depthCompareOperator = CompareOp::Equal;
-        depthStencil.enableDepthWrite = false;
-        blend.attachments.assign(key.colorAttachmentCount, PipelineColorBlendState::Attachment{});
-    }
-    // Godot's primitive_rd_table; a shader that writes POINT_SIZE draws points (emulate_point_size, for a device
-    // without the point size, comes with the rest of the scene shader, checkpoint 1's step 6).
-    constexpr PrimitiveTopology kPrimitiveRdTable[RSE::PRIMITIVE_MAX] = {
-        PrimitiveTopology::Points,    PrimitiveTopology::Lines,         PrimitiveTopology::LineStrip,
-        PrimitiveTopology::Triangles, PrimitiveTopology::TriangleStrip,
-    };
-    PrimitiveTopology primitiveRd;
-    if (usesPointSize) {
-        primitiveRd = PrimitiveTopology::Points;
-    } else {
-        primitiveRd = kPrimitiveRdTable[key.primitiveType];
-    }
-    const auto intConstant = [](std::uint32_t constantId, std::uint32_t value) {
-        PipelineSpecializationConstant constant;
-        constant.type = SpecializationConstantType::Int;
-        constant.constantId = constantId;
-        constant.intValue = value;
-        return constant;
-    };
-    // Godot: sc_emulate_point_size is a bool constant (the device checks the type against the shader's).
-    PipelineSpecializationConstant emulatePointSize;
-    emulatePointSize.type = SpecializationConstantType::Bool;
-    emulatePointSize.constantId = kEmulatePointSizeConstantId;
-    emulatePointSize.intValue = kNoPointSizeEmulation;
-    const std::vector<PipelineSpecializationConstant> specializationConstants = {
-        intConstant(kPacked0ConstantId, key.packed0), intConstant(kPacked1ConstantId, key.packed1), emulatePointSize};
-    const RenderPipelineId pipeline = device.RenderPipelineCreate(
-        shader, key.framebufferFormat, key.vertexFormatId, primitiveRd, rasterization, PipelineMultisampleState(),
-        depthStencil, blend, PipelineDynamicState::None, kFirstPass, specializationConstants);
-    if (pipeline) {
-        device.SetResourceName(pipeline, std::format("scene {} pipeline", kVariantNames[key.version]));
-        m_Pipelines.emplace(key, pipeline);
-    }
-    return pipeline;
-}
-
-void SceneShaderForwardClustered::ShaderData::ClearVertexInputMaskCache() {
-    for (std::uint32_t i = 0; i < PIPELINE_VERSION_MAX; i++) {
-        m_VertexInputMasks[i].store(0);
-    }
-}
-
-std::uint64_t SceneShaderForwardClustered::ShaderData::GetVertexInputMask(PipelineVersion pipelineVersion) {
-    // Godot's shader version also holds the color pass flags and the ubershader, which come with step 6.
-    std::uint64_t inputMask = m_VertexInputMasks[pipelineVersion].load(std::memory_order_relaxed);
-    if (inputMask == 0) {
-        const ShaderId shaderRid = Shader(pipelineVersion);
-        RUNIC_ERR_FAIL_COND_V(shaderRid.IsNull(), 0);
-
-        inputMask = device.ShaderGetVertexInputAttributeMask(shaderRid);
-        m_VertexInputMasks[pipelineVersion].store(inputMask, std::memory_order_relaxed);
-    }
-
-    return inputMask;
+MaterialStorage::ShaderData *SceneShaderForwardClustered::CreateShaderFunc() {
+    std::lock_guard lock(m_SingletonMutex);
+    ShaderData *shaderData = new ShaderData(*this);
+    shaderList.Add(&shaderData->shaderListElement);
+    return shaderData;
 }
 
 // ---- MaterialData ----------------------------------------------------------------------------------
@@ -744,28 +1016,19 @@ void SceneShaderForwardClustered::MaterialData::SetNextPass(Core::Rid pass) { ne
 bool SceneShaderForwardClustered::MaterialData::UpdateParameters(const MaterialStorage::Parameters &parameters,
                                                                  bool uniformDirty, bool texturesDirty) {
     if (shaderData->version.IsValid()) {
-        const ShaderId shaderRid =
-            shaderData->sceneShader.m_Shader->VersionGetShader(shaderData->version, kFirstVariant);
+        const ShaderId shaderRid = shaderData->sceneShader.shader->VersionGetShader(shaderData->version, kFirstVariant);
 
         std::lock_guard lock(shaderData->sceneShader.m_SingletonMutex);
         return UpdateParametersUniformSet(parameters, uniformDirty, texturesDirty, shaderData->uniforms,
                                           shaderData->uboOffsets.data(), shaderData->textureUniforms,
                                           shaderData->defaultTextureParams, shaderData->uboSize, uniformSet, shaderRid,
-                                          kMaterialUniformSet, kUseLinearColor, kIs3dMaterial);
+                                          RenderForwardClustered::MATERIAL_UNIFORM_SET, kUseLinearColor, kIs3dMaterial);
     } else {
         return false;
     }
 }
 
 SceneShaderForwardClustered::MaterialData::~MaterialData() { FreeParametersUniformSet(uniformSet); }
-
-// ---- SceneShaderForwardClustered ------------------------------------------------------------------
-
-MaterialStorage::ShaderData *SceneShaderForwardClustered::CreateShaderFunc() {
-    std::lock_guard lock(m_SingletonMutex);
-    ShaderData *shaderData = new ShaderData(*this);
-    return shaderData;
-}
 
 MaterialStorage::MaterialData *SceneShaderForwardClustered::CreateMaterialFunc(ShaderData *shader) {
     MaterialData *materialData = new MaterialData;
@@ -774,144 +1037,316 @@ MaterialStorage::MaterialData *SceneShaderForwardClustered::CreateMaterialFunc(S
     return materialData;
 }
 
+// ---- SceneShaderForwardClustered ------------------------------------------------------------------
+
 SceneShaderForwardClustered::SceneShaderForwardClustered(RenderDevice &device) : m_Device(device) {}
 
 SceneShaderForwardClustered::~SceneShaderForwardClustered() {
-    if (m_Device.UniformSetIsValid(m_DefaultTransformsSet)) {
-        m_Device.FreeRid(m_DefaultTransformsSet);
-    }
-    FreeRidIfValid(m_Device, m_DefaultTransformsBuffer);
-
-    // Godot frees its three shaders, then its three materials; Initialize may have stopped before making them all.
     MaterialStorage *materialStorage = m_MaterialStorage;
+
+    // Freeing a buffer frees the uniform sets made on it (default_vec4_xform_uniform_set with its buffer).
+    FreeRidIfValid(m_Device, defaultVec4XformBuffer);
+    FreeRidIfValid(m_Device, shadowSampler);
+    FreeRidIfValid(m_Device, defaultMaterialFeedbackBuffer);
+
+    // Runic: Init may not have run, or have stopped before making them all.
     if (materialStorage == nullptr) {
         return;
     }
-    for (const Core::Rid shader : {m_OverdrawMaterialShader, m_DefaultShader}) {
-        if (shader.IsValid()) {
-            materialStorage->ShaderFree(shader);
+    for (const Core::Rid freed : {overdrawMaterialShader, defaultShader, debugShadowSplitsMaterialShader}) {
+        if (freed.IsValid()) {
+            materialStorage->ShaderFree(freed);
         }
     }
-    for (const Core::Rid material : {m_OverdrawMaterial, m_DefaultMaterial}) {
-        if (material.IsValid()) {
-            materialStorage->MaterialFree(material);
+
+    for (const Core::Rid freed : {overdrawMaterial, defaultMaterial, debugShadowSplitsMaterial}) {
+        if (freed.IsValid()) {
+            materialStorage->MaterialFree(freed);
         }
     }
 }
 
-SceneShaderForwardClustered::ShaderData *SceneShaderForwardClustered::DefaultShader() const {
-    MaterialData *md = DefaultMaterial();
-    return md != nullptr ? md->shaderData : nullptr;
-}
-
-SceneShaderForwardClustered::MaterialData *SceneShaderForwardClustered::DefaultMaterial() const {
-    return static_cast<MaterialData *>(
-        m_MaterialStorage->MaterialGetData(m_DefaultMaterial, MaterialStorage::SHADER_TYPE_3D));
-}
-
-SceneShaderForwardClustered::MaterialData *SceneShaderForwardClustered::OverdrawMaterial() const {
-    return static_cast<MaterialData *>(
-        m_MaterialStorage->MaterialGetData(m_OverdrawMaterial, MaterialStorage::SHADER_TYPE_3D));
-}
-
-Core::Result<void> SceneShaderForwardClustered::Initialize(MaterialStorage &materialStorage) {
+Core::Result<void> SceneShaderForwardClustered::Init(MaterialStorage &materialStorage, const std::string &defines,
+                                                     const Settings &settings) {
     m_MaterialStorage = &materialStorage;
 
-    const std::optional<ShaderSource> source = LoadSceneShaderSource(kTemplatePath, {});
-    if (!source) {
-        return Core::Fail("the scene shader's template is not embedded");
+    emulatePointSize = !m_Device.HasFeature(Feature::PointSize);
+
+    depthPrepassEnabled = settings.depthPrepassEnable;
+
+    {
+        // glsl_builders.py's part, then the ShaderRD class it generates (SceneForwardClusteredShaderRD).
+        const std::optional<ShaderSource> source = LoadSceneShaderSource(kTemplatePath, {});
+        if (!source) {
+            return Core::Fail("the scene shader's template is not embedded");
+        }
+        RdShaderCode templateCode;
+        ShaderDiagnostic templateDiagnostic;
+        if (BuildRdShaderCode(*source, LoadSceneShaderSource, templateCode, templateDiagnostic) != ShaderStatus::Ok) {
+            return Core::Fail("the scene shader's template: " + DiagnosticText(templateDiagnostic));
+        }
+        shader = std::make_unique<GeneratedShaderRd>(m_Device, templateCode);
+
+        std::vector<ShaderRd::VariantDefine> shaderVersions;
+        for (std::uint32_t ubershader = 0; ubershader < kUbershaderIterations; ubershader++) {
+            const std::string baseDefine = ubershader ? kUbershaderDefine : kNoDefine;
+            for (const DepthVariant &variant : kDepthVariants) {
+                shaderVersions.emplace_back(variant.group, baseDefine + variant.defines, variant.defaultEnabled);
+            }
+        }
+
+        for (int i = 0; i < SHADER_COLOR_PASS_FLAG_COUNT; i++) {
+            std::string version;
+            for (int j = 0; (1 << j) < SHADER_COLOR_PASS_FLAG_COUNT; j += 1) {
+                if ((1 << j) & i) {
+                    version += kColorPassFlagDefines[j];
+                }
+            }
+
+            // Assign a group based on what features this pass contains.
+            ShaderGroup group = SHADER_GROUP_BASE;
+            const bool advancedGroup = (i & SHADER_COLOR_PASS_FLAG_SEPARATE_SPECULAR) ||
+                                       (i & SHADER_COLOR_PASS_FLAG_LIGHTMAP) ||
+                                       (i & SHADER_COLOR_PASS_FLAG_MOTION_VECTORS);
+            const bool multiviewGroup = i & SHADER_COLOR_PASS_FLAG_MULTIVIEW;
+            if (advancedGroup && multiviewGroup) {
+                group = SHADER_GROUP_ADVANCED_MULTIVIEW;
+            } else if (advancedGroup) {
+                group = SHADER_GROUP_ADVANCED;
+            } else if (multiviewGroup) {
+                group = SHADER_GROUP_MULTIVIEW;
+            }
+
+            shaderVersions.emplace_back(group, version, kNotEnabledByDefault);
+        }
+
+        std::vector<std::uint64_t> dynamicBuffers;
+        dynamicBuffers.push_back(
+            ShaderRd::DynamicBuffer::Encode(RenderForwardClustered::RENDER_PASS_UNIFORM_SET, kInstanceDataBinding));
+        shader->Initialize(shaderVersions, defines, std::vector<PipelineImmutableSampler>(), dynamicBuffers);
+
+        if (kXrEnabled) {
+            shader->EnableGroup(SHADER_GROUP_MULTIVIEW);
+        }
     }
-    // glsl_builders.py's part, then the ShaderRD class it generates (SceneForwardClusteredShaderRD), initialized with
-    // the variants and the defines every variant gets, as RenderForwardClustered does.
-    RdShaderCode code;
-    ShaderDiagnostic diagnostic;
-    if (BuildRdShaderCode(*source, LoadSceneShaderSource, code, diagnostic) != ShaderStatus::Ok) {
-        return Core::Fail("the scene shader's template: " + DiagnosticText(diagnostic));
-    }
-    m_Shader = std::make_unique<GeneratedShaderRd>(m_Device, code);
-    m_Shader->Initialize(std::vector<std::string>(std::begin(kVariantDefines), std::end(kVariantDefines)),
-                         GeneralDefines());
 
     materialStorage.ShaderSetDataRequestFunction(MaterialStorage::SHADER_TYPE_3D,
                                                  [this]() { return CreateShaderFunc(); });
-    materialStorage.MaterialSetDataRequestFunction(
-        MaterialStorage::SHADER_TYPE_3D,
-        [this](MaterialStorage::ShaderData *shader) { return CreateMaterialFunc(static_cast<ShaderData *>(shader)); });
+    materialStorage.MaterialSetDataRequestFunction(MaterialStorage::SHADER_TYPE_3D,
+                                                   [this](MaterialStorage::ShaderData *shaderData) {
+                                                       return CreateMaterialFunc(static_cast<ShaderData *>(shaderData));
+                                                   });
 
-    for (const NamedText &row : kRenames) {
-        m_Actions.renames[row.name] = row.text;
+    {
+        // shader compiler
+        ShaderCompiler::DefaultIdentifierActions actions;
+
+        for (const NamedText &row : kRenames) {
+            actions.renames[row.name] = row.text;
+        }
+        for (const NamedNumber &row : kNumberRenames) {
+            actions.renames[row.name] = Rtos(row.value);
+        }
+
+        for (const NamedText &row : kUsageDefines) {
+            actions.usageDefines[row.name] = row.text;
+        }
+
+        for (const NamedText &row : kRenderModeDefines) {
+            actions.renderModeDefines[row.name] = row.text;
+        }
+        for (const NamedText &row : kStencilModeDefines) {
+            actions.stencilModeDefines[row.name] = row.text;
+        }
+
+        const bool forceLambert = settings.forceLambertOverBurley;
+
+        if (!forceLambert) {
+            actions.renderModeDefines[kDiffuseBurleyDefine.name] = kDiffuseBurleyDefine.text;
+        }
+
+        for (const NamedText &row : kShadingRenderModeDefines) {
+            actions.renderModeDefines[row.name] = row.text;
+        }
+
+        const bool forceVertexShading = settings.forceVertexShading;
+        if (!forceVertexShading) {
+            // If forcing vertex shading, this will be defined already.
+            actions.renderModeDefines[kVertexLightingDefine.name] = kVertexLightingDefine.text;
+        }
+
+        for (const NamedText &row : kDebugRenderModeDefines) {
+            actions.renderModeDefines[row.name] = row.text;
+        }
+
+        actions.baseTextureBindingIndex = kBaseTextureBindingIndex;
+        actions.textureLayoutSet = RenderForwardClustered::MATERIAL_UNIFORM_SET;
+        actions.baseUniformString = kBaseUniformString;
+        actions.baseVaryingIndex = kBaseVaryingIndex;
+
+        actions.defaultFilter = SL::FILTER_LINEAR_MIPMAP;
+        actions.defaultRepeat = SL::REPEAT_ENABLE;
+        actions.globalBufferArrayVariable = kGlobalBufferArrayVariable;
+        actions.instanceUniformIndexVariable = kInstanceUniformIndexVariable;
+
+        actions.checkMultiviewSamplers = true;
+
+        compiler.Initialize(actions);
+        // Runic: the compiler reads the global shader uniforms from the storage (Godot's MaterialStorage singleton).
+        compiler.SetMaterialStorage(&materialStorage);
     }
-    for (const NamedText &row : kUsageDefines) {
-        m_Actions.usageDefines[row.name] = row.text;
-    }
-    for (const NamedText &row : kRenderModeDefines) {
-        m_Actions.renderModeDefines[row.name] = row.text;
-    }
-    for (const NamedText &row : kStencilModeDefines) {
-        m_Actions.stencilModeDefines[row.name] = row.text;
-    }
-    m_Actions.baseTextureBindingIndex = kBaseTextureBindingIndex;
-    m_Actions.textureLayoutSet = int(kMaterialUniformSet);
-    m_Actions.baseUniformString = kBaseUniformString;
-    m_Actions.baseVaryingIndex = kBaseVaryingIndex;
-    m_Actions.defaultFilter = SL::FILTER_LINEAR_MIPMAP;
-    m_Actions.defaultRepeat = SL::REPEAT_ENABLE;
-    m_Actions.globalBufferArrayVariable = kGlobalBufferArrayVariable;
-    m_Actions.instanceUniformIndexVariable = kInstanceUniformIndexVariable;
-    m_Actions.checkMultiviewSamplers = true;
-    m_Compiler.Initialize(m_Actions);
-    m_Compiler.SetMaterialStorage(&materialStorage);
 
     {
         // default material and shader
-        m_DefaultShader = materialStorage.ShaderAllocate();
-        materialStorage.ShaderInitialize(m_DefaultShader);
-        // Runic: the path its diagnostics name (Godot gives the default shader none).
-        materialStorage.ShaderSetPathHint(m_DefaultShader, std::string(kDefaultShaderPath));
-        materialStorage.ShaderSetCode(m_DefaultShader, std::string(kDefaultShaderCode));
-        m_DefaultMaterial = materialStorage.MaterialAllocate();
-        materialStorage.MaterialInitialize(m_DefaultMaterial);
-        materialStorage.MaterialSetShader(m_DefaultMaterial, m_DefaultShader);
-        MaterialData *md = DefaultMaterial();
+        defaultShader = materialStorage.ShaderAllocate();
+        materialStorage.ShaderInitialize(defaultShader);
+        materialStorage.ShaderSetPathHint(defaultShader, std::string(kDefaultShaderPath));
+        materialStorage.ShaderSetCode(defaultShader, std::string(kDefaultShaderCode));
+        defaultMaterial = materialStorage.MaterialAllocate();
+        materialStorage.MaterialInitialize(defaultMaterial);
+        materialStorage.MaterialSetShader(defaultMaterial, defaultShader);
+
+        MaterialData *md = static_cast<MaterialData *>(
+            materialStorage.MaterialGetData(defaultMaterial, MaterialStorage::SHADER_TYPE_3D));
         if (md == nullptr || !md->shaderData->IsValid()) {
             return Core::Fail("the default material: " +
                               (md != nullptr ? DiagnosticText(md->shaderData->diagnostic) : std::string()));
         }
+        defaultShaderRd =
+            md->shaderData->GetShaderVariant(PIPELINE_VERSION_COLOR_PASS, kNoColorPassFlags, kNotUbershader);
+
+        defaultMaterialShaderPtr = md->shaderData;
+        defaultMaterialUniformSet = md->uniformSet;
     }
 
     {
-        m_OverdrawMaterialShader = materialStorage.ShaderAllocate();
-        materialStorage.ShaderInitialize(m_OverdrawMaterialShader);
-        materialStorage.ShaderSetPathHint(m_OverdrawMaterialShader, std::string(kOverdrawShaderPath));
+        overdrawMaterialShader = materialStorage.ShaderAllocate();
+        materialStorage.ShaderInitialize(overdrawMaterialShader);
+        materialStorage.ShaderSetPathHint(overdrawMaterialShader, std::string(kOverdrawShaderPath));
         // Use relatively low opacity so that more "layers" of overlapping objects can be distinguished.
-        materialStorage.ShaderSetCode(m_OverdrawMaterialShader, std::string(kOverdrawShaderCode));
-        m_OverdrawMaterial = materialStorage.MaterialAllocate();
-        materialStorage.MaterialInitialize(m_OverdrawMaterial);
-        materialStorage.MaterialSetShader(m_OverdrawMaterial, m_OverdrawMaterialShader);
-        MaterialData *md = OverdrawMaterial();
+        materialStorage.ShaderSetCode(overdrawMaterialShader, std::string(kOverdrawShaderCode));
+        overdrawMaterial = materialStorage.MaterialAllocate();
+        materialStorage.MaterialInitialize(overdrawMaterial);
+        materialStorage.MaterialSetShader(overdrawMaterial, overdrawMaterialShader);
+
+        MaterialData *md = static_cast<MaterialData *>(
+            materialStorage.MaterialGetData(overdrawMaterial, MaterialStorage::SHADER_TYPE_3D));
         if (md == nullptr || !md->shaderData->IsValid()) {
             return Core::Fail("the overdraw material: " +
                               (md != nullptr ? DiagnosticText(md->shaderData->diagnostic) : std::string()));
         }
+        overdrawMaterialShaderPtr = md->shaderData;
+        overdrawMaterialUniformSet = md->uniformSet;
     }
 
-    // Godot's debug shadow splits material comes with step 6, with the render mode its scene shader reads.
+    {
+        debugShadowSplitsMaterialShader = materialStorage.ShaderAllocate();
+        materialStorage.ShaderInitialize(debugShadowSplitsMaterialShader);
+        materialStorage.ShaderSetPathHint(debugShadowSplitsMaterialShader, std::string(kDebugShadowSplitsShaderPath));
+        materialStorage.ShaderSetCode(debugShadowSplitsMaterialShader, std::string(kDebugShadowSplitsShaderCode));
+        debugShadowSplitsMaterial = materialStorage.MaterialAllocate();
+        materialStorage.MaterialInitialize(debugShadowSplitsMaterial);
+        materialStorage.MaterialSetShader(debugShadowSplitsMaterial, debugShadowSplitsMaterialShader);
 
-    m_DefaultTransformsBuffer = m_Device.StorageBufferCreate(kDefaultTransformsBytes);
-    if (!m_DefaultTransformsBuffer) {
-        return Core::Fail("the default transforms buffer");
+        MaterialData *md = static_cast<MaterialData *>(
+            materialStorage.MaterialGetData(debugShadowSplitsMaterial, MaterialStorage::SHADER_TYPE_3D));
+        if (md == nullptr || !md->shaderData->IsValid()) {
+            return Core::Fail("the debug shadow splits material: " +
+                              (md != nullptr ? DiagnosticText(md->shaderData->diagnostic) : std::string()));
+        }
+        debugShadowSplitsMaterialShaderPtr = md->shaderData;
+        debugShadowSplitsMaterialUniformSet = md->uniformSet;
     }
-    m_Device.SetResourceName(m_DefaultTransformsBuffer, kDefaultTransformsName);
-    Uniform transforms;
-    transforms.binding = kTransformsBinding;
-    transforms.uniformType = UniformType::StorageBuffer;
-    transforms.AppendId(m_DefaultTransformsBuffer);
-    m_DefaultTransformsSet = m_Device.UniformSetCreate(
-        SpanOfOne(transforms), DefaultShader()->Shader(PIPELINE_VERSION_COLOR_PASS), kTransformsUniformSet);
-    if (!m_DefaultTransformsSet) {
-        return Core::Fail("the default transforms set");
+
+    {
+        defaultVec4XformBuffer = m_Device.StorageBufferCreate(kDefaultBufferBytes);
+        defaultMaterialFeedbackBuffer = m_Device.StorageBufferCreate(kDefaultBufferBytes);
+        if (!defaultVec4XformBuffer || !defaultMaterialFeedbackBuffer) {
+            return Core::Fail("the default transforms or material feedback buffer");
+        }
+        m_Device.SetResourceName(defaultVec4XformBuffer, kDefaultTransformsName);
+        m_Device.SetResourceName(defaultMaterialFeedbackBuffer, kDefaultMaterialFeedbackName);
+        std::vector<Uniform> uniforms;
+        Uniform u;
+        u.uniformType = UniformType::StorageBuffer;
+        u.AppendId(defaultVec4XformBuffer);
+        u.binding = kTransformsBinding;
+        uniforms.push_back(u);
+
+        defaultVec4XformUniformSet =
+            m_Device.UniformSetCreate(uniforms, defaultShaderRd, RenderForwardClustered::TRANSFORMS_UNIFORM_SET);
+        if (!defaultVec4XformUniformSet) {
+            return Core::Fail("the default transforms set");
+        }
+    }
+    {
+        SamplerState sampler;
+        sampler.magFilter = SamplerFilter::Linear;
+        sampler.minFilter = SamplerFilter::Linear;
+        sampler.enableCompare = true;
+        sampler.compareOp = CompareOp::Greater;
+        shadowSampler = m_Device.SamplerCreate(sampler);
+        if (!shadowSampler) {
+            return Core::Fail("the shadow sampler");
+        }
+        m_Device.SetResourceName(shadowSampler, kShadowSamplerName);
     }
     return {};
+}
+
+void SceneShaderForwardClustered::SetDefaultSpecialization(const ShaderSpecialization &specialization) {
+    defaultSpecialization = specialization;
+
+    for (ShaderData &shaderData : shaderList) {
+        shaderData.pipelineHashMap.ClearPipelines();
+    }
+}
+
+void SceneShaderForwardClustered::EnableMultiviewShaderGroup() { shader->EnableGroup(SHADER_GROUP_MULTIVIEW); }
+
+void SceneShaderForwardClustered::EnableAdvancedShaderGroup(bool needsMultiview) {
+    if (needsMultiview || kXrEnabled) {
+        shader->EnableGroup(SHADER_GROUP_ADVANCED_MULTIVIEW);
+    }
+    shader->EnableGroup(SHADER_GROUP_ADVANCED);
+}
+
+bool SceneShaderForwardClustered::IsMultiviewShaderGroupEnabled() const {
+    return shader->IsGroupEnabled(SHADER_GROUP_MULTIVIEW);
+}
+
+bool SceneShaderForwardClustered::IsAdvancedShaderGroupEnabled(bool multiview) const {
+    if (multiview) {
+        return shader->IsGroupEnabled(SHADER_GROUP_ADVANCED_MULTIVIEW);
+    } else {
+        return shader->IsGroupEnabled(SHADER_GROUP_ADVANCED);
+    }
+}
+
+std::uint32_t SceneShaderForwardClustered::GetPipelineCompilations(RSE::PipelineSource source) {
+    std::lock_guard lock(m_SingletonMutex);
+    return pipelineCompilations[source];
+}
+
+ShaderId SceneShaderForwardClustered::GetDefaultShaderRd(bool isMultiview) {
+    ShaderId &shaderRd = isMultiview ? defaultMultiviewShaderRd : defaultShaderRd;
+
+    if (shaderRd.IsNull()) {
+        MaterialStorage *materialStorage = m_MaterialStorage;
+        RUNIC_ERR_FAIL_NULL_V(materialStorage, ShaderId());
+        RUNIC_ERR_FAIL_COND_V(!defaultMaterial.IsValid(), ShaderId());
+
+        std::uint32_t flags = kNoColorPassFlags;
+        if (isMultiview) {
+            flags |= SHADER_COLOR_PASS_FLAG_MULTIVIEW;
+        }
+
+        MaterialData *md = static_cast<MaterialData *>(
+            materialStorage->MaterialGetData(defaultMaterial, MaterialStorage::SHADER_TYPE_3D));
+        shaderRd = md->shaderData->GetShaderVariant(PIPELINE_VERSION_COLOR_PASS, flags, kNotUbershader);
+    }
+
+    return shaderRd;
 }
 
 } // namespace Runic::Renderer::Detail

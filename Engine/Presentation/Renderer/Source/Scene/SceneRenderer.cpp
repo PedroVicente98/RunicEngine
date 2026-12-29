@@ -222,7 +222,8 @@ struct SceneRenderer::Impl {
     // the default material draws); the default material for none.
     SceneShaderForwardClustered::MaterialData *Material(MaterialId id) {
         if (!id) {
-            return sceneShader.DefaultMaterial();
+            return static_cast<SceneShaderForwardClustered::MaterialData *>(
+                materials.MaterialGetData(sceneShader.defaultMaterial, Detail::MaterialStorage::SHADER_TYPE_3D));
         }
         const Core::Rid material = Core::Rid::FromUint64(id.value);
         if (!userMaterials.materials.contains(material)) {
@@ -249,7 +250,9 @@ Core::Result<std::unique_ptr<SceneRenderer>> SceneRenderer::Create(RenderDevice 
     }
     // RendererCompositorRD's constructor: the texture blit shader, then the scene renderer.
     impl->textures.TexBlitShaderInitialize(device, impl->materials);
-    if (Core::Result<void> shader = impl->sceneShader.Initialize(impl->materials); !shader) {
+    if (Core::Result<void> shader =
+            impl->sceneShader.Init(impl->materials, Detail::RenderForwardClustered::SceneShaderDefines());
+        !shader) {
         return Core::Fail("the scene shader: " + shader.GetError().message);
     }
     if (Core::Result<void> forward = impl->forward.Initialize(); !forward) {

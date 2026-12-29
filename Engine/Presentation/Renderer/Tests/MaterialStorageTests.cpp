@@ -8,6 +8,7 @@
 #include "GpuTestSupport.hpp"
 #include "Image.hpp"
 #include "RenderDevice.hpp"
+#include "Scene/RenderForwardClustered.hpp"
 #include "Scene/SceneShaderForwardClustered.hpp"
 #include "ShaderValue.hpp"
 #include "Shaders/PropertyInfo.hpp"
@@ -394,7 +395,7 @@ TEST(MaterialStorage, AnInstancesUniformsTakeTheirSlots) {
         MaterialStorage &materials = storages.materials;
         // The scene shader asks for the spatial shaders' and materials' data.
         SceneShaderForwardClustered sceneShader(*test.device);
-        ASSERT_TRUE(sceneShader.Initialize(materials));
+        ASSERT_TRUE(sceneShader.Init(materials, RenderForwardClustered::SceneShaderDefines()));
         const Core::Rid shader = CreateShader(materials, R"(shader_type spatial;
 
 instance uniform float engine_amount = 0.5;

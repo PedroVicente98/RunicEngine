@@ -47,6 +47,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace Runic::Renderer::Detail {
@@ -75,9 +76,26 @@ class RenderForwardClustered {
     // _indices_to_primitives: the primitives a surface's indices (or vertices) draw.
     static std::uint32_t IndicesToPrimitives(RSE::PrimitiveType primitive, std::uint32_t indices);
 
+    // The defines Godot's constructor gives the scene shader's init (every variant gets them), with the project
+    // settings at their defaults. Until step 6, part 2 ports the constructor whole and this renderer owns its scene
+    // shader, the scene renderer passes them on.
+    static std::string SceneShaderDefines();
+
   private:
+    friend class SceneShaderForwardClustered;
+
+    enum : std::uint32_t {
+        SCENE_UNIFORM_SET = 0,
+        RENDER_PASS_UNIFORM_SET = 1,
+        TRANSFORMS_UNIFORM_SET = 2,
+        MATERIAL_UNIFORM_SET = 3,
+    };
+
     struct Pass;
     struct RenderBuffers;
+
+    // _update_shader_quality_settings: the scene shader's default specialization from the project's settings.
+    void UpdateShaderQualitySettings();
 
     RenderBuffers *BuffersFor(Core::Rid renderTarget, Extent size);
     bool UpdateLights(const RenderData &data);

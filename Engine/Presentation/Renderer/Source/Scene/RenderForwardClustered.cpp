@@ -30,6 +30,7 @@
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp, servers/rendering/renderer_rd/storage_rd/render_scene_data_rd.cpp, servers/rendering/renderer_rd/storage_rd/light_storage.cpp, servers/rendering/renderer_rd/effects/tone_mapper.cpp, servers/rendering/renderer_rd/renderer_scene_render_rd.cpp, servers/rendering/renderer_viewport.cpp; rewritten in Runic types.
 #include "Scene/RenderForwardClustered.hpp"
 
+#include "Device/MultiUmaBuffer.hpp"
 #include "RendererDfgShaders.hpp"
 #include "RendererTonemapShaders.hpp"
 #include "Scene/SceneMath.hpp"
@@ -37,9 +38,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <memory>
+#include <string>
 #include <unordered_map>
 
 namespace Runic::Renderer::Detail {
@@ -51,7 +55,6 @@ constexpr const char *kDFGLookupName = "DFG lookup";
 constexpr const char *kIntegrateDFGName = "integrate DFG";
 constexpr const char *kDirectionalShadowAtlasName = "directional shadow atlas";
 constexpr const char *kDirectionalShadowName = "directional shadow";
-constexpr const char *kShadowSamplerName = "shadow sampler";
 constexpr const char *kEmptySceneDataName = "empty scene data";
 constexpr const char *kDirectionalLightsName = "directional lights";
 constexpr const char *kSDFGIName = "SDFGI";
@@ -284,21 +287,30 @@ constexpr float kVolumetricFogEnergy = 1.0f;
 constexpr float kDirectionalLightRange = 5.0f; // Light3D's range: the shadow pass's z_far
 constexpr float kPercent = 100.0f;             // shadow biases are given in hundredths
 
-// ShaderSpecialization's packed_0 bits.
-constexpr std::uint32_t kSpecDecalUseMipmaps = 1u << 4;
-constexpr std::uint32_t kSpecProjectorUseMipmaps = 1u << 5;
-constexpr std::uint32_t kSpecLightmapBicubic = 1u << 7;
-constexpr std::uint32_t kSpecSoftShadowSamplesShift = 8;
-constexpr std::uint32_t kSpecPenumbraShadowSamplesShift = 14;
-constexpr std::uint32_t kSpecDirectionalSoftShadowSamplesShift = 20;
-constexpr std::uint32_t kSpecDirectionalPenumbraShadowSamplesShift = 26;
-constexpr std::uint32_t kBaseSpecialization =
-    kSpecDecalUseMipmaps | kSpecProjectorUseMipmaps | kSpecLightmapBicubic |
-    (std::uint32_t(kSoftSamples) << kSpecSoftShadowSamplesShift) |
-    (std::uint32_t(kPenumbraSamples) << kSpecPenumbraShadowSamplesShift) |
-    (std::uint32_t(kDirectionalSoftSamples) << kSpecDirectionalSoftShadowSamplesShift) |
-    (std::uint32_t(kDirectionalPenumbraSamples) << kSpecDirectionalPenumbraShadowSamplesShift);
-constexpr std::uint32_t kBaseSpecialization1 = 0;
+// _update_shader_quality_settings' project defaults: decals and light projectors filtered with mipmaps
+// (rendering/textures/decals/filter and rendering/textures/light_projectors/filter: linear, with mipmaps), bicubic
+// lightmaps (rendering/lightmapping/lightmap_gi/use_bicubic_filter), fog without the legacy blending.
+constexpr bool kDecalsUseMipmaps = true;
+constexpr bool kProjectorsUseMipmaps = true;
+constexpr bool kLightmapFilterBicubic = true;
+constexpr bool kFogUseLegacyBlending = false;
+
+// RenderForwardClustered's constructor: the scene shader's defines, with the project defaults (the roughness layers
+// and the octahedral radiance arrays of rendering/reflections/sky_reflections, SDFGI::LIGHTPROBE_OCT_SIZE,
+// MAX_LIGHTMAPS; MAX_DIRECTIONAL_LIGHTS is the cull's) and the project settings at their defaults:
+// rendering/shading/overrides/force_vertex_shading, rendering/lights_and_shadows/multi_bounce_occlusion/enabled,
+// rendering/reflections/specular_occlusion/enabled, rendering/textures/streaming/enabled (the texture streaming
+// module comes with REN-6 checkpoint 6) and rendering/driver/depth_prepass/enable. Godot's REAL_T_IS_DOUBLE build adds
+// USE_DOUBLE_PRECISION; Runic's math is single precision.
+constexpr int kRoughnessLayers = 8;
+constexpr bool kUseRadianceOctmapArray = true;
+constexpr int kSdfgiLightprobeOctahedronSize = 6;
+constexpr int kMaxLightmaps = 8;
+constexpr bool kForceVertexShading = false;
+constexpr bool kMultiBounceOcclusion = false;
+constexpr bool kSpecularOcclusion = true;
+constexpr bool kTextureStreaming = false;
+constexpr bool kDepthPrepassEnable = true;
 
 // Clusters: the main pass's builder (32-pixel tiles, 512 elements) and a shadow pass's (1, 32).
 constexpr std::uint32_t kClusterSize = 32;
@@ -333,19 +345,26 @@ constexpr bool kTransparentElements = true;
 constexpr float kUnitAabbSize = 1.0f; // uncompressed vertices: the unit box
 constexpr std::uint32_t kNoUvOffset = 0;
 constexpr std::uint32_t kNoMotionVectors = 0;    // no multimesh motion vector offsets
-// The surface's vertex array without the previous frame's inputs, with the device's own point size, at LOD 0.
-constexpr bool kNoMotionVectorInputs = false;
-constexpr bool kNoPointSizeEmulation = false;
-constexpr std::uint32_t kBaseLod = 0;
+constexpr std::uint32_t kBaseLod = 0;            // the surface's own indices (LOD 0)
+// _render_list_template: a pipeline key with no color pass flags, the specialized pipeline (not the ubershader), and
+// waiting for it to compile.
+constexpr std::uint32_t kNoColorPassFlags = 0;
+constexpr std::uint32_t kSpecializedPipeline = 0;
+constexpr bool kWaitForCompilation = true;
 const Math::Vec3 kLightBasisZ{0.0f, 0.0f, 1.0f}; // a light shines along its basis' -Z; the shader takes +Z
 
 // Buffer sizes: the scene's storage buffers Stage A fills with nothing.
 constexpr std::uint32_t kEmptyStorageBytes = 256;
 constexpr std::uint32_t kSdfgiUboBytes = 496;       // the SDFGI block's std140 size
 constexpr std::uint32_t kVoxelGiUboBytes = 8 * 112; // MAX_VOXEL_GI_INSTANCES VoxelGIData
-constexpr std::uint64_t kMinInstanceCount = 16;
-constexpr std::uint32_t kColorPassColorAttachments = 1; // the scene color (Stage A keeps no separate specular)
-constexpr std::uint32_t kDepthPassColorAttachments = 0;
+// SceneState's INSTANCE_DATA_BUFFER_MIN_SIZE: the instances a pass's buffer holds at least.
+constexpr std::uint32_t kInstanceDataBufferMinSize = 4096;
+// SceneState::instance_buffer, a MultiUmaBuffer<1u>: its one buffer, and a pass's instances written from the start
+// (Godot's p_append false).
+constexpr std::uint32_t kInstanceBufferCount = 1;
+constexpr std::uint32_t kInstanceBuffer = 0;
+constexpr bool kNoAppend = false;
+using InstanceBuffer = MultiUmaBuffer<kInstanceBufferCount>;
 constexpr std::uint32_t kLightmapTextureCount = 16; // MAX_LIGHTMAP_TEXTURES * 2
 constexpr std::uint32_t kVoxelGiTextureCount = 8;   // MAX_VOXEL_GI_INSTANCES
 
@@ -481,19 +500,22 @@ std::uint32_t ShiftOfPowerOfTwo(std::uint32_t value) {
 
 // ---- the passes ------------------------------------------------------------------------------------
 
-// What one pass binds in set 1: its scene data, implementation data, instances and clusters.
+// What one pass binds in set 1: its scene data, implementation data, instances and clusters. The instances are
+// Godot's SceneState::instance_buffer, a dynamic storage buffer (the scene shader's set 1, binding 2): a pass written
+// again in the same frame writes the next of its buffers. Made at the pass's first use.
 struct RenderForwardClustered::Pass {
     BufferId sceneUbo;
     BufferId implementationUbo;
-    BufferId instances;
-    std::uint64_t instanceCapacity = 0;
+    std::unique_ptr<InstanceBuffer> instanceBuffer;
     BufferId cluster;
     std::uint64_t clusterBytes = 0;
     UniformSetId renderPassSet;
     void Free(RenderDevice &device) {
         FreeRidIfValid(device, renderPassSet); // before what it uses
         FreeRidIfValid(device, cluster);
-        FreeRidIfValid(device, instances);
+        if (instanceBuffer) {
+            instanceBuffer->Uninit();
+        }
         FreeRidIfValid(device, implementationUbo);
         FreeRidIfValid(device, sceneUbo);
     }
@@ -535,7 +557,6 @@ struct RenderForwardClustered::Impl {
 
     TextureId directionalShadowAtlas;
     FramebufferId directionalShadowFramebuffer;
-    SamplerId shadowSampler;
 
     BufferId emptyStorage; // omni, spot, area, reflection, lightmap, capture and decal data
     BufferId directionalLights;
@@ -588,7 +609,6 @@ RenderForwardClustered::~RenderForwardClustered() {
     FreeRidIfValid(m_Device, d.sdfgiUbo);
     FreeRidIfValid(m_Device, d.directionalLights);
     FreeRidIfValid(m_Device, d.emptyStorage);
-    FreeRidIfValid(m_Device, d.shadowSampler);
     FreeRidIfValid(m_Device, d.directionalShadowFramebuffer);
     FreeRidIfValid(m_Device, d.directionalShadowAtlas);
     FreeRidIfValid(m_Device, d.dfgSet);
@@ -605,6 +625,8 @@ Core::Result<void> RenderForwardClustered::Initialize() {
     VogelDisk(d.directionalSoftKernel.data(), kDirectionalSoftSamples);
     VogelDisk(d.penumbraKernel.data(), kPenumbraSamples);
     VogelDisk(d.softKernel.data(), kSoftSamples);
+
+    UpdateShaderQualitySettings();
 
     // DFG LUT: integrate_dfg.glsl into a 128 x 128 RG16F texture (RGBA16F until 4.8), once.
     {
@@ -642,7 +664,7 @@ Core::Result<void> RenderForwardClustered::Initialize() {
         m_Device.ComputeListEnd();
     }
 
-    // The directional shadow atlas (16-bit depth) and the shadow sampler.
+    // The directional shadow atlas (16-bit depth); the shadow sampler the base set binds is the scene shader's.
     {
         TextureFormat format;
         format.format = DataFormat::D16Unorm;
@@ -657,18 +679,8 @@ Core::Result<void> RenderForwardClustered::Initialize() {
         if (d.directionalShadowFramebuffer) {
             m_Device.SetResourceName(d.directionalShadowFramebuffer, kDirectionalShadowName);
         }
-        // SceneShaderForwardClustered's shadow sampler (the one the base set binds): linear, so the
-        // hardware filters the comparison (2 x 2 PCF).
-        SamplerState sampler;
-        sampler.magFilter = sampler.minFilter = SamplerFilter::Linear;
-        sampler.enableCompare = true;
-        sampler.compareOp = CompareOp::Greater;
-        d.shadowSampler = m_Device.SamplerCreate(sampler);
-        if (d.shadowSampler) {
-            m_Device.SetResourceName(d.shadowSampler, kShadowSamplerName);
-        }
-        if (!d.directionalShadowFramebuffer || !d.shadowSampler) {
-            return Core::Fail("the directional shadow atlas or the shadow sampler");
+        if (!d.directionalShadowFramebuffer) {
+            return Core::Fail("the directional shadow atlas");
         }
     }
 
@@ -690,7 +702,7 @@ Core::Result<void> RenderForwardClustered::Initialize() {
         const TextureId white = m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
         const TextureId black = m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
         std::vector<Uniform> uniforms = {
-            SamplerUniform(kBaseShadowSampler, d.shadowSampler),
+            SamplerUniform(kBaseShadowSampler, m_SceneShader.shadowSampler),
             BufferUniform(kBaseOmniLights, UniformType::StorageBuffer, d.emptyStorage),
             BufferUniform(kBaseSpotLights, UniformType::StorageBuffer, d.emptyStorage),
             BufferUniform(kBaseAreaLights, UniformType::StorageBuffer, d.emptyStorage),
@@ -713,9 +725,7 @@ Core::Result<void> RenderForwardClustered::Initialize() {
             TextureUniform(kBaseLtcLut2, white),
             TextureUniform(kBaseAreaLightAtlas, black),
         };
-        d.baseSet = m_Device.UniformSetCreate(
-            uniforms, m_SceneShader.DefaultShader()->Shader(SceneShader::PIPELINE_VERSION_COLOR_PASS),
-            SceneShader::kSceneUniformSet);
+        d.baseSet = m_Device.UniformSetCreate(uniforms, m_SceneShader.defaultShaderRd, SCENE_UNIFORM_SET);
         if (!d.baseSet) {
             return Core::Fail("the scene's base uniform set");
         }
@@ -1009,19 +1019,27 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
             kUnitAabbSize;
         instance.materialFeedbackIndex = kNoMaterialFeedback;
     }
-    if (pass.instanceCapacity < instances.size()) {
-        FreeRidIfValid(m_Device, pass.renderPassSet); // it uses the buffer (Godot frees it with the buffer)
-        FreeRidIfValid(m_Device, pass.instances);
-        pass.instanceCapacity = std::max<std::uint64_t>(instances.size(), kMinInstanceCount);
-        pass.instances = m_Device.StorageBufferCreate(std::uint32_t(pass.instanceCapacity * kInstanceDataBytes));
-        if (pass.instances) {
-            m_Device.SetResourceName(pass.instances, kInstanceDataName);
-        }
+    // SceneState::grow_instance_buffer, and _fill_instance_data's copy into the mapped buffer.
+    if (!pass.instanceBuffer) {
+        pass.instanceBuffer = std::make_unique<InstanceBuffer>(m_Device.GetRenderingDevice(), kInstanceDataName);
     }
-    if (!pass.instances ||
-        !m_Device.BufferUpdate(pass.instances, kBufferStart, std::uint32_t(instances.size() * sizeof(InstanceData)),
-                               instances.data())) {
-        return false;
+    InstanceBuffer &instanceBuffer = *pass.instanceBuffer;
+    const std::uint32_t elementTotal = std::uint32_t(surfaces.size());
+    if (elementTotal > 0) {
+        if (instanceBuffer.GetSize(kInstanceBuffer) < elementTotal * sizeof(InstanceData)) {
+            FreeRidIfValid(m_Device, pass.renderPassSet); // it uses the buffer
+            instanceBuffer.Uninit();
+            const std::uint32_t newSize = std::bit_ceil(std::max(kInstanceDataBufferMinSize, elementTotal));
+            instanceBuffer.SetStorageSize(kInstanceBuffer, std::uint32_t(newSize * sizeof(InstanceData)));
+        }
+
+        instanceBuffer.PrepareForMap(kNoAppend);
+        void *gpuData = instanceBuffer.MapRawForUpload(kInstanceBuffer);
+        if (gpuData == nullptr) {
+            return false;
+        }
+        std::memcpy(gpuData, instances.data(), elementTotal * sizeof(InstanceData));
+        m_Device.GetRenderingDevice().BufferFlush(instanceBuffer.Get(kInstanceBuffer));
     }
 
     // The cluster buffer: ClusterBuilderRD's for the main passes (empty: Stage A has no positional
@@ -1045,6 +1063,14 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
     }
 
     // _setup_render_pass_uniform_set.
+    if (instanceBuffer.GetSize(kInstanceBuffer) == 0) {
+        // Any buffer will do since it's not used, so just create one.
+        // We can't use scene_shader.default_vec4_xform_buffer because it's not dynamic.
+        instanceBuffer.SetStorageSize(kInstanceBuffer,
+                                      std::uint32_t(kInstanceDataBufferMinSize * sizeof(InstanceData)));
+        instanceBuffer.PrepareForUpload();
+    }
+    const BufferId instanceBufferRd(instanceBuffer.Get(kInstanceBuffer));
     const TextureId black = m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
     const TextureId depthDefault = m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_DEPTH);
     const MaterialStorage::Samplers &samplers = m_Materials.SamplersRdGetDefault();
@@ -1053,7 +1079,7 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
     std::vector<Uniform> uniforms = {
         BufferUniform(kPassSceneData, UniformType::UniformBuffer, pass.sceneUbo),
         BufferUniform(kPassImplementation, UniformType::UniformBuffer, pass.implementationUbo),
-        BufferUniform(kPassInstances, UniformType::StorageBuffer, pass.instances),
+        BufferUniform(kPassInstances, UniformType::StorageBufferDynamic, instanceBufferRd),
         TextureUniform(kPassRadiance,
                        m_Textures.TextureRdGetDefault(TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK)),
         TextureUniform(kPassReflectionAtlas,
@@ -1089,9 +1115,7 @@ bool RenderForwardClustered::PreparePass(Pass &pass, const std::vector<RenderSur
     };
     samplers.AppendUniforms(uniforms, kPassSamplers);
     FreeRidIfValid(m_Device, pass.renderPassSet);
-    pass.renderPassSet = m_Device.UniformSetCreate(
-        uniforms, m_SceneShader.DefaultShader()->Shader(SceneShader::PIPELINE_VERSION_COLOR_PASS),
-        SceneShader::kRenderPassUniformSet);
+    pass.renderPassSet = m_Device.UniformSetCreate(uniforms, m_SceneShader.defaultShaderRd, RENDER_PASS_UNIFORM_SET);
     return static_cast<bool>(pass.renderPassSet);
 }
 
@@ -1105,43 +1129,64 @@ void RenderForwardClustered::DrawList(const Pass &pass, const std::vector<Render
         // The material storage updated the queued materials before the frame (Godot's
         // Utilities::update_dirty_resources); the cull gave a material whose shader compiled (else the default).
         SceneShader::ShaderData &shader = *element.material->shaderData;
+
+        // Determine the cull variant (the double-sided shadows and the material and SDF passes come with the rest
+        // of the template, step 6, part 2).
         bool mirror = element.mirror;
         if (reverseCull) {
             mirror = !mirror;
         }
-        const SceneShader::CullVariant variant =
-            mirror ? SceneShader::CULL_VARIANT_REVERSED : SceneShader::CULL_VARIANT_NORMAL;
-        SceneShader::PipelineKey key;
-        key.version = version;
-        key.cull = shader.CullModeFor(variant);
-        key.framebufferFormat = format;
-        key.colorAttachmentCount = version == SceneShader::PIPELINE_VERSION_COLOR_PASS ? kColorPassColorAttachments
-                                                                                       : kDepthPassColorAttachments;
-        key.primitiveType = m_Meshes.MeshSurfaceGetPrimitive(element.surface);
-        // The surface's vertex array and format for the inputs the variant reads; motion vectors and the point size
-        // emulation come with the rest of the pass (step 6), the mesh instances with checkpoint 6.
+        const SceneShader::ShaderData::CullVariant cullVariant =
+            mirror ? SceneShader::ShaderData::CULL_VARIANT_REVERSED : SceneShader::ShaderData::CULL_VARIANT_NORMAL;
+
+        SceneShader::ShaderData::PipelineKey pipelineKey;
+        pipelineKey.primitiveType = m_Meshes.MeshSurfaceGetPrimitive(element.surface);
+
+        // The base specialization as is: the multimesh, material feedback, soft shadow, projector, lightmap and
+        // forward GI bits of each element come with the rest of the template.
+        const SceneShader::ShaderSpecialization pipelineSpecialization = m_SceneShader.defaultSpecialization;
+
+        pipelineKey.colorPassFlags = kNoColorPassFlags;
+        if (version == SceneShader::PIPELINE_VERSION_COLOR_PASS && transparent) {
+            pipelineKey.colorPassFlags |= SceneShader::PIPELINE_COLOR_PASS_FLAG_TRANSPARENT;
+        }
+        pipelineKey.version = version;
+
+        pipelineKey.framebufferFormatId = format;
+        pipelineKey.wireframe = m_Wireframe;
+        pipelineKey.ubershader = kSpecializedPipeline;
+
+        const bool emulatePointSize = shader.usesPointSize && m_SceneShader.emulatePointSize;
+
+        const CullMode cullMode = shader.GetCullModeFromCullVariant(cullVariant);
+        // Skeleton and blend shape: the mesh instances come with REN-6 checkpoint 6, the surface's own arrays here.
         VertexArrayId vertexArrayRd;
         VertexFormatId vertexFormat = kInvalidFormatId;
-        const std::uint64_t inputMask = shader.GetVertexInputMask(version);
-        m_Meshes.MeshSurfaceGetVertexArraysAndFormat(element.surface, inputMask, kNoMotionVectorInputs,
-                                                     kNoPointSizeEmulation, vertexArrayRd, vertexFormat);
-        key.vertexFormatId = vertexFormat;
-        key.transparent = transparent;
-        key.wireframe = m_Wireframe;
-        key.packed0 = kBaseSpecialization;
-        key.packed1 = kBaseSpecialization1;
-        const RenderPipelineId pipeline = shader.Pipeline(key);
+        const bool pipelineMotionVectors =
+            pipelineKey.colorPassFlags & SceneShader::PIPELINE_COLOR_PASS_FLAG_MOTION_VECTORS;
+        const std::uint64_t inputMask =
+            shader.GetVertexInputMask(pipelineKey.version, pipelineKey.colorPassFlags, pipelineKey.ubershader);
+        m_Meshes.MeshSurfaceGetVertexArraysAndFormat(element.surface, inputMask, pipelineMotionVectors,
+                                                     emulatePointSize, vertexArrayRd, vertexFormat);
+
+        pipelineKey.vertexFormatId = vertexFormat;
+        pipelineKey.shaderSpecialization = pipelineSpecialization;
+        pipelineKey.cullMode = cullMode;
+
+        // The specialized pipeline, waited for: Godot tries it without waiting and falls back to the ubershader,
+        // whose push constant comes with the rest of the template (step 6, part 2).
+        const RenderPipelineId pipeline = shader.pipelineHashMap.GetPipeline(
+            pipelineKey, pipelineKey.Hash(), kWaitForCompilation, RSE::PIPELINE_SOURCE_SPECIALIZATION);
         if (!pipeline) {
             continue;
         }
         m_Device.DrawListBindRenderPipeline(m_CurrentList, pipeline);
-        m_Device.DrawListBindUniformSet(m_CurrentList, d.baseSet, SceneShader::kSceneUniformSet);
-        m_Device.DrawListBindUniformSet(m_CurrentList, pass.renderPassSet, SceneShader::kRenderPassUniformSet);
-        m_Device.DrawListBindUniformSet(m_CurrentList, m_SceneShader.DefaultTransformsSet(),
-                                        SceneShader::kTransformsUniformSet);
+        m_Device.DrawListBindUniformSet(m_CurrentList, d.baseSet, SCENE_UNIFORM_SET);
+        m_Device.DrawListBindUniformSet(m_CurrentList, pass.renderPassSet, RENDER_PASS_UNIFORM_SET);
+        m_Device.DrawListBindUniformSet(m_CurrentList, m_SceneShader.defaultVec4XformUniformSet,
+                                        TRANSFORMS_UNIFORM_SET);
         if (element.material->uniformSet) {
-            m_Device.DrawListBindUniformSet(m_CurrentList, element.material->uniformSet,
-                                            SceneShader::kMaterialUniformSet);
+            m_Device.DrawListBindUniformSet(m_CurrentList, element.material->uniformSet, MATERIAL_UNIFORM_SET);
         }
         // The LODs (mesh_surface_get_lod) come with the rest of the pass (step 6): the surface's own indices.
         const IndexArrayId indexArrayRd = m_Meshes.MeshSurfaceGetIndexArray(element.surface, kBaseLod);
@@ -1159,6 +1204,62 @@ std::uint32_t RenderForwardClustered::IndicesToPrimitives(RSE::PrimitiveType pri
     static const std::uint32_t divisor[RSE::PRIMITIVE_MAX] = {1, 2, 1, 3, 1};
     static const std::uint32_t subtractor[RSE::PRIMITIVE_MAX] = {0, 0, 1, 0, 2};
     return (indices - subtractor[primitive]) / divisor[primitive];
+}
+
+void RenderForwardClustered::UpdateShaderQualitySettings() {
+    SceneShader::ShaderSpecialization specialization = {};
+    specialization.bits0.decalUseMipmaps = kDecalsUseMipmaps;
+    specialization.bits0.projectorUseMipmaps = kProjectorsUseMipmaps;
+
+    specialization.bits0.softShadowSamples = std::uint32_t(kSoftSamples);
+    specialization.bits0.penumbraShadowSamples = std::uint32_t(kPenumbraSamples);
+    specialization.bits0.directionalSoftShadowSamples = std::uint32_t(kDirectionalSoftSamples);
+    specialization.bits0.directionalPenumbraShadowSamples = std::uint32_t(kDirectionalPenumbraSamples);
+    specialization.bits0.useLightmapBicubicFilter = kLightmapFilterBicubic;
+    specialization.bits1.fogUseLegacyBlending = kFogUseLegacyBlending;
+    m_SceneShader.SetDefaultSpecialization(specialization);
+}
+
+std::string RenderForwardClustered::SceneShaderDefines() {
+    std::string defines;
+    defines += std::format("\n#define MAX_ROUGHNESS_LOD {}.0\n", kRoughnessLayers - 1);
+    if (kUseRadianceOctmapArray) {
+        defines += "\n#define USE_RADIANCE_OCTMAP_ARRAY \n";
+    }
+    defines += std::format("\n#define SDFGI_OCT_SIZE {}\n", kSdfgiLightprobeOctahedronSize);
+    defines += std::format("\n#define MAX_DIRECTIONAL_LIGHT_DATA_STRUCTS {}\n", SceneCull::kMaxDirectionalLights);
+
+    const bool forceVertexShading = kForceVertexShading;
+    if (forceVertexShading) {
+        defines += "\n#define USE_VERTEX_LIGHTING\n";
+    }
+
+    const bool multiBounceOcclusion = kMultiBounceOcclusion;
+    if (multiBounceOcclusion) {
+        defines += "\n#define MULTI_BOUNCE_OCCLUSION_ENABLED\n";
+    }
+
+    const bool specularOcclusion = kSpecularOcclusion;
+    if (!specularOcclusion) {
+        defines += "\n#define SPECULAR_OCCLUSION_DISABLED\n";
+    }
+
+    const bool textureStreaming = kTextureStreaming;
+    if (textureStreaming) {
+        defines += "\n#define TEXTURE_STREAMING\n";
+
+        const bool prepassEnabled = kDepthPrepassEnable;
+        if (prepassEnabled) {
+            defines += "\n#define TEXTURE_STREAMING_DEPTH_PREPASS\n";
+        }
+    }
+
+    // lightmaps
+    defines += std::format("\n#define MAX_LIGHTMAP_TEXTURES {}\n", kMaxLightmaps);
+    defines += std::format("\n#define MAX_LIGHTMAPS {}\n", kMaxLightmaps);
+
+    defines += std::format("\n#define MATERIAL_UNIFORM_SET {}\n", std::uint32_t(MATERIAL_UNIFORM_SET));
+    return defines;
 }
 
 // _fill_instance_data and _fill_render_list's render info: each element of a list is an object and a
@@ -1182,9 +1283,12 @@ void RenderForwardClustered::Render(const RenderData &data, Core::Rid renderTarg
     const std::vector<RenderSurface> &opaque = overdraw ? noSurfaces : data.opaque;
     std::vector<RenderSurface> alpha = data.alpha;
     if (overdraw) {
+        // The scene shader's overdraw material (Godot's _render_list_template binds its shader and uniform set).
+        auto *overdrawMaterial = static_cast<SceneShader::MaterialData *>(
+            m_Materials.MaterialGetData(m_SceneShader.overdrawMaterial, MaterialStorage::SHADER_TYPE_3D));
         alpha.insert(alpha.end(), data.opaque.begin(), data.opaque.end());
         for (RenderSurface &element : alpha) {
-            element.material = m_SceneShader.OverdrawMaterial();
+            element.material = overdrawMaterial;
         }
     }
     // sort_by_reverse_depth_and_priority: by priority, then the farthest first.

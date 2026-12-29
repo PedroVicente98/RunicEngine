@@ -218,7 +218,7 @@ RenderData SceneCull::Cull(MeshStorage &meshes, const std::vector<Instance> &ins
             }
             const RenderSurface element{
                 meshes.MeshGetSurface(instance.mesh, j), material, instance.transform, mirror, nonUniform, depth};
-            if (!material->shaderData->IsOpaque()) {
+            if (material->shaderData->UsesAlphaPass()) {
                 if (!shadowPass) {
                     alpha->push_back(element);
                 }
