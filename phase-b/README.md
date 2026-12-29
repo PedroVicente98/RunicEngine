@@ -25,8 +25,23 @@ the slices after it up to slice 18 · Material editor (EDT-25, RunicEngine#298),
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
 **Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 6 below, the scene renderer (steps 1
-to 5 are done). It starts by reading its Godot files whole and splitting it into parts, as step 5 was split; the split
-goes in Open items.
+to 5 are done), in four parts (provisional split, D120 in Open items), each read whole, built, checked on the three
+presets and committed on its own, as step 5 was:
+
+   1. `scene_shader_forward_clustered` whole, on Godot's pipeline hash map (`pipeline_hash_map_rd`, brought forward
+      from checkpoint 7, D121). **In progress:** both are read whole; `PipelineHashMapRd.hpp` is written and kept
+      unbuilt in `phase-b/wip-ren6-step6/` (D4), whose README says what part 1 still has to do. Godot's pipeline hash
+      map drops a task without waiting for it (P68), and the scene shader's compiler actions lack Godot's `PI`, `TAU`
+      and `E` renames (P69): part 1 fixes both.
+   2. The scene renderer: `renderer_scene_render` and `renderer_scene_render_rd`, `render_data_rd` and
+      `storage/render_data` (D118), `RenderSceneDataRD::update_ubo` (D117), `render_forward_clustered` whole,
+      `renderer_geometry_instance` (checkpoint 2's file, which the scene renderer's interface and the forward
+      renderer's instances need) and `best_fit_normal.glsl`. About 10,000 lines: split again when read, if needed.
+   3. `renderer_compositor` and `renderer_compositor_rd`, `renderer_viewport`.
+   4. `scene/resources/material`: Godot's `Material`, `ShaderMaterial` and `BaseMaterial3D` with its shader generation,
+      which slice 18's material editor edits.
+
+What calls a later checkpoint's module comes with that checkpoint, named in place (D97), as in step 5.
 
 Step 5, the storage, was done in seven parts (provisional split, D90 in Open items), each read whole, built, checked
 on the three presets and committed on its own:
@@ -110,7 +125,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) in progress in four parts: part 1 (the scene shader whole, on Godot's pipeline hash map) being written, unbuilt work in `phase-b/wip-ren6-step6/` | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -352,6 +367,14 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   `render_buffers_create` makes them and configured as a viewport configures them, so its depth is Godot's D32 with
   stencil, or D24 with stencil (D119; keeping Phase A's textures until step 6 is the other way, two buffer systems for
   a step; changing costs one function).
+- **REN-6 step 6's split and part 1's decision (provisional; D120 and D121 in RunicDocs › Active development
+  decisions):** step 6 goes in four parts, from the bottom up as step 5 did: the scene shader, the scene renderer, the
+  compositor and the viewport, the material resources (D120; one commit for about 19,200 lines, or Godot's files in
+  another order, are the other ways; changing costs nothing until a part is committed); Godot's pipeline hash map comes
+  forward from checkpoint 7 with the scene shader that holds its pipelines in one, its compilations as jobs on the
+  device's worker pool, Godot's task priorities dropped (Core's pool has none) and a finished task waited for before it
+  is freed (D121, P68; keeping Phase A's map of pipelines until checkpoint 7 is the other way, two caches and part 1
+  not Godot's whole file; changing costs moving one file).
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
