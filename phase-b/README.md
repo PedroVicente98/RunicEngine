@@ -28,7 +28,7 @@ things wait for that end, with the owner at the computer: `programs.runic_editor
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** REN-6 checkpoint 2 (slice 14b), scene culling, step 3: the scene cull's state. The checkpoint's Godot files
+**Next step:** REN-6 checkpoint 2 (slice 14b), scene culling, step 4: the light culler. The checkpoint's Godot files
 are read whole (`renderer_scene_cull`, `rendering_light_culler`, `renderer_scene_occlusion_cull`, `dynamic_bvh` and the
 raycast module's `raycast_occlusion_cull`, 10,041 lines; `renderer_geometry_instance` came in checkpoint 1), so it goes
 in six steps (provisional split, D156, reordered by D158), each read whole, built, checked on the three presets and
@@ -56,7 +56,16 @@ committed on its own:
    3. The scene cull's state: `renderer_scene_cull`'s cameras, scenarios, instances and their bases, pairing, visibility
       ranges and parents, the dirty-instance update, `update` and `free`, with a pair of trees per cell as RunicDocs ›
       Godot-derived code › The port in one slice says; what a later checkpoint's storage makes waits for it, named in
-      place (D97).
+      place (D97). **Done** (eb598da): Godot's scene cull whole but its frame in `Source/Scene/RendererSceneCull`: cameras
+      with their cell, scenarios, instances and their bases, the pairing, visibility ranges and parents, the
+      dirty-instance update, `update` and `free`, Godot's cull queries and the occluders. A scenario keeps a pair of trees
+      per render cell, made with the cell's first leaf and freed with its last; the pairing and the queries visit the
+      cells around a shape and those with a far-reaching leaf, the shape moved into each cell's space in double (D160);
+      the occluders reach the occlusion culling in one float space (D161); the trees' optimization goes to one cell a
+      frame, in turns (D162). Godot has no test of it: 16 tests, 5 on the CPU for the cells (among them 400 random
+      queries checked against every leaf) and 11 on the GPU. Godot's lightmap cast is fixed (P106); a refused visibility
+      parent's raised depths (P107) and a skeleton on a multimesh (P108) are Godot's, kept. What a later checkpoint's
+      storage makes is named in place (D97).
    4. The light culler: `rendering_light_culler` whole, on the scene cull's instances and bounds (D158).
    5. The scene cull's frame: `render_camera`, `_render_scene` and `_scene_cull` on Core's pool, `_visibility_cull`, the
       directional shadows with the light culler and the occlusion buffers; the cells' offsets reach the forward
@@ -249,7 +258,7 @@ work). Commits are the contract's and the code's.
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
 |  | REN-6 checkpoint 1 · Device, shaders and storage | Done in seven steps: steps 1 to 4 (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) done in six parts (the scene shader whole, on Godot's pipeline hash map; the scene renderer's interface and data, with Godot's environment, camera attributes and compositor storages; the forward renderer's geometry instances, pipelines compiled ahead, render lists and shadow passes; the frame: Godot's RD scene renderer, `_render_scene` and its passes, `update_ubo`, the tonemapper; the compositor and the viewports: the server's frame, the blits, the boot image, `draw_viewports`, the facade on them; Godot's material resources and the Shader resource); step 7 (the reference scenes and the comparison) done in three parts (the texture scene; the material scene; the checkpoint's last ten files checked whole, the preprocessor's conditions on Godot's Expression) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 6), f089b82 (2 of 6), 11b3941 (3 of 6), 54f5c5b (4 of 6), 6109241 (5 of 6), 9f81f3e (6 of 6); step 7: 6044de8 (1 of 3), b30d84e (2 of 3), f92fc1b (3 of 3) |
-|  | REN-6 checkpoint 2 · Scene culling | In progress in six steps: step 1 (the foundations: DynamicBVH, BinSortedArray, the culling's math bit for bit with Godot 4.8) done; step 2 (the occlusion culling whole, on Embree 4.4.0 and Core's pool) done; step 3 (the scene cull's state) next | fbfb742, c01e694 |
+|  | REN-6 checkpoint 2 · Scene culling | In progress in six steps: step 1 (the foundations: DynamicBVH, BinSortedArray, the culling's math bit for bit with Godot 4.8) done; step 2 (the occlusion culling whole, on Embree 4.4.0 and Core's pool) done; step 3 (the scene cull's state, on a pair of trees per render cell) done; step 4 (the light culler) next | fbfb742, c01e694, eb598da |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
 |  | REN-6 checkpoint 5 · Effects, antialiasing and upscaling | Not started | |
@@ -737,6 +746,24 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   denormals-are-zero on for the thread that first builds a scene (the device's thread) and leaves them on; ported as
   Godot does, so on the client that thread's other work gets zero where a denormal result was. Saving and restoring the
   control word around Embree's calls is the other way; changing it costs a guard in two functions.
+- **A pair of trees per cell (provisional, D160):** RunicDocs › Godot-derived code › Culling per cell keeps Godot's
+  DynamicBVH with one pair per cell and positions local to it, and leaves open how a shape finds the cells. Here a shape
+  given in one cell's space visits, once each, the cells around it, as far as a leaf reaches past its own cell before it
+  counts as far-reaching (one cell), looked up in the scenario's map (or the cells with leaves walked when they are
+  fewer), then every cell with a far-reaching leaf; the convex query walks the cells with leaves (a convex shape may be
+  open); the flat arrays stay one per scenario, each entry naming its leaf's cell. The other ways: Godot's one pair per
+  scenario (32-bit positions, against RunicDocs), flat arrays per cell, every cell's root tested by each query, a reach
+  of half a cell (8 lookups instead of 27, but every light over 32 m across becomes far-reaching), levels of cells, the
+  cells' coordinates in the arrays. Changing it is the cells' section of the scene cull, and the reach one constant;
+  step 6's measurement (one tree pair per cell, above) may change the cell a tree covers.
+- **Occluders in one float space (provisional, D161):** Godot's occlusion culling keeps a scenario's occluders in one
+  float scene, so an occluder's transform reaches it with its cell's corner added in double (a float's step is 1 mm at
+  8 km, 4 mm at 32 km); step 5 gives it the camera in the same space. The other way is an origin per scenario near the
+  camera, the scene placed again when the camera goes far. Changing it is one function and the camera's.
+- **The trees' optimization in turns (provisional, D162):** Godot gives each of a scenario's two trees 10 incremental
+  passes a frame; here they go to one cell's pair a frame, the cells taking turns. Every cell's passes each frame would
+  cost about 36 ms a frame over a world 10 km across (24,000 cells). The other way is the cells changed since their turn
+  first. Changing it is one function; step 6 measures it.
 - **Reported to Math (REN-6 checkpoint 2, step 1):** `AABB::Grown` adds the amount to the size twice (two roundings)
   where Godot's `grow_by` adds twice the amount; `Basis::Orthonormalized` and the normalizations use GLM's inverse
   square root where Godot divides by the length; `Basis::Inverse` lacks Godot's check of a zero determinant; Math builds
@@ -766,6 +793,7 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 | Culling, 10,000 and 50,000 instances | | | | |
 | The culling's math against Godot 4.8's binary (REN-6 checkpoint 2, step 1) | — | 133 cases, all 3,930 numbers bit for bit | the reference | CPU (x86-64-v3, the Renderer without FMA contraction), 30 December 2026 |
 | The occlusion culling (REN-6 checkpoint 2, step 2) | none (no occlusion buffer) | every pixel's depth within 1e-4 of its distance to the wall, perspective and orthogonal, on the calling thread and on a pool of four through Godot's three ways of splitting the work; Embree starts no thread (13 more with Godot's `rtcCommitScene`, 16 processors); the debug texture read back equal to the depths' log scale; the Renderer's debug tests 402 s for 333 tests | — (Godot has no test of it) | CPU and NVIDIA RTX 3050 Laptop, 30 December 2026 |
+| The scene cull's state (REN-6 checkpoint 2, step 3) | Phase A's cull: no tree, a frustum test of every instance | 400 random queries against 300 leaves spread over 9×9×9 cells visit exactly the cells in reach and those with a far-reaching leaf, each once, by lookup and by walk; pairing, the box, ray and convex queries and the visibility entries across cells; the Renderer's debug tests 419 s for 349 tests | — (Godot has no test of it) | CPU and NVIDIA RTX 3050 Laptop, 30 December 2026 |
 
 ## Hours
 
