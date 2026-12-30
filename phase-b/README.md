@@ -28,11 +28,37 @@ things wait for that end, with the owner at the computer: `programs.runic_editor
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** REN-6 checkpoint 2 (slice 14b), scene culling: its Godot files (RunicDocs › Godot port map › REN-6 ›
-checkpoint 2: `renderer_scene_cull`, `rendering_light_culler`, `renderer_scene_occlusion_cull`, `dynamic_bvh`, the
-raycast module's occlusion culler, and `renderer_geometry_instance`, which came forward in checkpoint 1) read whole and
-split into steps, as checkpoint 1's were, then its reference scenes, the meshes with LODs among them (D145). Checkpoint 1
-is done: its seven steps are below.
+**Next step:** REN-6 checkpoint 2 (slice 14b), scene culling, step 2: the occlusion culling. The checkpoint's Godot files
+are read whole (`renderer_scene_cull`, `rendering_light_culler`, `renderer_scene_occlusion_cull`, `dynamic_bvh` and the
+raycast module's `raycast_occlusion_cull`, 10,041 lines; `renderer_geometry_instance` came in checkpoint 1), so it goes
+in six steps (provisional split, D156, reordered by D158), each read whole, built, checked on the three presets and
+committed on its own:
+
+   1. The foundations: `dynamic_bvh` whole; `bin_sorted_array` (on a `std::vector`, as checkpoint 1 has Godot's
+      `PagedArray`, so in the Renderer, not Core); the geometry and math the cull, the light culler and the occlusion
+      culler call (`compute_convex_mesh_points`, the AABB, plane, projection and transform functions), with Godot's
+      tests where it has them. **Done** (fbfb742): DynamicBVH and BinSortedArray whole in `Source/Scene` (Godot tests
+      neither: both are checked against a search of every element); the culling's math gives Godot 4.8's bits on the 133
+      cases its binary computed (`Tests/References/scene_math`, 3,930 numbers), with the Renderer built without fused
+      multiply-adds as Godot is, and Godot's float factors, double steps and signed zeros (D157); Godot's projection,
+      AABB and convex-points tests pass; `clear()`'s stale leaf count is Godot's and kept (P98); what Math does
+      otherwise than Godot is reported to it (Open items).
+   2. The occlusion culling: `renderer_scene_occlusion_cull` and `raycast_occlusion_cull` whole, on Embree 4.4.0 built
+      as Godot builds it.
+   3. The scene cull's state: `renderer_scene_cull`'s cameras, scenarios, instances and their bases, pairing, visibility
+      ranges and parents, the dirty-instance update, `update` and `free`, with a pair of trees per cell as RunicDocs ›
+      Godot-derived code › The port in one slice says; what a later checkpoint's storage makes waits for it, named in
+      place (D97).
+   4. The light culler: `rendering_light_culler` whole, on the scene cull's instances and bounds (D158).
+   5. The scene cull's frame: `render_camera`, `_render_scene` and `_scene_cull` on Core's pool, `_visibility_cull`, the
+      directional shadows with the light culler and the occlusion buffers; the cells' offsets reach the forward
+      renderer's lists; the facade on the scene cull, Phase A's cull gone.
+   6. The reference scenes and the measurements: culling scenes (visible sets equal to Godot 4.8's), the meshes with LODs
+      (D145), repeated meshes and multimeshes; culling time at 10,000 and 50,000 instances (Phase A's loop, the port,
+      Godot 4.8) and one tree pair per cell against blocks of cells at 1, 5 and 10 km (the open item below); the parity
+      rows and the issue comment.
+
+Checkpoint 1 is done: its seven steps are below.
 
 Step 7, the checkpoint's reference scenes, went in three parts (provisional, D145: the meshes with LODs go to checkpoint
 2's scenes, where RunicDocs checks the LOD selection), each built, checked on the three presets and committed on its
@@ -215,7 +241,7 @@ work). Commits are the contract's and the code's.
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
 |  | REN-6 checkpoint 1 · Device, shaders and storage | Done in seven steps: steps 1 to 4 (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) done in six parts (the scene shader whole, on Godot's pipeline hash map; the scene renderer's interface and data, with Godot's environment, camera attributes and compositor storages; the forward renderer's geometry instances, pipelines compiled ahead, render lists and shadow passes; the frame: Godot's RD scene renderer, `_render_scene` and its passes, `update_ubo`, the tonemapper; the compositor and the viewports: the server's frame, the blits, the boot image, `draw_viewports`, the facade on them; Godot's material resources and the Shader resource); step 7 (the reference scenes and the comparison) done in three parts (the texture scene; the material scene; the checkpoint's last ten files checked whole, the preprocessor's conditions on Godot's Expression) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 6), f089b82 (2 of 6), 11b3941 (3 of 6), 54f5c5b (4 of 6), 6109241 (5 of 6), 9f81f3e (6 of 6); step 7: 6044de8 (1 of 3), b30d84e (2 of 3), f92fc1b (3 of 3) |
-|  | REN-6 checkpoint 2 · Scene culling | Not started | |
+|  | REN-6 checkpoint 2 · Scene culling | In progress in six steps: step 1 (the foundations: DynamicBVH, BinSortedArray, the culling's math bit for bit with Godot 4.8) done; step 2 (the occlusion culling) next | fbfb742 |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
 |  | REN-6 checkpoint 5 · Effects, antialiasing and upscaling | Not started | |
@@ -672,6 +698,28 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   count is taken modulo 64 and a power past int64's range converts to the smallest value, as Godot's x86-64 builds do
   (`(1 << 64) == 1` holds in Godot's binary). Refusing such a condition is the other way (a difference from Godot);
   changing costs three helpers.
+- **Checkpoint 2 in six steps (provisional, D156):** the foundations, the light culler, the occlusion culling, the scene
+  cull's state, its frame, then the reference scenes and the measurements, each read whole, built, checked and
+  committed on its own, as checkpoint 1's steps were: the scene cull calls the light culler and the occlusion culler,
+  so they come first, and its 6,005 lines split where Godot's file does, between what changes the scene and what draws
+  a frame. One commit for the checkpoint is the other way; changing costs nothing (an order of work).
+- **Godot's arithmetic in the Renderer (provisional, D157):** the Renderer and its tests build with `-ffp-contract=off`,
+  as Godot builds all its code, and SceneMath keeps Godot's steps in double, its float factors, its normalization by a
+  division, the order of its operations and its signed zeros, so the culling's math gives Godot 4.8's bits (133 cases
+  from its binary). Keeping the compilers' fused multiply-adds and comparing within a few units in the last place is the
+  other way, and building the whole Engine without them a third (the owner's and RunicDocs' choice); changing costs one
+  compile option and the reference test's tolerance.
+- **The light culler after the scene cull's state (provisional, D158):** Godot's `rendering_light_culler` includes
+  `renderer_scene_cull.h` and works on its `Instance` and `InstanceBounds` (a light's base and transform, an instance's
+  transformed box, the bounds the cull keeps), so it cannot be ported before them, while the occlusion culling needs
+  nothing of the scene cull. Step 2 is the occlusion culling, step 3 the scene cull's state, step 4 the light culler,
+  step 5 the frame. Stand-in types for the light culler in step 2 are the other way (not Godot's file as it is);
+  changing costs nothing (an order of work).
+- **Reported to Math (REN-6 checkpoint 2, step 1):** `AABB::Grown` adds the amount to the size twice (two roundings)
+  where Godot's `grow_by` adds twice the amount; `Basis::Orthonormalized` and the normalizations use GLM's inverse
+  square root where Godot divides by the length; `Basis::Inverse` lacks Godot's check of a zero determinant; Math builds
+  with fused multiply-adds. They are Math's to change (its package); the Renderer's SceneMath has Godot's own of each
+  the culling calls meanwhile.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
@@ -694,6 +742,7 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 | REN-6 checkpoint 1's material scene against Godot 4.8's image (step 7, part 2) | — | lavapipe: 100% of the pixels within 8/255, largest difference 3/255, every cell; NVIDIA: 99.504% of the reference, smallest cell 99.278% (deep parallax), and within 3/255 of Godot's own NVIDIA image; Godot's NVIDIA and lavapipe images differ by as much, 64.5% of the alpha hash's cell within 8/255; the Renderer's debug tests 390 s for 299 tests | the reference (lavapipe) | NVIDIA RTX 3050 Laptop and lavapipe, 30 December 2026 |
 | The shader preprocessor's conditions against Godot 4.8 (REN-6 checkpoint 1, step 7, part 3): 101 conditions, each in a `#if` and a `#elif` | Phase A's evaluator: 152 of 202 decided as Godot decides them (it fixed `^` and `~`, refused a division by zero, a negative shift, `- -1` and `!!1`, and took what Godot's Variant types refuse) | 202 of 202: the same code as Godot's, or a refusal where Godot refused; the Renderer's debug tests 389 s for 304 tests | the reference (Godot's binary) | NVIDIA RTX 3050 Laptop, 30 December 2026 |
 | Culling, 10,000 and 50,000 instances | | | | |
+| The culling's math against Godot 4.8's binary (REN-6 checkpoint 2, step 1) | — | 133 cases, all 3,930 numbers bit for bit | the reference | CPU (x86-64-v3, the Renderer without FMA contraction), 30 December 2026 |
 
 ## Hours
 
