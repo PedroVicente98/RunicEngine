@@ -28,11 +28,23 @@ things wait for that end, with the owner at the computer: `programs.runic_editor
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 7 below (steps 1 to 6 are done): the
-checkpoint's reference scenes in Godot 4.8 (texture types and formats, materials, meshes with LODs) and the comparison,
-the parity rows, the issue comment. Step 6, the scene renderer, went in six parts (provisional split: D120 made four,
-and D125 split the scene renderer in three once its files were read; Open items), each read whole, built, checked on the
-three presets and committed on its own, as step 5 was:
+**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 7 below (steps 1 to 6 are done), the
+checkpoint's reference scenes, part 2, the material scene. Step 7 goes in three parts (provisional, D145: the meshes
+with LODs go to checkpoint 2's scenes, where RunicDocs checks the LOD selection), each built, checked on the three
+presets and committed on its own:
+
+   1. The texture scene: each of Godot's 49 image formats and its other texture types (mipmaps, a 2D array, a cube map,
+      a cube map array, a 3D texture) on an unshaded quad, rendered by Godot 4.8 with the images' bytes; the facade's
+      layered and 3D textures (D146). **Done** (6044de8): Runic's image equals Godot's on lavapipe (largest difference
+      0/255) and is within 4/255 on NVIDIA; Godot's etcpak decompressor refuses three formats, which is kept (P91); a
+      texture the storage refuses no longer leaves its RID allocated (P92).
+   2. The material scene: StandardMaterial3D and ORMMaterial3D configurations on meshes under a sun with a shadow, with
+      what the facade needs to make them (StandardMaterial3D by its properties, the meshes' colors and second UVs).
+   3. The parity rows, the module's docs and the comment on the issue that close the checkpoint.
+
+Step 6, the scene renderer, went in six parts (provisional split: D120 made four, and D125 split the scene renderer in
+three once its files were read; Open items), each read whole, built, checked on the three presets and committed on its
+own, as step 5 was:
 
    1. `scene_shader_forward_clustered` whole, on Godot's pipeline hash map (`pipeline_hash_map_rd`, brought forward
       from checkpoint 7, D121). **Done** (ecbf548): the 50 variants in Godot's four groups, the pipeline key and its
@@ -164,8 +176,8 @@ the checkpoint goes in seven steps, each read whole, built and checked on the th
    `RenderSceneDataRD::update_ubo`, D117), the rest of `render_forward_clustered` and
    `scene_shader_forward_clustered`, `renderer_compositor(_rd)`, `renderer_viewport`, `scene/resources/material`, the
    remaining shaders (`best_fit_normal`, `samplers_inc`, `tex_blit`).
-7. The checkpoint's reference scenes in Godot 4.8 (texture types and formats, materials, meshes with LODs) and the
-   comparison; the parity rows; the issue comment.
+7. The checkpoint's reference scenes in Godot 4.8 (texture types and formats, materials; the meshes with LODs go to
+   checkpoint 2's scenes, D145) and the comparison; the parity rows; the issue comment.
 
 The first session (28 December 2026) is done: RunicDocs' `phase/b` was cut from `docs/godot-4.8-port` with the owner's
 unpushed commits brought in (below), `checks.catalog_sync` passes, and the `debug` tests pass, 753 of 753, with the GPU and
@@ -183,7 +195,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) done in six parts (the scene shader whole, on Godot's pipeline hash map; the scene renderer's interface and data, with Godot's environment, camera attributes and compositor storages; the forward renderer's geometry instances, pipelines compiled ahead, render lists and shadow passes; the frame: Godot's RD scene renderer, `_render_scene` and its passes, `update_ubo`, the tonemapper; the compositor and the viewports: the server's frame, the blits, the boot image, `draw_viewports`, the facade on them; Godot's material resources and the Shader resource); step 7 (the reference scenes and the comparison) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 6), f089b82 (2 of 6), 11b3941 (3 of 6), 54f5c5b (4 of 6), 6109241 (5 of 6), 9f81f3e (6 of 6) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) done in six parts (the scene shader whole, on Godot's pipeline hash map; the scene renderer's interface and data, with Godot's environment, camera attributes and compositor storages; the forward renderer's geometry instances, pipelines compiled ahead, render lists and shadow passes; the frame: Godot's RD scene renderer, `_render_scene` and its passes, `update_ubo`, the tonemapper; the compositor and the viewports: the server's frame, the blits, the boot image, `draw_viewports`, the facade on them; Godot's material resources and the Shader resource); step 7 (the reference scenes and the comparison) in three parts: part 1 (the texture scene, 6044de8) done | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 6), f089b82 (2 of 6), 11b3941 (3 of 6), 54f5c5b (4 of 6), 6109241 (5 of 6), 9f81f3e (6 of 6) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -596,6 +608,15 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   and its overlay's alpha blending without the depth test, where Godot's selected on-top gizmo is opaque at the highest
   priority. The hand-copied shader code is gone (P89). Keeping it is the other way (two copies of the generator's
   output); changing costs the layer's `MakeGizmoMaterial`.
+- **Step 7 in three parts; the meshes with LODs in checkpoint 2 (provisional, D145):** the texture scene, the material
+  scene, then the parity rows and the issue. RunicDocs' port map checks the mesh LOD selection with checkpoint 2's
+  scenes (its section on checkpoint 2, Scene culling: "ported and checked here"), where the facade's meshes take their
+  LODs; step 7's first wording had a LOD scene here. A LOD scene in checkpoint 1 is the other way (one more scene and
+  the facade's LODs a checkpoint earlier); changing costs nothing ported.
+- **The facade's layered and 3D textures (provisional, D146):** `CreateTextureLayered` and `CreateTexture3D`, Godot's
+  `texture_2d_layered_create` and `texture_3d_create`, with handles a `ShaderValue` takes as their RIDs, for the texture
+  scene's types. A texture made from a Godot resource (an ImageTexture3D, a Cubemap) in the facade is the other way,
+  which the facade does not have; changing costs the two functions.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
@@ -614,6 +635,7 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 | The first lit scene on Godot's frame (REN-6 checkpoint 1, step 6, part 4) | 99.997% within 8/255 (Godot's lists, Phase A's frame) | 99.997% within 8/255, largest difference 100/255; the Renderer's debug tests 304 s for 266 tests | the reference | NVIDIA, 30 December 2026 |
 | The first lit scene through Godot's viewport (REN-6 checkpoint 1, step 6, part 5) | 99.997% within 8/255 (the facade standing for the viewport) | 99.997% within 8/255, largest difference 100/255; the Renderer's debug tests 313 s for 284 tests | the reference | NVIDIA, 30 December 2026 |
 | Godot's material resources against Godot 4.8 (REN-6 checkpoint 1, step 6, part 6) | the debug layer's two hand-copied shaders | 52 of 52 configurations: the shader (the NOTE line aside), every parameter's value, the property list and the next pass equal, each shader compiled by the scene shader; the ShaderMaterial's 16 properties, values and revert values equal; the Renderer's debug tests 316 s for 294 tests | the reference | NVIDIA, 30 December 2026 |
+| REN-6 checkpoint 1's texture scene against Godot 4.8's image (step 7, part 1) | — | 100% of the pixels within 8/255: largest difference 0/255 on lavapipe, 4/255 on NVIDIA; the Renderer's debug tests 331 s for 296 tests | the reference (lavapipe) | NVIDIA RTX 3050 Laptop and lavapipe, 30 December 2026 |
 | Culling, 10,000 and 50,000 instances | | | | |
 
 ## Hours
