@@ -1,0 +1,10 @@
+; The material resources' reference, written by the official Godot 4.8 binary (render.gd): the shaders BaseMaterial3D
+; writes, their parameters and the property lists. Only the settings it depends on are written; everything else is
+; Godot's default (rendering/lights_and_shadows/use_physical_light_units is off).
+config_version=5
+
+[application]
+config/name="engine:test_standard_materials"
+
+[rendering]
+renderer/rendering_method="forward_plus"

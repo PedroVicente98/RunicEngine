@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  material.cpp                                                          */
+/*  node_3d_editor_gizmos.cpp                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -27,9 +27,9 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), scene/resources/material.cpp, scene/resources/immediate_mesh.cpp; rewritten in Runic types.
-// The debug layer (REN-4): see DebugLayerRenderer.hpp. The material code is what BaseMaterial3D::_update_shader writes
-// for the gizmo and label materials (get_material_for_2d_params); the rest is the Runic side of the upload.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), editor/scene/3d/node_3d_editor_gizmos.cpp (EditorNode3DGizmoPlugin::create_material), scene/resources/immediate_mesh.cpp; rewritten in Runic types.
+// The debug layer (REN-4): see DebugLayerRenderer.hpp. The materials are made as
+// EditorNode3DGizmoPlugin::create_material makes a gizmo's; the rest is the Runic side of the upload.
 
 #include "Scene/DebugLayerRenderer.hpp"
 
@@ -64,62 +64,10 @@ using ::Runic::RenderData::DebugBatch;
 using ::Runic::RenderData::DebugPrimitive;
 using ::Runic::RenderData::PackedColor;
 
-constexpr std::array<const char *, 2> kShapeShaderPaths = {"engine:debug_shapes.gdshader",
-                                                           "engine:debug_shapes_overlay.gdshader"};
-constexpr std::array<const char *, 2> kTextShaderPaths = {"engine:debug_text.gdshader",
-                                                          "engine:debug_text_overlay.gdshader"};
-constexpr std::string_view kFontUniform = "texture_albedo";
-
-// The render modes of a gizmo material (TRANSPARENCY_ALPHA, SHADING_MODE_UNSHADED, CULL_DISABLED), and the overlay
-// batch's FLAG_DISABLE_DEPTH_TEST.
-constexpr std::string_view kRenderModes = "blend_mix, depth_draw_opaque, cull_disabled, unshaded";
-constexpr std::array<std::string_view, 2> kDepthTestModes = {"", ", depth_test_disabled"};
-
-// FLAG_SRGB_VERTEX_COLOR and FLAG_ALBEDO_FROM_VERTEX_COLOR; the text's albedo texture (filtered as the 8×8 font
-// needs: nearest, no repeat).
-constexpr std::string_view kShapeShaderFormat = R"(shader_type spatial;
-render_mode {};
-
-void vertex() {{
-	// Vertex Color is sRGB: Enabled
-	if (!OUTPUT_IS_SRGB) {{
-		COLOR.rgb = mix(
-				pow((COLOR.rgb + vec3(0.055)) * (1.0 / (1.0 + 0.055)), vec3(2.4)),
-				COLOR.rgb * (1.0 / 12.92),
-				lessThan(COLOR.rgb, vec3(0.04045)));
-	}}
-}}
-
-void fragment() {{
-	vec4 albedo_tex = vec4(1.0);
-	// Vertex Color Use as Albedo: Enabled
-	albedo_tex *= COLOR;
-	ALBEDO = albedo_tex.rgb;
-	ALPHA = albedo_tex.a;
-}}
-)";
-constexpr std::string_view kTextShaderFormat = R"(shader_type spatial;
-render_mode {};
-uniform sampler2D texture_albedo : source_color, filter_nearest, repeat_disable;
-
-void vertex() {{
-	// Vertex Color is sRGB: Enabled
-	if (!OUTPUT_IS_SRGB) {{
-		COLOR.rgb = mix(
-				pow((COLOR.rgb + vec3(0.055)) * (1.0 / (1.0 + 0.055)), vec3(2.4)),
-				COLOR.rgb * (1.0 / 12.92),
-				lessThan(COLOR.rgb, vec3(0.04045)));
-	}}
-}}
-
-void fragment() {{
-	vec4 albedo_tex = texture(texture_albedo, UV);
-	// Vertex Color Use as Albedo: Enabled
-	albedo_tex *= COLOR;
-	ALBEDO = albedo_tex.rgb;
-	ALPHA = albedo_tex.a;
-}}
-)";
+// The overlay batch draws over the scene (FLAG_DISABLE_DEPTH_TEST, as set_on_top_of_alpha sets it); the font is
+// sampled without repeat (its texels are glyphs of an atlas).
+constexpr std::array<bool, 2> kWithoutDepthTest = {false, true};
+constexpr bool kFontRepeats = false;
 
 // The overlay batch draws after the world batch (a higher render priority, as an on-top gizmo's).
 constexpr std::array<int, 2> kBatchPriorities = {0, 1};
@@ -188,8 +136,10 @@ SurfaceData PackSurface(std::span<const Math::Vec3> positions, std::span<const P
 } // namespace
 
 DebugLayerRenderer::DebugLayerRenderer(RenderForwardClustered &forward, MaterialStorage &materials,
-                                       TextureStorage &textures, MeshStorage &meshes)
-    : m_Forward(forward), m_Materials(materials), m_Textures(textures), m_Meshes(meshes) {}
+                                       TextureStorage &textures, MeshStorage &meshes,
+                                       BaseMaterial3D::Shared &baseMaterials)
+    : m_Forward(forward), m_Materials(materials), m_Textures(textures), m_Meshes(meshes),
+      m_BaseMaterials(baseMaterials) {}
 
 DebugLayerRenderer::~DebugLayerRenderer() {
     // The geometry instances go before the meshes they draw.
@@ -213,18 +163,10 @@ DebugLayerRenderer::~DebugLayerRenderer() {
     for (auto &[id, cached] : m_CachedMeshes) {
         FreeMesh(cached.mesh);
     }
-    for (const auto *rids : {&m_TextMaterials, &m_ShapeMaterials}) {
-        for (const Core::Rid material : *rids) {
-            if (material.IsValid()) {
-                m_Materials.MaterialFree(material);
-            }
-        }
-    }
-    for (const auto *rids : {&m_TextShaders, &m_ShapeShaders}) {
-        for (const Core::Rid shader : *rids) {
-            if (shader.IsValid()) {
-                m_Materials.ShaderFree(shader);
-            }
+    // The materials go before the font they sample.
+    for (auto *materials : {&m_TextMaterialResources, &m_ShapeMaterialResources}) {
+        for (std::unique_ptr<StandardMaterial3D> &material : *materials) {
+            material.reset();
         }
     }
     if (m_Font) {
@@ -282,52 +224,54 @@ Core::Result<void> DebugLayerRenderer::Initialize() {
     m_Font = Texture2DId{fontTexture.GetId()};
 
     for (std::size_t batch = 0; batch < kBatchCount; batch++) {
-        const std::string modes = std::string(kRenderModes) + std::string(kDepthTestModes[batch]);
-        Core::Result<Core::Rid> shapes =
-            CreateShader(kShapeShaderPaths[batch], std::vformat(kShapeShaderFormat, std::make_format_args(modes)));
+        m_ShapeMaterialResources[batch] = MakeGizmoMaterial(batch);
+        m_TextMaterialResources[batch] = MakeGizmoMaterial(batch);
+        StandardMaterial3D &text = *m_TextMaterialResources[batch];
+        text.SetTexture(BaseMaterial3D::TEXTURE_ALBEDO, fontTexture);
+        text.SetTextureFilter(BaseMaterial3D::TEXTURE_FILTER_NEAREST);
+        text.SetFlag(BaseMaterial3D::FLAG_USE_TEXTURE_REPEAT, kFontRepeats);
+        // Their uniform sets are made with the queued materials' update, before the frame draws.
+        Core::Result<Core::Rid> shapes = MaterialRid(*m_ShapeMaterialResources[batch]);
         if (!shapes) {
             return Core::Fail("the debug shapes material: " + shapes.GetError().message);
         }
-        m_ShapeShaders[batch] = shapes.Value();
-        Core::Result<Core::Rid> text =
-            CreateShader(kTextShaderPaths[batch], std::vformat(kTextShaderFormat, std::make_format_args(modes)));
-        if (!text) {
-            return Core::Fail("the debug text material: " + text.GetError().message);
+        m_ShapeMaterials[batch] = shapes.Value();
+        Core::Result<Core::Rid> textMaterial = MaterialRid(text);
+        if (!textMaterial) {
+            return Core::Fail("the debug text material: " + textMaterial.GetError().message);
         }
-        m_TextShaders[batch] = text.Value();
-        m_ShapeMaterials[batch] = CreateMaterial(m_ShapeShaders[batch]);
-        m_TextMaterials[batch] = CreateMaterial(m_TextShaders[batch]);
-        m_Materials.MaterialSetRenderPriority(m_ShapeMaterials[batch], kBatchPriorities[batch]);
-        m_Materials.MaterialSetRenderPriority(m_TextMaterials[batch], kBatchPriorities[batch]);
-        // Their uniform sets are made with the queued materials' update, before the frame draws.
-        m_Materials.MaterialSetParam(m_TextMaterials[batch], std::string(kFontUniform), ShaderValue(m_Font));
+        m_TextMaterials[batch] = textMaterial.Value();
     }
     return {};
 }
 
-// As StandardMaterial3D's shader is made (RenderingServer::shader_create, then shader_set_code), with a path the
-// diagnostics name.
-Core::Result<Core::Rid> DebugLayerRenderer::CreateShader(const std::string &path, const std::string &code) {
-    const Core::Rid shader = m_Materials.ShaderAllocate();
-    m_Materials.ShaderInitialize(shader);
-    m_Materials.ShaderSetPathHint(shader, path);
-    m_Materials.ShaderSetCode(shader, code);
-    const auto *data = static_cast<const SceneShaderForwardClustered::ShaderData *>(m_Materials.ShaderGetData(shader));
-    if (data == nullptr || !data->IsValid()) {
-        std::string message = data != nullptr ? std::format("{}:{}: {}", data->diagnostic.file, data->diagnostic.line,
-                                                            data->diagnostic.message)
-                                              : path;
-        m_Materials.ShaderFree(shader);
-        return Core::Fail(std::move(message));
-    }
-    return shader;
+// As EditorNode3DGizmoPlugin::create_material makes a gizmo's material with vertex colors, but white (the debug colors
+// are the vertices'), with the batch's render priority instead of RENDER_PRIORITY_MIN + 1, and the overlay batch's
+// without the depth test (set_on_top_of_alpha's flag; the overlay keeps REN-4's alpha blending).
+std::unique_ptr<StandardMaterial3D> DebugLayerRenderer::MakeGizmoMaterial(std::size_t batch) {
+    auto material = std::make_unique<StandardMaterial3D>(m_BaseMaterials);
+    material->SetShadingMode(StandardMaterial3D::SHADING_MODE_UNSHADED);
+    material->SetTransparency(StandardMaterial3D::TRANSPARENCY_ALPHA);
+    material->SetRenderPriority(kBatchPriorities[batch]);
+    material->SetCullMode(StandardMaterial3D::CULL_DISABLED);
+    material->SetFlag(StandardMaterial3D::FLAG_DISABLE_FOG, true);
+    material->SetFlag(StandardMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR, true);
+    material->SetFlag(StandardMaterial3D::FLAG_SRGB_VERTEX_COLOR, true);
+    material->SetFlag(StandardMaterial3D::FLAG_DISABLE_DEPTH_TEST, kWithoutDepthTest[batch]);
+    return material;
 }
 
-Core::Rid DebugLayerRenderer::CreateMaterial(Core::Rid shader) {
-    const Core::Rid material = m_Materials.MaterialAllocate();
-    m_Materials.MaterialInitialize(material);
-    m_Materials.MaterialSetShader(material, shader);
-    return material;
+// The material's RID, its shader written (a material's first GetRid writes it), when the shader compiled.
+Core::Result<Core::Rid> DebugLayerRenderer::MaterialRid(StandardMaterial3D &material) {
+    const Core::Rid rid = material.GetRid();
+    const auto *data = static_cast<const SceneShaderForwardClustered::ShaderData *>(
+        m_Materials.ShaderGetData(material.GetShaderRid()));
+    if (data == nullptr || !data->IsValid()) {
+        return Core::Fail(data != nullptr ? std::format("{}:{}: {}", data->diagnostic.file, data->diagnostic.line,
+                                                        data->diagnostic.message)
+                                          : std::string("the shader has no data"));
+    }
+    return rid;
 }
 
 void DebugLayerRenderer::Set(const ::Runic::RenderData::DebugGeometry &geometry,

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  material.cpp                                                          */
+/*  node_3d_editor_gizmos.cpp                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -27,24 +27,26 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), scene/resources/material.cpp; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), editor/scene/3d/node_3d_editor_gizmos.cpp (EditorNode3DGizmoPlugin::create_material), scene/resources/immediate_mesh.cpp; rewritten in Runic types.
 // The scene renderer's debug layer (REN-4): Core's DebugGeometry drawn as Godot draws its editor gizmos. Each batch's
 // lines and triangles are a mesh of the mesh storage with one surface, made each frame as Godot's ImmediateMesh makes
 // its surface (positions as floats, Core's packed colors as RGBA8 attributes), rewritten in place while its vertex
 // count stays (mesh_surface_update_vertex_region and its attribute twin); text becomes billboarded quads of an 8×8
 // bitmap font at a constant size on screen (font8x8 stands in for the MSDF labels until UI-2); a cached debug mesh is
 // a mesh with a surface per primitive, made when the library's revision changes and drawn once per instance. The
-// materials are the code StandardMaterial3D writes for a gizmo (unshaded, the sRGB vertex color as albedo, alpha
-// blending, both faces), the overlay batch's without the depth test and with a higher render priority. Each stream,
-// text batch and mesh instance is drawn through a geometry instance of the forward renderer (made for its mesh, with
-// the batch's material as its override, kept while its mesh stays), which the frame's render lists sort into the alpha
-// pass (D129).
+// materials are StandardMaterial3Ds made as EditorNode3DGizmoPlugin::create_material makes a gizmo's with vertex colors
+// (unshaded, alpha blending, both faces, no fog, the sRGB vertex color as albedo), the text's with the font as its
+// albedo texture (nearest, no repeat), the overlay batch's without the depth test and with a higher render priority.
+// Each stream, text batch and mesh instance is drawn through a geometry instance of the forward renderer (made for its
+// mesh, with the batch's material as its override, kept while its mesh stays), which the frame's render lists sort into
+// the alpha pass (D129).
 
 #pragma once
 
 #include "RenderData/DebugGeometry.hpp"
 #include "RenderData/DebugMeshes.hpp"
 #include "RenderDevice.hpp"
+#include "Scene/Material.hpp"
 #include "Scene/RenderGeometryInstance.hpp"
 #include "Scene/SceneShaderForwardClustered.hpp"
 #include "SceneTypes.hpp"
@@ -65,9 +67,9 @@ class RenderForwardClustered;
 class DebugLayerRenderer {
   public:
     // The forward renderer makes the layer's geometry instances; its scene shader must exist (its request functions
-    // make the debug materials' data in the storage).
+    // make the debug materials' data in the storage). The materials are BaseMaterial3D's, of its shared state.
     DebugLayerRenderer(RenderForwardClustered &forward, MaterialStorage &materials, TextureStorage &textures,
-                       MeshStorage &meshes);
+                       MeshStorage &meshes, BaseMaterial3D::Shared &baseMaterials);
     ~DebugLayerRenderer();
     DebugLayerRenderer(const DebugLayerRenderer &) = delete;
     DebugLayerRenderer &operator=(const DebugLayerRenderer &) = delete;
@@ -139,6 +141,7 @@ class DebugLayerRenderer {
     MaterialStorage &m_Materials;
     TextureStorage &m_Textures;
     MeshStorage &m_Meshes;
+    BaseMaterial3D::Shared &m_BaseMaterials;
 
     // The copied geometry.
     std::array<std::array<Stream, kPrimitiveCount>, kBatchCount> m_Streams{};
@@ -155,13 +158,13 @@ class DebugLayerRenderer {
     std::map<Core::DebugMeshId, CachedMesh> m_CachedMeshes;
     std::vector<MeshInstanceGeometry> m_MeshInstanceGeometries; // by the mesh instance's index in the frame
 
-    // The material storage's shaders and materials (SceneShaderForwardClustered's data), freed with the layer.
-    std::array<Core::Rid, kBatchCount> m_ShapeShaders{};
-    std::array<Core::Rid, kBatchCount> m_TextShaders{};
+    // The batches' materials, and their RIDs in the material storage (the geometry instances' overrides).
+    std::array<std::unique_ptr<StandardMaterial3D>, kBatchCount> m_ShapeMaterialResources{};
+    std::array<std::unique_ptr<StandardMaterial3D>, kBatchCount> m_TextMaterialResources{};
     std::array<Core::Rid, kBatchCount> m_ShapeMaterials{};
     std::array<Core::Rid, kBatchCount> m_TextMaterials{};
-    Core::Result<Core::Rid> CreateShader(const std::string &path, const std::string &code);
-    Core::Rid CreateMaterial(Core::Rid shader);
+    std::unique_ptr<StandardMaterial3D> MakeGizmoMaterial(std::size_t batch);
+    Core::Result<Core::Rid> MaterialRid(StandardMaterial3D &material);
     Texture2DId m_Font;
 };
 

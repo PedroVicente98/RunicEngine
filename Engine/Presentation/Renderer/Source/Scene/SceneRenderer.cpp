@@ -44,6 +44,7 @@
 #include "RidOwner.hpp"
 #include "Scene/CellOffsets.hpp"
 #include "Scene/DebugLayerRenderer.hpp"
+#include "Scene/Material.hpp"
 #include "Scene/RenderForwardClustered.hpp"
 #include "Scene/RendererCompositorRd.hpp"
 #include "Scene/RendererViewport.hpp"
@@ -189,7 +190,14 @@ struct SceneRenderer::Impl {
           forward(compositor->GetSceneRd()),
           viewport(*compositor, textures, utilities, forward, device.GetRenderingDevice()),
           userResources(textures, viewport, cameras), userMeshes(meshes), userMaterials(materials),
-          debugLayers(forward, materials, textures, meshes), physicsLayer(forward, materials, textures, meshes) {
+          resourceServer{materials,
+                         textures,
+                         utilities,
+                         Detail::ShaderIncludeLoader(),
+                         device.GetRenderingDevice().GetSpec().editorHint,
+                         forward.IsUsingPhysicalLightUnits()},
+          baseMaterials(resourceServer), debugLayers(forward, materials, textures, meshes, baseMaterials),
+          physicsLayer(forward, materials, textures, meshes, baseMaterials) {
         layersVisible.fill(kLayerVisible);
     }
     // The instances' geometry instances go before the forward renderer that made them and the meshes and materials they
@@ -297,6 +305,11 @@ struct SceneRenderer::Impl {
     UserResources userResources;
     UserMeshes userMeshes;
     UserMaterials userMaterials;
+    // What Godot's scene resources reach through the server's singleton (D142), and BaseMaterial3D's statics, which
+    // every BaseMaterial3D made with it shares (Godot's init_shaders and finish_shaders are its life): after the users'
+    // materials, before every material Godot's resources make.
+    Detail::ResourceServer resourceServer;
+    Detail::BaseMaterial3D::Shared baseMaterials;
     Detail::DebugLayerRenderer debugLayers;
     Detail::DebugLayerRenderer physicsLayer; // the physics geometry (slice 11)
 
@@ -851,6 +864,9 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
 
 void SceneRenderer::BeginFrame(double frameStep) {
     Impl &d = *m_Impl;
+    // Godot's scene tree calls its idle callbacks, BaseMaterial3D::flush_changes among them, before the server draws:
+    // the materials whose properties changed since the last frame write their shaders.
+    Detail::BaseMaterial3D::FlushChanges(d.baseMaterials);
     // RenderingServerDefault::_draw: the rasterizer's begin_frame, then TIMESTAMP_BEGIN.
     d.compositor->BeginFrame(frameStep);
     RUNIC_TIMESTAMP_BEGIN(d.utilities);

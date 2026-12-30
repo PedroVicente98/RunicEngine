@@ -1,0 +1,56 @@
+# The material configurations Godot's BaseMaterial3D writes a shader for (render.gd) and the Runic test builds again
+# (Tests/MaterialResourceTests.cpp). A line: a name, the class (Standard or ORM), then property=type:value settings
+# applied in order through set(). Types: b (bool), i (int, enums included), f (float), c (Color r,g,b,a),
+# v3 (Vector3 x,y,z), t (a white RGBA8 texture of WxH).
+default_standard Standard
+default_orm ORM
+gizmo Standard shading_mode=i:0 transparency=i:1 cull_mode=i:2 vertex_color_use_as_albedo=b:true vertex_color_is_srgb=b:true disable_fog=b:true render_priority=i:-127
+gizmo_on_top Standard shading_mode=i:0 transparency=i:1 cull_mode=i:2 vertex_color_use_as_albedo=b:true no_depth_test=b:true render_priority=i:127
+label3d_like Standard shading_mode=i:0 transparency=i:2 cull_mode=i:2 vertex_color_is_srgb=b:true vertex_color_use_as_albedo=b:true albedo_texture_msdf=b:true no_depth_test=b:true fixed_size=b:true texture_repeat=b:false alpha_antialiasing_mode=i:1 texture_filter=i:3 billboard_keep_scale=b:true billboard_mode=i:1
+per_vertex Standard shading_mode=i:2 diffuse_mode=i:1 specular_mode=i:1
+scissor_coverage Standard transparency=i:2 alpha_scissor_threshold=f:0.25 alpha_antialiasing_mode=i:1 alpha_antialiasing_edge=f:0.6
+hash_coverage_one Standard transparency=i:3 alpha_hash_scale=f:1.5 alpha_antialiasing_mode=i:2
+depth_prepass Standard transparency=i:4 depth_draw_mode=i:1
+blend_add Standard transparency=i:1 blend_mode=i:1 depth_draw_mode=i:2
+blend_sub_inverted Standard blend_mode=i:2 depth_test=i:1 cull_mode=i:1
+blend_mul Standard blend_mode=i:3 diffuse_mode=i:2 specular_mode=i:2
+blend_premult Standard transparency=i:1 blend_mode=i:4 diffuse_mode=i:3
+emission Standard emission_enabled=b:true emission=c:1,0.5,0.25,1 emission_energy_multiplier=f:3 emission_operator=i:1 emission_on_uv2=b:true emission_texture=t:2x2
+normal_bent Standard normal_enabled=b:true normal_scale=f:-2 normal_texture=t:2x2 bent_normal_enabled=b:true bent_normal_texture=t:2x2
+rim_clearcoat Standard rim_enabled=b:true rim=f:0.7 rim_tint=f:0.2 clearcoat_enabled=b:true clearcoat=f:0.4 clearcoat_roughness=f:0.9
+anisotropy Standard anisotropy_enabled=b:true anisotropy=f:-0.5 anisotropy_flowmap=t:2x2
+ao Standard ao_enabled=b:true ao_light_affect=f:0.3 ao_on_uv2=b:true ao_texture_channel=i:4 ao_texture=t:2x2
+height Standard heightmap_enabled=b:true heightmap_scale=f:2 heightmap_deep_parallax=b:true heightmap_min_layers=i:4 heightmap_max_layers=i:20 heightmap_flip_tangent=b:true heightmap_flip_binormal=b:true heightmap_flip_texture=b:true
+height_triplanar Standard heightmap_enabled=b:true uv1_triplanar=b:true
+subsurface Standard subsurf_scatter_enabled=b:true subsurf_scatter_strength=f:0.6 subsurf_scatter_skin_mode=b:true subsurf_scatter_transmittance_enabled=b:true subsurf_scatter_transmittance_color=c:0.5,0.25,1,1 subsurf_scatter_transmittance_depth=f:2 subsurf_scatter_transmittance_boost=f:0.5
+backlight_refraction Standard backlight_enabled=b:true backlight=c:0.2,0.3,0.4,1 refraction_enabled=b:true refraction_scale=f:0.1 refraction_texture_channel=i:2 transparency=i:1
+detail Standard detail_enabled=b:true detail_blend_mode=i:3 detail_uv_layer=i:1 detail_mask=t:2x2 detail_albedo=t:2x2 detail_normal=t:2x2
+detail_triplanar Standard detail_enabled=b:true detail_blend_mode=i:1 uv1_triplanar=b:true uv1_world_triplanar=b:true uv1_triplanar_sharpness=f:3 detail_uv_layer=i:0
+uv2_triplanar Standard uv1_scale=v3:2,3,4 uv1_offset=v3:0.5,0.25,0 uv2_triplanar=b:true uv2_world_triplanar=b:true uv2_scale=v3:5,6,7 uv2_offset=v3:1,2,3 uv2_triplanar_sharpness=f:7 ao_enabled=b:true ao_on_uv2=b:true emission_enabled=b:true emission_on_uv2=b:true
+filter_nearest Standard texture_filter=i:0 texture_repeat=b:false
+filter_linear Standard texture_filter=i:1
+filter_nearest_mipmap Standard texture_filter=i:2
+filter_nearest_aniso Standard texture_filter=i:4 heightmap_enabled=b:true
+filter_linear_aniso Standard texture_filter=i:5
+billboard_fixed_y Standard billboard_mode=i:2 billboard_keep_scale=b:true
+billboard_particles Standard billboard_mode=i:3 particles_anim_h_frames=i:4 particles_anim_v_frames=i:2 particles_anim_loop=b:true
+particles_anim Standard particles_anim_enabled=b:true particles_anim_h_frames=i:8 use_particle_trails=b:true
+grow_point_size Standard grow=b:true grow_amount=f:0.05 use_point_size=b:true point_size=f:4 fixed_size=b:true
+z_clip_fov Standard use_z_clip_scale=b:true z_clip_scale=f:0.5 use_fov_override=b:true fov_override=f:60
+proximity_msdf Standard proximity_fade_enabled=b:true proximity_fade_distance=f:2 albedo_texture_msdf=b:true msdf_pixel_range=f:8 msdf_outline_size=f:2 transparency=i:1
+msdf_triplanar Standard albedo_texture_msdf=b:true uv1_triplanar=b:true
+distance_pixel_alpha Standard distance_fade_mode=i:1 distance_fade_min_distance=f:1 distance_fade_max_distance=f:20
+distance_pixel_dither Standard distance_fade_mode=i:2
+distance_object_dither Standard distance_fade_mode=i:3 distance_fade_max_distance=f:5
+stencil_outline Standard stencil_mode=i:1 stencil_color=c:1,0,0,1 stencil_outline_thickness=f:0.02 stencil_reference=i:5
+stencil_xray Standard stencil_mode=i:2 stencil_color=c:0,1,0,0.5
+stencil_custom_read Standard stencil_mode=i:3 stencil_flags=i:1 stencil_compare=i:5 stencil_reference=i:7
+stencil_custom_write Standard stencil_mode=i:3 stencil_flags=i:6 stencil_compare=i:3
+roughness_channels Standard roughness_texture_channel=i:1 metallic_texture_channel=i:2 roughness_texture=t:2x2 metallic_texture=t:2x2
+roughness_alpha Standard roughness_texture_channel=i:3
+roughness_gray Standard roughness_texture_channel=i:4 metallic=f:0.75 metallic_specular=f:0.25 roughness=f:0.125
+shadows_and_lighting Standard shadow_to_opacity=b:true disable_receive_shadows=b:true disable_ambient_light=b:true disable_specular_occlusion=b:true
+albedo_texture Standard albedo_color=c:0.5,0.25,0.75,0.5 albedo_texture=t:4x2 albedo_texture_force_srgb=b:true
+orm_textures ORM orm_texture=t:2x2 ao_enabled=b:true emission_enabled=b:true normal_enabled=b:true
+orm_triplanar ORM uv1_triplanar=b:true ao_enabled=b:true ao_on_uv2=b:true texture_filter=i:2
+spatial_3x_names Standard flags_transparent=b:true flags_unshaded=b:true params_cull_mode=i:2 params_billboard_mode=i:1 depth_enabled=b:true emission_energy=f:2
