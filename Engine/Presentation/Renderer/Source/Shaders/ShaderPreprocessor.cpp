@@ -43,8 +43,6 @@ namespace {
 // Where the editor's cursor is, for completion (Godot marks it with U+FFFF; in UTF-8 text the byte
 // 0xFF never occurs).
 constexpr char CURSOR = '\xFF';
-// The value of a false #if condition.
-constexpr std::int64_t kConditionFalse = 0;
 // The runtime's preprocessing keeps no regions (only the editor asks for them).
 constexpr bool kNoRegions = false;
 #if RUNIC_DEVELOPMENT_BUILD
@@ -494,13 +492,18 @@ void ShaderPreprocessor::ProcessElif(Tokenizer *tokenizer) {
     }
 
     ShaderExpression expression;
-    std::int64_t value = 0;
-    error = expression.Evaluate(body, value);
+    std::vector<std::string> names;
+    error = expression.Parse(body, names);
     if (error != ShaderStatus::Ok) {
         SetError(expression.GetErrorText(), line);
         return;
     }
-    const bool conditionHolds = value != kConditionFalse;
+
+    const ExpressionValue v = expression.Execute({}, false);
+    if (v.GetType() == ShaderValue::NIL) {
+        SetError("Condition evaluation error.", line);
+        return;
+    }
 
     bool skip = false;
     for (int i = 0; i < std::ssize(m_State->currentBranch->conditions); i++) {
@@ -510,7 +513,7 @@ void ShaderPreprocessor::ProcessElif(Tokenizer *tokenizer) {
         }
     }
 
-    bool success = !skip && conditionHolds;
+    bool success = !skip && v.Booleanize();
     StartBranchCondition(tokenizer, success, true);
 
     if (m_State->saveRegions) {
@@ -610,15 +613,20 @@ void ShaderPreprocessor::ProcessIf(Tokenizer *tokenizer) {
     }
 
     ShaderExpression expression;
-    std::int64_t value = 0;
-    error = expression.Evaluate(body, value);
+    std::vector<std::string> names;
+    error = expression.Parse(body, names);
     if (error != ShaderStatus::Ok) {
         SetError(expression.GetErrorText(), line);
         return;
     }
-    const bool conditionHolds = value != kConditionFalse;
 
-    bool success = conditionHolds;
+    const ExpressionValue v = expression.Execute({}, false);
+    if (v.GetType() == ShaderValue::NIL) {
+        SetError("Condition evaluation error.", line);
+        return;
+    }
+
+    bool success = v.Booleanize();
     StartBranchCondition(tokenizer, success);
 
     if (m_State->saveRegions) {

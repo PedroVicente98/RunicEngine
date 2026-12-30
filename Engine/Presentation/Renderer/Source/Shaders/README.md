@@ -7,7 +7,8 @@ The shader code (REN-2), derived from Godot's `servers/rendering` (the shading l
 | --- | --- |
 | `ShaderCommon.hpp` | What the shader code shares: shader modes, the status codes, a diagnostic (file, line, message), a source file and the include loader, the renderer constants Godot asks its servers for, the bug-report macros. |
 | `ShaderStrings.hpp`, `.cpp` | The Godot String helpers the code calls, over `std::string`. |
-| `ShaderExpression.hpp`, `.cpp` | The `#if` evaluator (64-bit integers, Godot Expression's priorities). |
+| `Expression.hpp`, `.cpp` | Godot's `Expression` (REN-6 checkpoint 1, step 7, part 3): the parser into Godot's tree of nodes and its execution, with the rows of Godot's Variant operators for nil, booleans and integers (`ExpressionValue`); the tokenizer is the derived class's. |
+| `ShaderExpression.hpp`, `.cpp` | Godot's `ShaderExpression`: the tokenizer of a `#if` or `#elif` condition (integers, `true` and `false`, identifiers, the operators), on `Expression`. |
 | `ShaderPreprocessor.hpp`, `.cpp` | Godot's preprocessor: macros, conditions, includes (marked `@@>`/`@@<` for the parser's lines); the runtime's entry point, and in development builds the editor's (errors, disabled regions, completion). |
 | `ShaderLanguage.hpp`, `.cpp` | Godot's parser: tokens, the syntax tree, types, constant folding, warnings; in development builds the editor's code completion and call hints. |
 | `EditorLanguage.hpp` | Godot's `EditorLanguage` completion types (development builds): what the preprocessor's and the parser's completion return. |

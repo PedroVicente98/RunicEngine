@@ -1,19 +1,26 @@
 // REN-2: Godot's shader preprocessor in Runic types: macros, conditions, includes and errors; REN-6 checkpoint 1,
 // step 4: Godot 4.8's two entry points (the runtime's and the editor's, with its completion) and Godot's own tests
-// (tests/servers/rendering/test_shader_preprocessor.cpp, 4.8), each under its Godot name.
+// (tests/servers/rendering/test_shader_preprocessor.cpp, 4.8), each under its Godot name; step 7, part 3: the
+// conditions on Godot's Expression, against the verdicts of Godot 4.8's binary.
 
 #include "Shaders/ShaderExpression.hpp"
 #include "Shaders/ShaderPreprocessor.hpp"
+#include "Shaders/ShaderStrings.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace Runic::Renderer::Detail;
+using Runic::Renderer::ShaderValue;
 
 namespace {
 
@@ -126,38 +133,177 @@ std::string CompactSpaces(const std::string &code) {
     return result;
 }
 
-std::int64_t Evaluate(std::string_view expression) {
-    ShaderExpression evaluator;
-    std::int64_t value = 0;
-    EXPECT_EQ(evaluator.Evaluate(expression, value), ShaderStatus::Ok)
-        << expression << ": " << evaluator.GetErrorText();
-    return value;
+// What Godot's Expression gives a condition, as the preprocessor reads it: parsed from ShaderExpression's tokens, then
+// executed with no input and no instance, its error not shown.
+ExpressionValue Evaluate(std::string_view condition) {
+    ShaderExpression expression;
+    EXPECT_EQ(expression.Parse(condition), ShaderStatus::Ok) << condition << ": " << expression.GetErrorText();
+    return expression.Execute({}, false);
+}
+
+std::int64_t EvaluateInt(std::string_view condition) {
+    const ExpressionValue value = Evaluate(condition);
+    EXPECT_EQ(value.GetType(), ShaderValue::INT) << condition;
+    return value.GetType() == ShaderValue::INT ? value.GetInt() : 0;
+}
+
+bool EvaluateBool(std::string_view condition) {
+    const ExpressionValue value = Evaluate(condition);
+    EXPECT_EQ(value.GetType(), ShaderValue::BOOL) << condition;
+    return value.GetType() == ShaderValue::BOOL && value.GetBool();
+}
+
+// Godot 4.8's verdicts on the conditions of Tests/References/shader_conditions (render.gd): for each condition, the
+// code Godot's Shader resource handed its server, once with the condition in a #if and once in a #elif.
+struct ConditionVerdict {
+    std::string condition;
+    bool asElif = false;
+    std::string code;
+};
+
+std::vector<ConditionVerdict> ReadConditionVerdicts() {
+    std::ifstream file(std::filesystem::path(RUNIC_RENDERER_TEST_REFERENCES_DIR) / "shader_conditions" /
+                       "conditions_reference.txt");
+    std::vector<ConditionVerdict> verdicts;
+    std::string condition;
+    std::vector<std::string> lines;
+    const auto flush = [&] {
+        if (verdicts.empty() || lines.empty()) {
+            return;
+        }
+        std::string code;
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            code += (i == 0 ? "" : "\n") + lines[i];
+        }
+        verdicts.back().code = code;
+        lines.clear();
+    };
+    for (std::string line; std::getline(file, line);) {
+        if (line.starts_with("condition ")) {
+            flush();
+            condition = line.substr(std::string_view("condition ").size());
+        } else if (line == "if" || line == "elif") {
+            flush();
+            verdicts.push_back({condition, line == "elif", {}});
+        } else if (line.starts_with("|")) {
+            lines.push_back(line.size() > 2 ? line.substr(2) : std::string());
+        }
+    }
+    flush();
+    return verdicts;
+}
+
+// render.gd's shader: the macros A (3), F(x) ((x) * 2) and EMPTY, then the condition in a #if, or in a #elif after a
+// #if 0.
+std::string ConditionShader(const std::string &condition, bool asElif) {
+    std::string code = "shader_type spatial;\n#define A 3\n#define F(x) ((x) * 2)\n#define EMPTY\n";
+    code += asElif ? "#if 0\nconst int BRANCH = 0;\n#elif " + condition + "\n" : "#if " + condition + "\n";
+    code += "const int BRANCH = 1;\n#else\nconst int BRANCH = 2;\n#endif\n";
+    return code;
 }
 
 } // namespace
 
 TEST(ShaderExpression, FollowsGodotsPriorities) {
-    EXPECT_EQ(Evaluate("1 + 2 * 3"), 7);
-    EXPECT_EQ(Evaluate("(1 + 2) * 3"), 9);
-    EXPECT_EQ(Evaluate("10 - 4 - 3"), 3);
-    EXPECT_EQ(Evaluate("1 << 4 | 1"), 17);
-    EXPECT_EQ(Evaluate("6 ^ 3"), 5);
-    EXPECT_EQ(Evaluate("~0"), -1);
-    EXPECT_EQ(Evaluate("-2 * 3"), -6);
-    EXPECT_EQ(Evaluate("!1 == 2"), 1); // ! binds looser than ==, as in Godot's Expression
-    EXPECT_EQ(Evaluate("2 > 1 && 0 || 1"), 1);
-    EXPECT_EQ(Evaluate("0x10 + 0b11"), 19);
-    EXPECT_EQ(Evaluate("true && !false"), 1);
+    EXPECT_EQ(EvaluateInt("1 + 2 * 3"), 7);
+    EXPECT_EQ(EvaluateInt("(1 + 2) * 3"), 9);
+    EXPECT_EQ(EvaluateInt("10 - 4 - 3"), 3);
+    EXPECT_EQ(EvaluateInt("2 * 3 % 4"), 2); // one priority, left to right
+    EXPECT_EQ(EvaluateInt("1 << 4 | 1"), 17);
+    EXPECT_EQ(EvaluateInt("-2 * 3"), -6);
+    EXPECT_TRUE(EvaluateBool("!1 == 2")); // ! binds looser than ==: !(1 == 2)
+    EXPECT_TRUE(EvaluateBool("2 > 1 && 0 || 1"));
+    EXPECT_EQ(EvaluateInt("0x10 + 0b11"), 19);
+    EXPECT_TRUE(EvaluateBool("true && !false"));
 }
 
-TEST(ShaderExpression, RefusesWhatThePreprocessorCannotEvaluate) {
-    ShaderExpression evaluator;
-    std::int64_t value = 0;
-    EXPECT_NE(evaluator.Evaluate("1.5 > 1", value), ShaderStatus::Ok);
-    EXPECT_NE(evaluator.Evaluate("1 / 0", value), ShaderStatus::Ok);
-    EXPECT_NE(evaluator.Evaluate("UNDEFINED_NAME", value), ShaderStatus::Ok);
-    EXPECT_NE(evaluator.Evaluate("(1", value), ShaderStatus::Ok);
-    EXPECT_FALSE(evaluator.GetErrorText().empty());
+// Godot's bug, kept (P96): its tokenizer reads on past '^' and '~', so the operator is lost, and the value after it is
+// no operator, which ends the expression.
+TEST(ShaderExpression, LosesCaretAndTildeAsGodotDoes) {
+    EXPECT_EQ(EvaluateInt("6 ^ 3"), 6);
+    EXPECT_EQ(EvaluateInt("0 ^ 1"), 0);
+    EXPECT_EQ(EvaluateInt("~0"), 0);
+    EXPECT_EQ(EvaluateInt("~1"), 1);
+}
+
+// Godot's Variant operators: an integer and a boolean neither compare nor add, and the failed execution's value is nil.
+TEST(ShaderExpression, TypesTheValuesAsGodotsVariantDoes) {
+    ShaderExpression expression;
+    ASSERT_EQ(expression.Parse("1 == true"), ShaderStatus::Ok);
+    EXPECT_EQ(expression.Execute({}, false).GetType(), ShaderValue::NIL);
+    EXPECT_TRUE(expression.HasExecuteFailed());
+    EXPECT_EQ(expression.GetErrorText(), "Invalid operands to operator ==, int and bool.");
+    ASSERT_EQ(expression.Parse("true + true"), ShaderStatus::Ok);
+    EXPECT_EQ(expression.Execute({}, false).GetType(), ShaderValue::NIL);
+    EXPECT_TRUE(EvaluateBool("1 == 1 == true"));
+    EXPECT_FALSE(EvaluateBool("!5"));
+    EXPECT_FALSE(EvaluateBool("true < false"));
+}
+
+// An evaluator writes its error's text into the result (variant_op.h): at the root the execution's value is that text,
+// which Godot's preprocessor takes as true; deeper, the execution stops with a nil value.
+TEST(ShaderExpression, GivesAnEvaluatorsErrorTextAtTheRoot) {
+    ShaderExpression expression;
+    ASSERT_EQ(expression.Parse("1 / 0"), ShaderStatus::Ok);
+    const ExpressionValue value = expression.Execute({}, false);
+    ASSERT_EQ(value.GetType(), ShaderValue::STRING);
+    EXPECT_EQ(value.GetString(), "Division by zero error");
+    EXPECT_TRUE(value.Booleanize());
+    EXPECT_TRUE(expression.HasExecuteFailed());
+    EXPECT_EQ(expression.GetErrorText(), "Invalid operands to operator /, int and int.");
+    ASSERT_EQ(expression.Parse("1 / 0 + 1"), ShaderStatus::Ok);
+    EXPECT_EQ(expression.Execute({}, false).GetType(), ShaderValue::NIL);
+    ASSERT_EQ(expression.Parse("1 << -1"), ShaderStatus::Ok);
+    EXPECT_EQ(expression.Execute({}, false).GetString(),
+              "Invalid operands for bit shifting. Only positive operands are supported.");
+}
+
+TEST(ShaderExpression, RefusesWhatItCannotParseOrExecute) {
+    ShaderExpression expression;
+    EXPECT_EQ(expression.Parse("1.5 > 1"), ShaderStatus::InvalidParameter);
+    EXPECT_EQ(expression.GetErrorText(),
+              "Floating-point number operations are not supported by the shader preprocessor.");
+    EXPECT_EQ(expression.Parse("(1"), ShaderStatus::InvalidParameter);
+    EXPECT_EQ(expression.GetErrorText(), "Expected ')'");
+    EXPECT_EQ(expression.Parse("+1"), ShaderStatus::InvalidParameter);
+    EXPECT_EQ(expression.GetErrorText(), "Expected expression.");
+    EXPECT_EQ(expression.Parse("1 + !0"), ShaderStatus::InvalidParameter);
+    EXPECT_EQ(expression.GetErrorText(), "Unexpected two consecutive operators.");
+    EXPECT_EQ(expression.Parse("1 ! 2"), ShaderStatus::InvalidParameter);
+    EXPECT_EQ(expression.GetErrorText(), "Yet another parser bug....");
+    EXPECT_EQ(expression.Parse("1 = 1"), ShaderStatus::InvalidParameter);
+    EXPECT_EQ(expression.GetErrorText(), "Expected '='.");
+    EXPECT_EQ(expression.Parse("1 [ 2"), ShaderStatus::InvalidParameter);
+    EXPECT_EQ(expression.GetErrorText(), "Unexpected character.");
+    // An identifier is ASCII (D154): Godot reads this one as an identifier, which then fails to execute.
+    EXPECT_EQ(expression.Parse("\xC3\xB1"), ShaderStatus::InvalidParameter);
+    // An identifier is a member of the instance, which is never passed.
+    ASSERT_EQ(expression.Parse("UNDEFINED_NAME"), ShaderStatus::Ok);
+    EXPECT_EQ(expression.Execute({}, false).GetType(), ShaderValue::NIL);
+    EXPECT_EQ(expression.GetErrorText(), "self can't be used because instance is null (not passed)");
+    ASSERT_EQ(expression.Parse("UNDEFINED_NAME(1)"), ShaderStatus::Ok);
+    EXPECT_EQ(expression.Execute({}, false).GetType(), ShaderValue::NIL);
+}
+
+// Godot's String::to_int, hex_to_int and bin_to_int, as the tokenizer gives them a number's text.
+TEST(ShaderExpression, ReadsNumbersAsGodotsStringDoes) {
+    EXPECT_EQ(ToInt("12abc"), 12);
+    EXPECT_EQ(ToInt("1-2"), 12);
+    EXPECT_EQ(ToInt("-12"), -12);
+    EXPECT_EQ(ToInt("12.9"), 12);
+    EXPECT_EQ(ToInt("9223372036854775807"), INT64_MAX);
+    EXPECT_EQ(ToInt("-9223372036854775808"), INT64_MIN);
+    EXPECT_EQ(ToInt("99999999999999999999"), INT64_MAX); // from the 20th digit, Godot checks
+    EXPECT_EQ(ToInt("9999999999999999999"), static_cast<std::int64_t>(9999999999999999999ULL)); // 19: it wraps
+    EXPECT_EQ(HexToInt("0x7FFFFFFFFFFFFFFF"), INT64_MAX);
+    EXPECT_EQ(HexToInt("-0x8000000000000000"), INT64_MIN);
+    EXPECT_EQ(HexToInt("0xFFFFFFFFFFFFFFFF"), INT64_MAX);
+    EXPECT_EQ(HexToInt("0x"), 0); // two characters: no prefix, and the x is invalid
+    EXPECT_EQ(HexToInt("ff"), 255);
+    EXPECT_EQ(BinToInt("0b101"), 5);
+    EXPECT_EQ(BinToInt("0b"), 0);
+    EXPECT_EQ(BinToInt("0b102"), 0);
+    EXPECT_EQ(BinToInt("-0b11"), -3);
 }
 
 TEST(ShaderPreprocessor, ExpandsMacrosAndKeepsTheLines) {
@@ -181,6 +327,28 @@ TEST(ShaderPreprocessor, EvaluatesConditions) {
     EXPECT_EQ(result.code.find("int low;"), std::string::npos);
     EXPECT_EQ(result.code.find("int missing;"), std::string::npos);
     EXPECT_NE(result.code.find("int forward_plus;"), std::string::npos);
+}
+
+// Godot 4.8's own verdicts (Tests/References/shader_conditions): the code Godot's Shader resource handed its server is
+// the preprocessed code, or the code as written when Godot's preprocessor failed; Runic's preprocessor gives the same
+// code, or fails on the same condition.
+TEST(ShaderPreprocessor, DecidesConditionsAsGodot48Does) {
+    const std::vector<ConditionVerdict> verdicts = ReadConditionVerdicts();
+    ASSERT_EQ(verdicts.size(), 202U); // 101 conditions, each in a #if and in a #elif
+    int refused = 0;
+    for (const ConditionVerdict &verdict : verdicts) {
+        const std::string source = ConditionShader(verdict.condition, verdict.asElif);
+        const Preprocessed result = Preprocess(source);
+        const std::string where = (verdict.asElif ? "#elif " : "#if ") + verdict.condition;
+        if (verdict.code == source) {
+            EXPECT_NE(result.status, ShaderStatus::Ok) << where << ": Godot refused it";
+            ++refused;
+        } else {
+            ASSERT_EQ(result.status, ShaderStatus::Ok) << where << ": Godot took it";
+            EXPECT_EQ(result.code, verdict.code) << where;
+        }
+    }
+    EXPECT_GT(refused, 0);
 }
 
 TEST(ShaderPreprocessor, IncludesFilesThroughTheLoader) {

@@ -47,6 +47,17 @@ constexpr char kFirstControlWhitespace = '\t'; // tab, line feed, vertical tab, 
 constexpr char kLastControlWhitespace = '\r';
 constexpr std::string_view kHexPrefix = "0x";
 constexpr int kHexBase = 16;
+constexpr int kBinaryBase = 2;
+constexpr int kDecimalBase = 10;
+// The bits a hexadecimal or binary digit adds.
+constexpr int kHexBits = 4;
+constexpr int kBinaryBits = 1;
+// "0x" or "0b".
+constexpr int kRadixPrefixLength = 2;
+constexpr std::int64_t kPositive = 1;
+constexpr std::int64_t kNegative = -1;
+// Godot's _to_int checks for overflow from the 20th digit on.
+constexpr std::uint8_t kDigitsBeforeOverflowCheck = 18;
 constexpr std::size_t kSingleCharacter = 1;
 constexpr int kEmptyStringSize = 0; // Godot's empty String holds no buffer, not even the null
 constexpr int kTerminatorSize = 1;  // the null that ends a Godot String
@@ -54,6 +65,16 @@ constexpr std::uint64_t kFnvOffsetBasis = 14695981039346656037ULL;
 constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
 
 bool IsSign(char c) { return c == '+' || c == '-'; }
+
+// Godot's lower_case on the ASCII letters (the bytes of UTF-8 text past them stay as they are).
+char LowerCase(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
+
+// value * factor + addend as Godot's int64 arithmetic gives it on the machines it runs on: wrapped, which only the
+// smallest value's last digit reaches (Godot's C++ leaves it undefined).
+std::int64_t WrappingMultiplyAdd(std::int64_t value, std::int64_t factor, std::int64_t addend) {
+    return static_cast<std::int64_t>(static_cast<std::uint64_t>(value) * static_cast<std::uint64_t>(factor) +
+                                     static_cast<std::uint64_t>(addend));
+}
 
 // Where the digits start: past a sign, unless the sign is all there is.
 std::size_t SkipSign(std::string_view text) {
@@ -143,18 +164,142 @@ bool IsValidFloat(std::string_view text) {
 }
 
 std::int64_t HexToInt(std::string_view text) {
-    const bool negative = !text.empty() && text.front() == '-';
-    text.remove_prefix(text.empty() ? 0 : SkipSign(text));
-    if (text.starts_with(kHexPrefix)) {
-        text.remove_prefix(kHexPrefix.size());
-    }
-    std::int64_t value = 0;
-    const auto [end, error] =
-        std::from_chars(text.data(), text.data() + text.size(), value, kHexBase);
-    if (error != std::errc{} || end != text.data() + text.size()) {
+    const int len = static_cast<int>(text.size());
+    if (len == 0) {
         return 0;
     }
-    return negative ? -value : value;
+
+    std::string_view s = text;
+
+    const std::int64_t sign = s[0] == '-' ? kNegative : kPositive;
+
+    if (sign < 0) {
+        s.remove_prefix(kSingleCharacter);
+    }
+
+    if (len > kRadixPrefixLength && s[0] == '0' && LowerCase(s[1]) == 'x') {
+        s.remove_prefix(kRadixPrefixLength);
+    }
+
+    std::int64_t hex = 0;
+
+    for (const char original : s) {
+        const char c = LowerCase(original);
+        std::int64_t n = 0;
+        if (IsDigit(c)) {
+            n = c - '0';
+        } else if (c >= 'a' && c <= 'f') {
+            n = (c - 'a') + kDecimalBase;
+        } else {
+            RUNIC_SHADER_FAIL_V_MSG(0, std::format("Invalid hexadecimal notation character \"{}\" (U+{:04X}) in "
+                                                   "string \"{}\".",
+                                                   original, static_cast<unsigned char>(original), text));
+        }
+        // Check for overflow/underflow, with special case to ensure INT64_MIN does not result in error
+        const bool overflow = ((hex > INT64_MAX / kHexBase) &&
+                               (sign == kPositive || (sign == kNegative && hex != (INT64_MAX >> kHexBits) + 1))) ||
+                              (sign == kNegative && hex == (INT64_MAX >> kHexBits) + 1 && c > '0');
+        if (overflow) {
+            RUNIC_SHADER_FAIL_V_MSG(sign == kPositive ? INT64_MAX : INT64_MIN,
+                                    std::format("Cannot represent {} as a 64-bit signed integer, since the value is {}",
+                                                text, sign == kPositive ? "too large." : "too small."));
+        }
+        hex = WrappingMultiplyAdd(hex, kHexBase, n);
+    }
+
+    return WrappingMultiplyAdd(hex, sign, 0);
+}
+
+std::int64_t BinToInt(std::string_view text) {
+    const int len = static_cast<int>(text.size());
+    if (len == 0) {
+        return 0;
+    }
+
+    std::string_view s = text;
+
+    const std::int64_t sign = s[0] == '-' ? kNegative : kPositive;
+
+    if (sign < 0) {
+        s.remove_prefix(kSingleCharacter);
+    }
+
+    if (len > kRadixPrefixLength && s[0] == '0' && LowerCase(s[1]) == 'b') {
+        s.remove_prefix(kRadixPrefixLength);
+    }
+
+    std::int64_t binary = 0;
+
+    for (const char original : s) {
+        const char c = LowerCase(original);
+        std::int64_t n = 0;
+        if (c == '0' || c == '1') {
+            n = c - '0';
+        } else {
+            return 0;
+        }
+        // Check for overflow/underflow, with special case to ensure INT64_MIN does not result in error
+        const bool overflow =
+            ((binary > INT64_MAX / kBinaryBase) &&
+             (sign == kPositive || (sign == kNegative && binary != (INT64_MAX >> kBinaryBits) + 1))) ||
+            (sign == kNegative && binary == (INT64_MAX >> kBinaryBits) + 1 && c > '0');
+        if (overflow) {
+            RUNIC_SHADER_FAIL_V_MSG(sign == kPositive ? INT64_MAX : INT64_MIN,
+                                    std::format("Cannot represent {} as a 64-bit signed integer, since the value is {}",
+                                                text, sign == kPositive ? "too large." : "too small."));
+        }
+        binary = WrappingMultiplyAdd(binary, kBinaryBase, n);
+    }
+
+    return WrappingMultiplyAdd(binary, sign, 0);
+}
+
+std::int64_t ToInt(std::string_view text) {
+    if (text.empty()) {
+        return 0;
+    }
+
+    const std::size_t period = text.find('.');
+    const std::size_t to = period != std::string_view::npos ? period : text.size();
+
+    // Godot's _to_int: Accumulate the total number in an unsigned integer as the range is:
+    // +9223372036854775807 to -9223372036854775808 and the smallest negative
+    // number does not fit inside an int64_t. So we accumulate the positive
+    // number in an unsigned, and then at the very end convert to its signed
+    // form.
+    std::uint64_t integer = 0;
+    std::uint8_t digits = 0;
+    bool positive = true;
+
+    for (std::size_t i = 0; i < to; i++) {
+        const char c = text[i];
+        if (IsDigit(c)) {
+            // No need to do expensive checks unless we're approaching INT64_MAX / INT64_MIN.
+            if (digits > kDigitsBeforeOverflowCheck) {
+                const bool overflow =
+                    (integer > INT64_MAX / kDecimalBase) ||
+                    (integer == INT64_MAX / kDecimalBase && ((positive && c > '7') || (!positive && c > '8')));
+                if (overflow) {
+                    RUNIC_SHADER_FAIL_V_MSG(
+                        positive ? INT64_MAX : INT64_MIN,
+                        std::format("Cannot represent {} as a 64-bit signed integer, since the value is {}", text,
+                                    positive ? "too large." : "too small."));
+                }
+            }
+
+            integer *= kDecimalBase;
+            integer += static_cast<std::uint64_t>(c - '0');
+            ++digits;
+
+        } else if (integer == 0 && c == '-') {
+            positive = !positive;
+        }
+    }
+
+    if (positive) {
+        return static_cast<std::int64_t>(integer);
+    }
+    return static_cast<std::int64_t>(integer * static_cast<std::uint64_t>(kNegative));
 }
 
 double ToFloat(std::string_view text) {

@@ -286,9 +286,10 @@ the barrier before a resource's first use (from no access); the 4.8 port keeps G
 
 Changes in the shader code (REN-2), each a bug or a dependency Godot has and Runic does not:
 
-- The preprocessor's `#if` evaluates 64-bit integers with Godot Expression's operator priorities (`ShaderExpression`),
-  instead of Godot's Expression over Variants; Godot's tokenizer loses `^` and `~` (it breaks out of its switch
-  without returning the token), here they work. Floating-point conditions are refused, as Godot refuses them.
+- The preprocessor's conditions run on Godot's Expression (REN-6 checkpoint 1, step 7, part 3), with what only the
+  scripts' Expression reaches left out (D153), ASCII identifiers (D154) and Godot's undefined integer arithmetic as
+  x86-64 gives it (D155). Phase A's own evaluator, which fixed Godot's lost `^` and `~`, is gone: the bug is Godot's
+  again (P96).
 - Constant folding of `mat4 * vec4` reads the matrix from the left operand; Godot reads it from the vector.
 - Godot builds the set of global built-in functions as the first parser is created and clears it as the last is
   destroyed (not thread-safe); here it is built once. `ShaderTypes` is a constant table, not a singleton the
@@ -1199,11 +1200,11 @@ Part 6, Godot's material resources (`Scene/Material`, from `scene/resources/mate
   ShaderMaterial's parameters, and `Set` and `Get` by name. The debug layer's tests pass on its new materials.
 ## The checkpoint's reference scenes (REN-6 checkpoint 1, step 7)
 
-Step 7 goes in three parts (provisional, D145): the texture scene, the material scene, then the parity rows and the
-issue; the meshes with LODs go to checkpoint 2's scenes, where RunicDocs' port map checks the LOD selection. Each scene
-is a Godot project in `Tests/References/` that the official Godot 4.8 binary renders on lavapipe, and a test that builds
-the same scene through the facade from what Godot wrote of it and compares the images within the owner's tolerance (99%
-of the pixels within 8/255 on every channel).
+Step 7 goes in three parts (provisional, D145): the texture scene, the material scene, then the checkpoint's last files
+checked whole (D152), the parity rows and the issue; the meshes with LODs go to checkpoint 2's scenes, where RunicDocs'
+port map checks the LOD selection. Each scene is a Godot project in `Tests/References/` that the official Godot 4.8
+binary renders on lavapipe, and a test that builds the same scene through the facade from what Godot wrote of it and
+compares the images within the owner's tolerance (99% of the pixels within 8/255 on every channel).
 
 ### Part 1, the texture scene
 
@@ -1268,6 +1269,41 @@ of the pixels within 8/255 on every channel).
   `SceneRenderer.AStandardMaterialTakesItsPropertiesByName`. `ReferenceScene.hpp` gained the light's line, the meshes'
   colors and second UVs, and the regions compared on their own.
 
+### Part 3, the checkpoint's last files
+
+- **Ten files checked whole (D152):** the scene shader and its include (`scene_forward_clustered.glsl`,
+  `scene_forward_clustered_inc.glsl`), `blit.glsl`, `integrate_dfg.glsl`, `half_inc.glsl`, `oct_inc.glsl` and
+  `scene_data_inc.glsl` are Godot 4.8's text but for the license header; `ShaderTypes` is Godot's statements but for
+  Runic's names (a diff of the normalized statements), with Godot's entry counts in every shader mode; `ShaderWarnings`
+  is Godot's functions, its flags a constant table instead of Godot's map filled on first use. `ShaderExpression` was
+  not Godot's (P95): Phase A had written its own evaluator of 64-bit integers.
+- **The conditions on Godot's Expression (P95, rewritten):** `Expression` is Godot's parser and execution, and
+  `ShaderExpression` Godot's tokenizer on it; a condition's values are typed as Godot's Variant (`ExpressionValue`:
+  nil, booleans, integers, and the text an evaluator writes with its error), with the rows of Godot's operator table
+  for them. What Godot does is done here: `defined(X)` becomes `true` or `false`, and a boolean neither compares with nor
+  adds to an integer, so `defined(A) == 1` is an evaluation error; an identifier is a member of an instance that is
+  never passed, so it fails; a division by zero at the root leaves the evaluator's error text as the value, which the
+  preprocessor takes as true; `&&` and `||` evaluate both sides; what follows a whole expression is ignored. Godot's
+  integer parsers came with it: `ToInt`, `HexToInt` and `BinToInt` in `ShaderStrings`, whole.
+- **Godot's bugs, kept:** the tokenizer reads on past `^` and `~`, so the operator is lost and the expression ends at
+  the value before it (`6 ^ 3` is 6, `~0` is 0; P96); `to_int` checks for overflow only from the 20th digit, so a
+  19-digit number past int64's range wraps (P97).
+- **Left out (D153):** what only Expression's own tokenizer reaches, which serves the scripts' Expression class the
+  Engine does not have: that tokenizer (strings, floating-point numbers, the built-in functions and types, `self`,
+  `in`, `**`, `$` inputs), the dictionaries, arrays, constructors, built-in function calls, indexing and member access
+  its tokens make, and the operators' rows for texts and the other Variant types.
+- **Identifiers are ASCII (D154):** the module's rule for shader text; a byte past ASCII is an unexpected character.
+  Godot reads a Unicode identifier, which then fails to execute: both refuse the condition, with other messages.
+- **Godot's undefined integer arithmetic (D155):** a 64-bit overflow wraps, a shift count is taken modulo 64
+  (`1 << 64` is 1) and a power out of int64's range is the smallest value: what Godot's x86-64 builds give, which
+  C++ leaves undefined.
+- **The reference** (`Tests/References/shader_conditions`): 101 conditions, each in a `#if` and in a `#elif`, and the
+  code Godot 4.8's binary made of each; Runic's preprocessor makes the same code of all 202, or fails where Godot
+  failed.
+- **Tests:** `ShaderPreprocessor.DecidesConditionsAsGodot48Does`; `ShaderExpression.FollowsGodotsPriorities`,
+  `LosesCaretAndTildeAsGodotDoes`, `TypesTheValuesAsGodotsVariantDoes`, `GivesAnEvaluatorsErrorTextAtTheRoot`,
+  `RefusesWhatItCannotParseOrExecute`, `ReadsNumbersAsGodotsStringDoes`.
+
 ## The 4.7.2 to 4.8 changes (REN-14)
 
 REN-14 took Godot 4.8's changes to every file the Renderer derives from (RunicDocs › Godot port map): the diff of each
@@ -1307,7 +1343,7 @@ The reference image was rendered again by the official Godot 4.8 binary.
 | REN-4 | Debug drawing on the Runic renderer: Core's DebugGeometry (CORE-3) drawn batched with depth-tested and overlay materials; toggled layers; the basic view modes (wireframe, overdraw, unshaded) and the draw counters | Every debug shape and text draws batched in one frame; layers and view modes toggle; the counters show objects, primitives and draw calls | **Implemented** (Phase A, slice 5): `DebugLayerTest.*` (11 tests since slice 11) (shapes and text batched, depth and overlay, opacity, text, cached meshes, a hidden layer, the physics geometry as its own layer (slice 11, for EDT-3), the three view modes, the render info), the render info of the first lit scene in `SceneRenderer.*`, `DeviceResources.DrawsOnlyInsideTheScissor` and `AWireframePipelineDrawsEdges`, `OffscreenScreen.ShowsASceneRendererTarget`; 81 tests in `RunicRendererTests` pass with validation (synchronization included) clean on Intel (Mesa), NVIDIA and lavapipe |
 | REN-5 | Presenter into the renderer: the presenter's change lists go straight into storage by RenderInstanceId; instances keep 64-bit positions per cell, with one camera-relative offset per visible cell each frame; no rebase | 50,000 static instances cost nothing per frame unless they change; a 20 km walk shows no jitter and no hitch; the cost per changed instance is measured and recorded | **Implemented** (Phase A, slice 8): `CellOffsets.*` (3) and `Presenter.*` (10) in `Tests/PresenterTests.cpp` pass with validation clean (slice 12 added a mesh instance in its cell 8,600 km out and mirrored, drawing as at the origin); RunicClient's `programs.runic_client_moving` draws the moving entities 20 km out from the RenderFrame alone, and `programs.runic_client_cooked` draws cooked meshes in their cells. Measurements below |
 | REN-14 | Godot 4.8: the 4.7.2 to 4.8 changes of every file the Renderer derives from | Each change in the code Runic took is ported or named with its slice; the first lit scene matches Godot 4.8's image within the tolerance | **Implemented** (Phase B, slice 14a): the table above; 7 new tests; the first lit scene against Godot 4.8's image: 100% of the pixels within 8/255 on lavapipe (largest difference 1/255), 99.997% on NVIDIA |
-| REN-6 | Godot 4.8's rendering whole, in seven checkpoints (RunicDocs › Godot port map › REN-6) | Each checkpoint's Godot files are ported whole and its reference scenes match Godot 4.8 within the tolerance | **In progress** (Phase B, slice 14b): checkpoint 1, steps 1 to 4 (the device's common types, the driver interface and the Vulkan driver, the device and the graph, ShaderRD and the shader editor's side, whole) and step 5 (the storage: its foundations, Godot's Image in Core with its decompressors, the texture storage's textures and render targets, the material storage, the mesh storage with the surface packing and the utilities, the render scene buffers and data) done; step 6 (the scene renderer, in six parts: the scene shader, the interface and data, the forward renderer's instances, pipelines, lists and shadow passes, the frame, the compositor and the viewports, Godot's material resources) done; step 7, the checkpoint's reference scenes, in three parts: part 1 (the texture scene) and part 2 (the material scene) done; the steps are in RunicEngine's `phase-b/README.md` |
+| REN-6 | Godot 4.8's rendering whole, in seven checkpoints (RunicDocs › Godot port map › REN-6) | Each checkpoint's Godot files are ported whole and its reference scenes match Godot 4.8 within the tolerance | **In progress** (Phase B, slice 14b): checkpoint 1, steps 1 to 4 (the device's common types, the driver interface and the Vulkan driver, the device and the graph, ShaderRD and the shader editor's side, whole) and step 5 (the storage: its foundations, Godot's Image in Core with its decompressors, the texture storage's textures and render targets, the material storage, the mesh storage with the surface packing and the utilities, the render scene buffers and data) done; step 6 (the scene renderer, in six parts: the scene shader, the interface and data, the forward renderer's instances, pipelines, lists and shadow passes, the frame, the compositor and the viewports, Godot's material resources) done; step 7 (the checkpoint's reference scenes, in three parts: the texture scene, the material scene, the checkpoint's last files checked whole with the preprocessor's conditions on Godot's Expression) done: checkpoint 1 is done; the steps are in RunicEngine's `phase-b/README.md` |
 
 ## Measurements (REN-5)
 

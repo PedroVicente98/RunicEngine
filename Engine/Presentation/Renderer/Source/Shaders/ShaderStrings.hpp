@@ -59,8 +59,15 @@ bool IsValidInt(std::string_view text);
 bool IsValidHexNumber(std::string_view text, bool withPrefix);
 // An optional sign, digits with at most one '.', and an optional exponent ("e", a sign, digits).
 bool IsValidFloat(std::string_view text);
-// The value of an optional sign, an optional 0x prefix and hexadecimal digits (0 when invalid).
+// Godot's String::hex_to_int: an optional '-', an optional 0x prefix and hexadecimal digits; 0 and an error logged for
+// another character, the largest or smallest value and an error logged when it does not fit 64 bits.
 std::int64_t HexToInt(std::string_view text);
+// Godot's String::bin_to_int: the same with an optional 0b prefix and binary digits; 0 for another character.
+std::int64_t BinToInt(std::string_view text);
+// Godot's String::to_int: the digits up to the first '.', any other character skipped and a '-' before the first
+// nonzero digit flipping the sign; the largest or smallest value and an error logged past them (from the 20th digit:
+// Godot checks no sooner, so a 19-digit value past them wraps).
+std::int64_t ToInt(std::string_view text);
 // The value of a valid float text (0 when invalid).
 double ToFloat(std::string_view text);
 std::string ToLower(std::string_view text);

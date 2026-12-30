@@ -1,0 +1,10 @@
+; The shader preprocessor's conditions' reference, written by the official Godot 4.8 binary (render.gd): for each
+; condition of conditions.txt, the code Godot's Shader resource hands the RenderingServer, which is the preprocessed
+; code, or the code as written when the preprocessor failed.
+config_version=5
+
+[application]
+config/name="engine:test_shader_conditions"
+
+[rendering]
+renderer/rendering_method="forward_plus"

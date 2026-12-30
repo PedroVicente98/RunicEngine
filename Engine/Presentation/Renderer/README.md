@@ -95,10 +95,11 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Shaders/ShaderCompiler.hpp`, `.cpp` | `servers/rendering/shader_compiler.h`, `.cpp` |
 | `Source/Shaders/ShaderPreprocessor.hpp`, `.cpp` | `servers/rendering/shader_preprocessor.h`, `.cpp` |
 | `Source/Shaders/EditorLanguage.hpp` | `core/object/editor_language.h` (the completion types: `CompletionKind`, `CompletionLocation`, `TextEdit`, `CompletionOption`) |
-| `Source/Shaders/ShaderExpression.hpp`, `.cpp` | `servers/rendering/shader_expression.h`, `.cpp` (with `core/math/expression.cpp`'s priorities) |
+| `Source/Shaders/Expression.hpp`, `.cpp` | `core/math/expression.h`, `.cpp` (what `ShaderExpression`'s tokens reach, since REN-6 checkpoint 1, step 7, part 3), `core/variant/variant.cpp` (`booleanize`), `core/variant/variant_op.h`, `.cpp` (the operators' rows for nil, booleans and integers) |
+| `Source/Shaders/ShaderExpression.hpp`, `.cpp` | `servers/rendering/shader_expression.h`, `.cpp` |
 | `Source/Shaders/ShaderTypes.hpp`, `.cpp` | `servers/rendering/shader_types.h`, `.cpp` |
 | `Source/Shaders/ShaderWarnings.hpp`, `.cpp` | `servers/rendering/shader_warnings.h`, `.cpp` |
-| `Source/Shaders/ShaderStrings.hpp`, `.cpp` | `core/string/ustring.h`, `.cpp` (the helpers the shader code calls) |
+| `Source/Shaders/ShaderStrings.hpp`, `.cpp` | `core/string/ustring.h`, `.cpp` (the helpers the shader code calls; `to_int`, `hex_to_int` and `bin_to_int` whole since REN-6 checkpoint 1, step 7, part 3) |
 | `Source/Shaders/ShaderTemplate.hpp`, `.cpp` | `servers/rendering/renderer_rd/shader_rd.h`, `.cpp` (the stage templates: `_add_stage`, `_build_variant_code`, `_build_variant_stage_sources`) and `glsl_builders.py` (`include_file_in_rd_header`, `build_rd_header`) |
 | `Source/Shaders/ShaderRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/shader_rd.h`, `.cpp`, `servers/rendering/rendering_server_types.h` (`ShaderNativeSourceCode`) |
 | `Source/Shaders/PipelineHashMapRd.hpp` | `servers/rendering/renderer_rd/pipeline_hash_map_rd.h` (since REN-6 checkpoint 1, step 6, part 1) |
