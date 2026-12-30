@@ -45,6 +45,7 @@
 #include "Scene/CellOffsets.hpp"
 #include "Scene/DebugLayerRenderer.hpp"
 #include "Scene/Material.hpp"
+#include "Scene/RaycastOcclusionCull.hpp"
 #include "Scene/RenderForwardClustered.hpp"
 #include "Scene/RendererCompositorRd.hpp"
 #include "Scene/RendererViewport.hpp"
@@ -214,7 +215,9 @@ struct SceneRenderer::Impl {
           textures(compositor->GetTextureStorageRd()), materials(compositor->GetMaterialStorageRd()),
           meshes(compositor->GetMeshStorageRd()), utilities(compositor->GetUtilitiesRd()),
           forward(compositor->GetSceneRd()),
-          viewport(*compositor, textures, utilities, forward, device.GetRenderingDevice()),
+          occlusionCull({&textures, &utilities, &device.GetRenderingDevice().GetEngineFramesDrawn(),
+                         device.GetRenderingDevice().GetWorkerPool()}),
+          viewport(*compositor, textures, utilities, forward, device.GetRenderingDevice(), occlusionCull),
           userResources(textures, viewport, cameras), userMeshes(meshes), userMaterials(materials),
           resourceServer{materials,
                          textures,
@@ -328,6 +331,9 @@ struct SceneRenderer::Impl {
     Detail::MeshStorage &meshes;
     Detail::Utilities &utilities;
     Detail::RenderForwardClustered &forward;
+    // Godot's RendererSceneOcclusionCull singleton, which its raycast module makes (initialize_raycast_module) and
+    // frees: before the viewports, whose buffers it keeps, after the storages its debug textures are in.
+    Detail::RaycastOcclusionCull occlusionCull;
     Detail::RendererViewport viewport; // Godot's RSG::viewport
     // The scene cull's stand-in (D136): the cameras, and the scenarios with their environment.
     CameraOwner cameras;

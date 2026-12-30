@@ -28,7 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/projection.cpp, core/math/vector3.cpp, core/math/vector3.h, core/math/basis.cpp, core/math/transform_3d.h, core/math/transform_3d.cpp, core/math/aabb.h, core/math/plane.cpp, core/math/geometry_3d.cpp, core/math/math_funcs.h, core/math/color.h, servers/rendering/renderer_rd/storage_rd/material_storage.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/projection.cpp, core/math/vector3.cpp, core/math/vector3.h, core/math/basis.cpp, core/math/transform_3d.h, core/math/transform_3d.cpp, core/math/aabb.h, core/math/plane.cpp, core/math/geometry_3d.cpp, core/math/math_funcs.h, core/math/color.h, core/math/projection.h, core/math/vector2.h, core/typedefs.h, servers/rendering/renderer_rd/storage_rd/material_storage.h; rewritten in Runic types.
 // The math the scene renderer takes from Godot (REN-3), on Runic's Math types: Godot's Projection functions the
 // renderer calls (perspective, orthogonal, frustum, depth correction, the TAA jitter, the light bias and atlas
 // matrices, the z planes, the fov, the LOD multiplier, the planes, the endpoints and the half extents),
@@ -36,8 +36,9 @@
 // mesh packing calls, the Vector3, Plane, Basis and Transform3D functions its culling calls (Godot's normalization,
 // the planes' intersection, inverses, point and plane transforms, looking_at), Transform3D's box transform its mesh
 // storage calls, the AABB functions its culling calls, Geometry3D's convex mesh points, the store_* functions that lay
-// matrices out for its shaders, and the Vogel disk of its shadow kernels. Each keeps Godot's arithmetic, its double
-// steps included (REN-6 checkpoint 2, D157).
+// matrices out for its shaders, the Vogel disk of its shadow kernels, and Godot's MIN, MAX and CLAMP, Vector2's and
+// Vector3's component-wise forms and Projection's point transform, which its occlusion culling calls. Each keeps
+// Godot's arithmetic, its double steps included (REN-6 checkpoint 2, D157).
 //
 // A Godot Transform3D is a Math::Mat4 here (an affine matrix, column-major: columns 0..2 the basis
 // columns, column 3 the origin); Godot's basis.rows[r][c] is m[c][r]. A Godot Projection is a
@@ -70,6 +71,27 @@ inline constexpr int kFrustumCornerCount = 8; // what get_endpoints returns
 inline constexpr float kHalf = 0.5f;          // the 0..1 remap of -1..1 values
 inline constexpr double kHalfTurnDegrees = 180.0;
 inline constexpr float kHalfTurnDegreesF = 180.0f;
+
+// Godot's MIN, MAX and CLAMP (core/typedefs.h): in the operands' common type, and the first operand unless the
+// comparison says otherwise, so they differ from std::min and std::max for +0 against -0 and for NaNs.
+template <typename T, typename T2> constexpr auto Min(const T left, const T2 right) {
+    return left < right ? left : right;
+}
+template <typename T, typename T2> constexpr auto Max(const T left, const T2 right) {
+    return left > right ? left : right;
+}
+template <typename T, typename T2, typename T3> constexpr auto Clamp(const T value, const T2 min, const T3 max) {
+    return value < min ? min : (value > max ? max : value);
+}
+
+// Vector3::clamp, Vector2::min, max, minf and maxf: Godot's CLAMP, MIN and MAX per component.
+inline Math::Vec3 Clamped(const Math::Vec3 &v, const Math::Vec3 &min, const Math::Vec3 &max) {
+    return {Clamp(v.x, min.x, max.x), Clamp(v.y, min.y, max.y), Clamp(v.z, min.z, max.z)};
+}
+inline Math::Vec2 MinOf(const Math::Vec2 &a, const Math::Vec2 &b) { return {Min(a.x, b.x), Min(a.y, b.y)}; }
+inline Math::Vec2 MaxOf(const Math::Vec2 &a, const Math::Vec2 &b) { return {Max(a.x, b.x), Max(a.y, b.y)}; }
+inline Math::Vec2 MinOf(const Math::Vec2 &a, float scalar) { return {Min(a.x, scalar), Min(a.y, scalar)}; }
+inline Math::Vec2 MaxOf(const Math::Vec2 &a, float scalar) { return {Max(a.x, scalar), Max(a.y, scalar)}; }
 
 // Math::deg_to_rad and rad_to_deg, Godot's two overloads: a float is multiplied by the factor computed in float
 // ((float)PI / 180.0f), a double by the double factor.
@@ -431,6 +453,16 @@ inline float Fov(const Math::Mat4 &m) {
 
 // is_orthogonal: the projection has no perspective divide.
 inline bool IsOrthogonal(const Math::Mat4 &m) { return m[2][3] == 0.0f; }
+
+// Projection::xform of a point: the columns' sums, divided by w.
+inline Math::Vec3 ProjectionXform(const Math::Mat4 &m, const Math::Vec3 &v) {
+    Math::Vec3 ret;
+    ret.x = m[0][0] * v.x + m[1][0] * v.y + m[2][0] * v.z + m[3][0];
+    ret.y = m[0][1] * v.x + m[1][1] * v.y + m[2][1] * v.z + m[3][1];
+    ret.z = m[0][2] * v.x + m[1][2] * v.y + m[2][2] * v.z + m[3][2];
+    const float w = m[0][3] * v.x + m[1][3] * v.y + m[2][3] * v.z + m[3][3];
+    return ret / w;
+}
 
 // get_viewport_half_extents: the near plane's half width and height.
 inline Math::Vec2 ViewportHalfExtents(const Math::Mat4 &m) {

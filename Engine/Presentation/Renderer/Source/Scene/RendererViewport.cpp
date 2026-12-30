@@ -104,6 +104,10 @@ constexpr float kNoRenderTime = 0.0f;
 
 // rendering/occlusion_culling/occlusion_rays_per_thread, at its default.
 constexpr int kOcclusionRaysPerThreadSetting = 512;
+// The occlusion buffer's pixels: at most one for every 2x2 pixels of the viewport, at least one for every 32x32
+// (Godot's comment says 16x16; its arithmetic divides by 32 x 32).
+constexpr int kOcclusionFinestRegion = 2;
+constexpr int kOcclusionCoarsestRegion = 32;
 
 // Godot's dummy light storage's shadow_atlas_create: no shadow atlas.
 const Core::Rid kNoShadowAtlas{};
@@ -386,9 +390,20 @@ void RendererViewport::Draw3d(Viewport *viewport) {
 
     if (viewport->useOcclusionCulling) {
         if (viewport->occlusionBufferDirty) {
-            // The occlusion culling's buffer is sized here from the viewport's aspect, occlusion_rays_per_thread and
-            // the worker pool's threads, at least one depth pixel for every 16x16 region and at most one for every
-            // 2x2 (RendererSceneOcclusionCull's buffer_set_size): checkpoint 2.
+            const float aspect = static_cast<float>(viewport->size.x) / static_cast<float>(viewport->size.y);
+            const Core::WorkerPool *pool = m_Device.GetWorkerPool();
+            int maxSize = m_OcclusionRaysPerThread *
+                          static_cast<int>(pool != nullptr ? pool->WorkerCount() : Core::kSingleWorker);
+
+            const int viewportSize = viewport->size.x * viewport->size.y;
+            // At least one depth pixel for every 16x16 region. At most one depth pixel for every 2x2 region.
+            maxSize = Clamp(maxSize, viewportSize / (kOcclusionCoarsestRegion * kOcclusionCoarsestRegion),
+                            viewportSize / (kOcclusionFinestRegion * kOcclusionFinestRegion));
+
+            const float height = std::sqrt(static_cast<float>(maxSize) / aspect);
+            const Math::IVec2 newSize = Math::IVec2(static_cast<int>(height * aspect), static_cast<int>(height));
+            m_OcclusionCull.BufferSetSize(viewport->self, newSize);
+            viewport->occlusionBufferDirty = false;
         }
     }
 
@@ -941,7 +956,7 @@ Core::Rid RendererViewport::ViewportGetOccluderDebugTexture(Core::Rid viewportRi
     RUNIC_ERR_FAIL_NULL_V(viewport, Core::Rid());
 
     if (viewport->useOcclusionCulling && viewport->debugDraw == RSE::VIEWPORT_DEBUG_DRAW_OCCLUDERS) {
-        // The occlusion culling's buffer_get_debug_texture: checkpoint 2 (Godot's base occlusion culling has none).
+        return m_OcclusionCull.BufferGetDebugTexture(viewportRid);
     }
     return Core::Rid();
 }
@@ -1011,7 +1026,7 @@ void RendererViewport::ViewportSetScenario(Core::Rid viewportRid, Core::Rid scen
 
     viewport->scenario = scenario;
     if (viewport->useOcclusionCulling) {
-        // The occlusion culling's buffer_set_scenario: checkpoint 2.
+        m_OcclusionCull.BufferSetScenario(viewportRid, scenario);
     }
 }
 
@@ -1163,9 +1178,10 @@ void RendererViewport::ViewportSetUseOcclusionCulling(Core::Rid viewportRid, boo
     viewport->useOcclusionCulling = useOcclusionCulling;
 
     if (viewport->useOcclusionCulling) {
-        // The occlusion culling's add_buffer and buffer_set_scenario: checkpoint 2.
+        m_OcclusionCull.AddBuffer(viewportRid);
+        m_OcclusionCull.BufferSetScenario(viewportRid, viewport->scenario);
     } else {
-        // The occlusion culling's remove_buffer: checkpoint 2.
+        m_OcclusionCull.RemoveBuffer(viewportRid);
     }
 
     viewport->occlusionBufferDirty = true;
@@ -1181,6 +1197,10 @@ void RendererViewport::ViewportSetOcclusionRaysPerThread(int raysPerThread) {
     for (Viewport *viewport : m_ActiveViewports) {
         viewport->occlusionBufferDirty = true;
     }
+}
+
+void RendererViewport::ViewportSetOcclusionCullingBuildQuality(RSE::ViewportOcclusionCullingBuildQuality quality) {
+    m_OcclusionCull.SetBuildQuality(quality);
 }
 
 void RendererViewport::ViewportSetMeshLodThreshold(Core::Rid viewportRid, float pixels) {
@@ -1334,7 +1354,7 @@ bool RendererViewport::Free(Core::Rid rid) {
         m_SortedActiveViewportsDirty = true;
 
         if (viewport->useOcclusionCulling) {
-            // The occlusion culling's remove_buffer: checkpoint 2.
+            m_OcclusionCull.RemoveBuffer(rid);
         }
 
         if (ViewportRequiresMotionVectors(viewport)) {
@@ -1387,9 +1407,10 @@ int RendererViewport::GetNumViewportsWithMotionVectors() const { return m_NumVie
 
 RendererViewport::RendererViewport(RendererCompositor &compositor, RendererTextureStorage &textureStorage,
                                    RendererUtilities &utilities, RendererSceneRender &sceneRender,
-                                   RenderingDevice &device)
+                                   RenderingDevice &device, RendererSceneOcclusionCull &occlusionCull)
     : m_Compositor(compositor), m_TextureStorage(textureStorage), m_Utilities(utilities), m_SceneRender(sceneRender),
-      m_Device(device), m_RenderingMethod(device.GetSpec().renderingMethod), m_EditorHint(device.GetSpec().editorHint) {
+      m_Device(device), m_OcclusionCull(occlusionCull), m_RenderingMethod(device.GetSpec().renderingMethod),
+      m_EditorHint(device.GetSpec().editorHint) {
     m_OcclusionRaysPerThread = kOcclusionRaysPerThreadSetting;
 }
 

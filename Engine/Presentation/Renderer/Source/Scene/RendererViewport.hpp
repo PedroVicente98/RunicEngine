@@ -37,12 +37,12 @@
 // ones, children before their parents, when their update mode says so: the clear, the 3D scene through the scene cull,
 // the final clear and the MSAA resolve, then the blits to the screens they are attached to. Godot reaches the
 // compositor, the texture storage, the utilities, the scene cull and the device through RSG and their singletons; here
-// the viewport is given them (D58). What calls a later module comes with it, named in place (D97): the scene cull's
-// own calls (cameras, scenarios, render_camera and render_empty_scene) come with checkpoint 2, whose RendererSceneCull
-// the server stands for until then through RenderingMethodCalls (D136); the occlusion culling's buffers
-// (RendererSceneOcclusionCull, checkpoint 2) and the light storage's shadow atlas (checkpoint 3) are named where Godot
-// calls them, and until they come a viewport has no occlusion buffer and no shadow atlas, as Godot's base occlusion
-// culling and its dummy light storage give; the canvas, its 2D lights, shadows and SDF, and the canvas setters with
+// the viewport is given them (D58), and the occlusion culling (Godot's RendererSceneOcclusionCull singleton, the
+// raycast one since checkpoint 2, step 2) as well. What calls a later module comes with it, named in place (D97): the
+// scene cull's own calls (cameras, scenarios, render_camera and render_empty_scene) come with checkpoint 2, whose
+// RendererSceneCull the server stands for until then through RenderingMethodCalls (D136); the light storage's shadow
+// atlas (checkpoint 3) is named where Godot calls it, and until it comes a viewport has no shadow atlas, as Godot's
+// dummy light storage gives; the canvas, its 2D lights, shadows and SDF, and the canvas setters with
 // their Transform2D fields (canvas_map, global_transform) with REN-7. The calls the scene cull only forwards to the
 // scene renderer (is_environment, environment_get_background, environment_get_canvas_max_layer, render_buffers_create,
 // set_debug_draw_mode) go to it directly. XR is excluded (built as Godot's XR_DISABLED, the parity table's XR row):
@@ -60,6 +60,7 @@
 #include "Rid.hpp"
 #include "RidOwner.hpp"
 #include "Scene/RendererCompositor.hpp"
+#include "Scene/RendererSceneOcclusionCull.hpp"
 #include "Scene/RendererSceneRender.hpp"
 #include "Storage/RenderSceneBuffers.hpp"
 
@@ -212,6 +213,7 @@ class RendererViewport {
     RendererUtilities &m_Utilities;           // RSG::utilities
     RendererSceneRender &m_SceneRender;       // what RSG::scene forwards to
     RenderingDevice &m_Device;                // RD::get_singleton()
+    RendererSceneOcclusionCull &m_OcclusionCull; // RendererSceneOcclusionCull::get_singleton()
     RenderingMethodCalls m_Scene;             // RSG::scene's own calls
     std::string m_RenderingMethod;            // OS::get_current_rendering_method()
     bool m_EditorHint = false;                // Engine::is_editor_hint()
@@ -317,7 +319,7 @@ class RendererViewport {
     void ViewportSetForceMotionVectors(Core::Rid viewport, bool forceMotionVectors);
     void ViewportSetUseOcclusionCulling(Core::Rid viewport, bool useOcclusionCulling);
     void ViewportSetOcclusionRaysPerThread(int raysPerThread);
-    // viewport_set_occlusion_culling_build_quality: the occlusion culling (RendererSceneOcclusionCull), checkpoint 2.
+    void ViewportSetOcclusionCullingBuildQuality(RSE::ViewportOcclusionCullingBuildQuality quality);
     void ViewportSetMeshLodThreshold(Core::Rid viewport, float pixels);
 
     int ViewportGetRenderInfo(Core::Rid viewport, RSE::ViewportRenderInfoType type, RSE::ViewportRenderInfo info);
@@ -359,7 +361,8 @@ class RendererViewport {
     void SetRenderingMethodCalls(RenderingMethodCalls calls) { m_Scene = std::move(calls); }
 
     RendererViewport(RendererCompositor &compositor, RendererTextureStorage &textureStorage,
-                     RendererUtilities &utilities, RendererSceneRender &sceneRender, RenderingDevice &device);
+                     RendererUtilities &utilities, RendererSceneRender &sceneRender, RenderingDevice &device,
+                     RendererSceneOcclusionCull &occlusionCull);
     virtual ~RendererViewport() {}
     RendererViewport(const RendererViewport &) = delete;
     RendererViewport &operator=(const RendererViewport &) = delete;

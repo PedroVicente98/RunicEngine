@@ -7,19 +7,25 @@
 #include "Color.hpp"
 #include "GpuTestSupport.hpp"
 #include "Image.hpp"
+#include "OcclusionCullTestAccess.hpp"
 #include "RenderDevice.hpp"
 #include "Rid.hpp"
 #include "RidOwner.hpp"
+#include "Scene/RaycastOcclusionCull.hpp"
 #include "Scene/RenderForwardClustered.hpp"
 #include "Scene/RendererCompositorRd.hpp"
 #include "Scene/RendererViewport.hpp"
+#include "Scene/SceneMath.hpp"
 #include "Storage/RenderSceneBuffersRd.hpp"
 #include "Storage/RendererCameraAttributes.hpp"
 #include "Storage/TextureStorage.hpp"
 #include "Window.hpp"
+#include "WorkerPool.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -57,8 +63,8 @@ namespace {
 constexpr double kFrameStep = 1.0 / 60.0;
 constexpr int kFrames = 3;
 
-// The compositor and the viewports as the rendering server makes them (RenderingServerDefault's _init, with Main's
-// default clear color), the compositor finalized last (_finish).
+// The compositor, the occlusion culling (the raycast module's) and the viewports as the rendering server makes them
+// (RenderingServerDefault's _init, with Main's default clear color), the compositor finalized last (_finish).
 struct Server {
     explicit Server(RenderDevice &device) : cameraAttributes(device.GetRenderingDevice().GetSpec().renderingMethod) {
         auto created = RendererCompositorRd::Create(device, cameraAttributes);
@@ -73,13 +79,17 @@ struct Server {
             return;
         }
         compositor->GetTextureStorageRd().SetDefaultClearColor(kDefaultClearColorSetting);
+        occlusionCull = std::make_unique<RaycastOcclusionCull>(RendererSceneOcclusionCull::Context{
+            &compositor->GetTextureStorageRd(), &compositor->GetUtilitiesRd(),
+            &device.GetRenderingDevice().GetEngineFramesDrawn(), device.GetRenderingDevice().GetWorkerPool()});
         viewports = std::make_unique<RendererViewport>(*compositor, compositor->GetTextureStorageRd(),
                                                        compositor->GetUtilitiesRd(), compositor->GetSceneRd(),
-                                                       device.GetRenderingDevice());
+                                                       device.GetRenderingDevice(), *occlusionCull);
     }
 
     ~Server() {
         viewports.reset();
+        occlusionCull.reset();
         if (compositor) {
             compositor->Finalize();
         }
@@ -114,6 +124,7 @@ struct Server {
 
     RendererCameraAttributes cameraAttributes;
     std::unique_ptr<RendererCompositorRd> compositor;
+    std::unique_ptr<RaycastOcclusionCull> occlusionCull;
     std::unique_ptr<RendererViewport> viewports;
     std::string error;
 };
@@ -240,7 +251,7 @@ TEST(RendererViewport, AViewportHasARenderTargetOfItsSize) {
         const TextureFormat format = test.device->TextureGetFormat(server.Texture(viewport));
         EXPECT_EQ(format.width, 64u);
         EXPECT_EQ(format.height, 32u);
-        // The occluders' debug texture is the occlusion culling's (checkpoint 2): none.
+        // The occluders' debug texture is the occlusion buffer's: none without the occlusion culling on.
         EXPECT_FALSE(viewports.ViewportGetOccluderDebugTexture(viewport).IsValid());
 
         EXPECT_TRUE(viewports.Free(viewport));
@@ -594,6 +605,136 @@ TEST(RendererViewport, OcclusionSettingsMarkTheOcclusionBufferDirty) {
         EXPECT_TRUE(vp.occlusionBufferDirty);
         EXPECT_EQ(RendererViewportTestAccess::OcclusionRaysPerThread(viewports), 1024);
         server.Free({viewport});
+    }
+    ExpectValidationClean(*test.device);
+}
+
+// A viewport that culls occlusion has a buffer of the occlusion culling's on its scenario, sized when it next draws
+// from its aspect, the rays per thread and the pool's threads (Godot's: between one depth pixel for every 32x32 of its
+// pixels and one for every 2x2); the viewport's build quality is the culling's. With the occluders' debug draw, its
+// debug texture is the buffer's depths on a log scale of the rays' reach, made once and then updated. Turning the
+// culling off or freeing the viewport removes the buffer; a removed buffer's debug texture stays in the texture
+// storage, as Godot leaves it (P101).
+TEST(RendererViewport, AViewportCullingOcclusionHasAnOcclusionBuffer) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    {
+        Server server(*test.device);
+        ASSERT_TRUE(server.compositor) << server.error;
+        RendererViewport &viewports = *server.viewports;
+        RaycastOcclusionCull &occlusion = *server.occlusionCull;
+        TextureStorage &textures = server.compositor->GetTextureStorageRd();
+        Core::RidOwner<int, false> sceneObjects;
+        const Core::Rid camera = sceneObjects.MakeRid(0);
+        const Core::Rid scenario = sceneObjects.MakeRid(0);
+        const Core::Rid instance = sceneObjects.MakeRid(0);
+        occlusion.AddScenario(scenario); // the scene cull's scenario_initialize (checkpoint 2, step 3)
+        const Core::Rid viewport = server.MakeViewport(64, 32);
+        viewports.ViewportSetActive(viewport, true);
+        viewports.ViewportSetUpdateMode(viewport, RSE::VIEWPORT_UPDATE_ALWAYS);
+        RendererViewport::RenderingMethodCalls calls;
+        calls.isCamera = [&](Core::Rid rid) { return rid == camera; };
+        calls.isScenario = [&](Core::Rid rid) { return rid == scenario; };
+        calls.renderCamera = [](const std::shared_ptr<RenderSceneBuffers> &, Core::Rid, Core::Rid, Core::Rid,
+                                Math::Vec2, std::uint32_t, float, Core::Rid, float,
+                                RenderingServerTypes::RenderInfo *) {};
+        viewports.SetRenderingMethodCalls(calls);
+        viewports.ViewportAttachCamera(viewport, camera);
+        viewports.ViewportSetScenario(viewport, scenario);
+
+        EXPECT_EQ(occlusion.BufferGetPtr(viewport), nullptr);
+        viewports.ViewportSetUseOcclusionCulling(viewport, true);
+        auto *buffer = static_cast<RaycastOcclusionCull::RaycastHZBuffer *>(occlusion.BufferGetPtr(viewport));
+        ASSERT_NE(buffer, nullptr);
+        EXPECT_EQ(buffer->m_ScenarioRid, scenario);
+        EXPECT_TRUE(buffer->IsEmpty());
+
+        const Core::WorkerPool *pool = test.device->GetRenderingDevice().GetWorkerPool();
+        const int threads = pool != nullptr ? static_cast<int>(pool->WorkerCount()) : 1;
+        const auto godotsSize = [&](const Math::IVec2 &size, int raysPerThread) {
+            const float aspect = static_cast<float>(size.x) / static_cast<float>(size.y);
+            const int pixels = size.x * size.y;
+            const int depthPixels = std::clamp(raysPerThread * threads, pixels / (32 * 32), pixels / (2 * 2));
+            const float height = std::sqrt(static_cast<float>(depthPixels) / aspect);
+            return Math::IVec2(static_cast<int>(height * aspect), static_cast<int>(height));
+        };
+        viewports.DrawViewports(false);
+        EXPECT_FALSE(server.Get(viewport).occlusionBufferDirty);
+        EXPECT_EQ(buffer->GetOcclusionBufferSize(), Math::IVec2(32, 16)); // 512 depth pixels at most
+        viewports.ViewportSetOcclusionRaysPerThread(1);
+        viewports.DrawViewports(false);
+        EXPECT_EQ(buffer->GetOcclusionBufferSize(), godotsSize({64, 32}, 1));
+        viewports.ViewportSetOcclusionRaysPerThread(512);
+        viewports.DrawViewports(false);
+        EXPECT_EQ(buffer->GetOcclusionBufferSize(), Math::IVec2(32, 16));
+
+        viewports.ViewportSetOcclusionCullingBuildQuality(RSE::VIEWPORT_OCCLUSION_BUILD_QUALITY_MEDIUM);
+        EXPECT_EQ(OcclusionCullTestAccess::BuildQuality(occlusion), RSE::VIEWPORT_OCCLUSION_BUILD_QUALITY_MEDIUM);
+
+        // A wall the rays meet; the scene cull's render_camera updates the buffer (checkpoint 2, step 5).
+        const Core::Rid occluder = occlusion.OccluderAllocate();
+        occlusion.OccluderInitialize(occluder);
+        occlusion.OccluderSetMesh(occluder,
+                                  {{-100.0f, -100.0f, -10.0f},
+                                   {100.0f, -100.0f, -10.0f},
+                                   {100.0f, 100.0f, -10.0f},
+                                   {-100.0f, 100.0f, -10.0f}},
+                                  {0, 1, 2, 0, 2, 3});
+        const Math::Mat4 cameraAtRest(1.0f);
+        const Math::Mat4 projection = Perspective(90.0f, 2.0f, 0.05f, 100.0f);
+        const auto placeWall = [&](float push) {
+            Math::Mat4 transform(1.0f);
+            transform[3][2] = -push;
+            occlusion.ScenarioSetInstance(scenario, instance, occluder, transform, true);
+            occlusion.BufferUpdate(viewport, cameraAtRest, projection, false); // builds
+            OcclusionCullTestAccess::FinishCommit(occlusion, scenario);
+            occlusion.BufferUpdate(viewport, cameraAtRest, projection, false); // casts
+        };
+        const auto expectDebugTexture = [&](Core::Rid texture) {
+            const Core::Image image = textures.Texture2dGet(texture);
+            ASSERT_EQ(image.Width(), 32u);
+            ASSERT_EQ(image.Height(), 16u);
+            EXPECT_EQ(image.Format(), Core::ImageFormat::L8);
+            const float *depths = OcclusionCullTestAccess::Mip(*buffer, 0);
+            const double reach = ZFar(projection) * 1.05f;
+            for (std::size_t i = 0; i < 32 * 16; i++) {
+                const auto expected =
+                    static_cast<std::uint8_t>(std::min(std::log(1.0 + depths[i]) / std::log(1.0 + reach), 1.0) * 255);
+                EXPECT_EQ(image.Pixels()[i], expected) << "pixel " << i;
+            }
+        };
+
+        placeWall(0.0f);
+        EXPECT_FALSE(viewports.ViewportGetOccluderDebugTexture(viewport).IsValid()); // not drawing the occluders
+        viewports.ViewportSetDebugDraw(viewport, RSE::VIEWPORT_DEBUG_DRAW_OCCLUDERS);
+        const Core::Rid debugTexture = viewports.ViewportGetOccluderDebugTexture(viewport);
+        ASSERT_TRUE(debugTexture.IsValid());
+        constexpr std::size_t kMiddle = 8 * 32 + 16; // the pixel at (16, 8): its ray is 0.06 off the axis each way
+        EXPECT_NEAR(OcclusionCullTestAccess::Mip(*buffer, 0)[kMiddle], 10.0f, 0.1f);
+        expectDebugTexture(debugTexture);
+        placeWall(10.0f);
+        EXPECT_NEAR(OcclusionCullTestAccess::Mip(*buffer, 0)[kMiddle], 20.0f, 0.2f);
+        EXPECT_EQ(viewports.ViewportGetOccluderDebugTexture(viewport), debugTexture);
+        expectDebugTexture(debugTexture);
+
+        viewports.ViewportSetUseOcclusionCulling(viewport, false);
+        EXPECT_EQ(occlusion.BufferGetPtr(viewport), nullptr);
+        EXPECT_FALSE(viewports.ViewportGetOccluderDebugTexture(viewport).IsValid());
+        EXPECT_TRUE(textures.OwnsTexture(debugTexture)); // P101: left behind
+        EXPECT_TRUE(server.compositor->GetUtilitiesRd().Free(debugTexture));
+
+        const Core::Rid other = server.MakeViewport(16, 16);
+        viewports.ViewportSetUseOcclusionCulling(other, true);
+        EXPECT_NE(occlusion.BufferGetPtr(other), nullptr);
+        server.Free({other});
+        EXPECT_EQ(occlusion.BufferGetPtr(other), nullptr);
+
+        occlusion.FreeOccluder(occluder);
+        occlusion.RemoveScenario(scenario);
+        server.Free({viewport});
+        sceneObjects.Free(camera);
+        sceneObjects.Free(scenario);
+        sceneObjects.Free(instance);
     }
     ExpectValidationClean(*test.device);
 }

@@ -700,3 +700,98 @@ function(_runic_recipe_bcdec)
     add_library(bcdec::bcdec ALIAS runic_bcdec)
 endfunction()
 runic_third_party_recipe(bcdec TARGETS bcdec::bcdec FETCH _runic_recipe_bcdec PRESENTATION)
+
+# ---- Embree 4.4.0 (Apache-2.0): the occlusion culling's ray caster (private to Runic::Renderer) ----
+# The version Godot 4.8's raycast module bundles (thirdparty/README.md: the tag v4.4.0, commit ff93817), built as
+# modules/raycast/SCsub builds it: its 44 sources, the SSE2 kernels only (EMBREE_TARGET_SSE2, EMBREE_LOWEST_ISA) under
+# Godot's x86-64 flags (SSE4.2 and POPCNT, no FMA contraction) rather than Runic's x86-64-v3, so its rays hit where
+# Godot's do; Embree's own task scheduler (TASKING_INTERNAL); no asserts; optimized in every build of GCC and Clang
+# (MSVC's debug checks forbid it there); C++17, warnings off and Godot's code-generation flags (Embree's gnu.cmake). Godot's configuration (its patch 0002) is written from
+# Embree's own templates, as Embree's CMakeLists.txt writes them, into the build tree: third-party code is never
+# edited. Godot's other patches are not needed: Runic builds with exceptions (0001), 0003 to 0005 are for the web and
+# MinGW, and the two includes of 0006 are forced on the command line. Embree creates no thread: every scene commit
+# joins on Core's pool (Renderer decision D159).
+function(_runic_recipe_embree)
+    runic_fetch_archive(embree FOLDER embree-4.4.0
+        URL https://codeload.github.com/embree/embree/tar.gz/refs/tags/v4.4.0
+        SHA256 acb517b0ea0f4b442235d5331b69f96192c28da6aca5d5dde0cbe40799638d5c
+        SOURCE_SUBDIR runic-none)
+    FetchContent_GetProperties(embree SOURCE_DIR source)
+    set(files common/sys/sysinfo common/sys/alloc common/sys/estring common/sys/filename common/sys/library
+        common/sys/thread common/sys/regression common/sys/mutex common/sys/condition common/sys/barrier
+        common/math/constants common/simd/sse common/lexers/stringstream common/lexers/tokenstream
+        common/tasking/taskschedulerinternal kernels/common/device kernels/common/stat kernels/common/acceln
+        kernels/common/accelset kernels/common/state kernels/common/rtcore kernels/common/rtcore_builder
+        kernels/common/scene kernels/common/scene_verify kernels/common/alloc kernels/common/geometry
+        kernels/common/scene_triangle_mesh kernels/geometry/primitive4 kernels/builders/primrefgen kernels/bvh/bvh
+        kernels/bvh/bvh_statistics kernels/bvh/bvh4_factory kernels/bvh/bvh8_factory kernels/bvh/bvh_collider
+        kernels/bvh/bvh_rotate kernels/bvh/bvh_refit kernels/bvh/bvh_builder kernels/bvh/bvh_builder_morton
+        kernels/bvh/bvh_builder_sah kernels/bvh/bvh_builder_sah_spatial kernels/bvh/bvh_builder_sah_mb
+        kernels/bvh/bvh_builder_twolevel kernels/bvh/bvh_intersector1_bvh4 kernels/bvh/bvh_intersector_hybrid4_bvh4)
+    list(TRANSFORM files PREPEND "${source}/")
+    list(TRANSFORM files APPEND ".cpp")
+    # Godot's configuration: triangles, ray packets and filter functions only, one instance level, a static library
+    # without a namespace, the version from Embree's CMakeLists.txt and the commit as its hash.
+    set(config "${CMAKE_BINARY_DIR}/embree-config")
+    set(EMBREE_VERSION_MAJOR 4)
+    set(EMBREE_VERSION_MINOR 4)
+    set(EMBREE_VERSION_PATCH 0)
+    set(EMBREE_VERSION_NUMBER 40400)
+    set(EMBREE_VERSION_NOTE "")
+    set(EMBREE_MAX_INSTANCE_LEVEL_COUNT 1)
+    set(EMBREE_SYCL_GEOMETRY_CALLBACK OFF)
+    set(EMBREE_MIN_WIDTH OFF)
+    set(EMBREE_STATIC_LIB ON)
+    set(EMBREE_FILTER_FUNCTION ON)
+    set(EMBREE_GEOMETRY_TRIANGLE ON)
+    set(EMBREE_RAY_PACKETS ON)
+    set(EMBREE_CURVE_SELF_INTERSECTION_AVOIDANCE_FACTOR 2.0)
+    set(EMBREE_DISC_POINT_SELF_INTERSECTION_AVOIDANCE ON)
+    set(EMBREE_HASH ff9381774dc99fea81a932ad276677aad6a3d4dd)
+    configure_file("${source}/kernels/rtcore_config.h.in" "${config}/include/embree4/rtcore_config.h")
+    configure_file("${source}/kernels/config.h.in" "${config}/kernels/config.h")
+    configure_file("${source}/kernels/hash.h.in" "${config}/kernels/hash.h")
+    # Embree's headers include rtcore_config.h by name, and its kernels include ../config.h and ../hash.h from
+    # kernels/common: the generated files are found through these folders.
+    file(MAKE_DIRECTORY "${config}/kernels/common")
+    add_library(runic_embree STATIC ${files})
+    target_include_directories(runic_embree SYSTEM PUBLIC "${source}/include" "${config}/include/embree4")
+    target_include_directories(runic_embree PRIVATE "${source}" "${config}/kernels/common")
+    target_compile_definitions(runic_embree PRIVATE EMBREE_TARGET_SSE2 EMBREE_LOWEST_ISA TASKING_INTERNAL NDEBUG)
+    set_target_properties(runic_embree PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS ON
+        POSITION_INDEPENDENT_CODE ON)
+    set(x86_64 FALSE)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64)$")
+        set(x86_64 TRUE)
+    endif()
+    if(MSVC)
+        # Godot's MSVC build: SSE4.2 (/d2archSSE42) and the defines GCC and Clang set for it; C4324 is Embree's
+        # intentional padding.
+        target_compile_options(runic_embree PRIVATE /w /wd4324)
+        if(x86_64)
+            target_compile_options(runic_embree PRIVATE /d2archSSE42)
+            target_compile_definitions(runic_embree PRIVATE __SSE__ __SSE2__ __SSE3__ __SSSE3__ __SSE4_1__ __SSE4_2__)
+        else()
+            target_compile_definitions(runic_embree PRIVATE __SSE__ __SSE2__)
+        endif()
+        target_compile_options(runic_embree PRIVATE /FItype_traits /FIexception)
+    else()
+        if(x86_64)
+            target_compile_options(runic_embree PRIVATE -msse4.2 -mpopcnt)
+        else()
+            # Embree's SSE2 kernels through sse2neon.
+            target_compile_definitions(runic_embree PRIVATE __SSE__ __SSE2__)
+            if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+                target_compile_options(runic_embree PRIVATE -flax-vector-conversions)
+            endif()
+        endif()
+        target_compile_options(runic_embree PRIVATE -O3 -w -ffp-contract=off -fno-strict-overflow
+            -fno-delete-null-pointer-checks -fwrapv -fsigned-char -fno-strict-aliasing -fno-tree-vectorize
+            -fvisibility=hidden -fvisibility-inlines-hidden "SHELL:-include type_traits" "SHELL:-include exception")
+    endif()
+    if(WIN32)
+        target_link_libraries(runic_embree PRIVATE psapi)
+    endif()
+    add_library(embree::embree ALIAS runic_embree)
+endfunction()
+runic_third_party_recipe(embree TARGETS embree::embree FETCH _runic_recipe_embree PRESENTATION)

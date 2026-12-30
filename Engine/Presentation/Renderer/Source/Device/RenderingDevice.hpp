@@ -1509,8 +1509,10 @@ class RenderingDevice {
     void FreeRid(Core::Rid rid);
     void TextureReplaceRid(TextureId oldTexture, TextureId newTexture);
 
-    // Godot's Engine::get_frames_drawn, which tags a frame's timestamps: the caller's frame count (D61).
+    // Godot's Engine::get_frames_drawn, which tags a frame's timestamps: the caller's frame count (D61). The occlusion
+    // culling's buffers keep reading the counter (their jitter and timers).
     void SetEngineFramesDrawn(std::uint64_t framesDrawn) { m_EngineFramesDrawn = framesDrawn; }
+    const std::uint64_t &GetEngineFramesDrawn() const { return m_EngineFramesDrawn; }
 
     // Godot's UniformSetCacheRD::get_singleton(), which texture replacement tells about replaced textures: the cache
     // registers itself with its device (no singletons, D58).

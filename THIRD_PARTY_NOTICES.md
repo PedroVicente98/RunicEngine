@@ -20,14 +20,15 @@ lists its files in its Origin table):
   Importer until REN-6) in Runic::Core;
 - `servers/rendering` (rendering_device, rendering_device_graph, rendering_device_driver, rendering_device_commons,
   shader_language, shader_preprocessor, shader_compiler, shader_types, shader_warnings, rendering_shader_container,
-  shader_include_db, rendering_server_types, rendering_server_enums, renderer_scene_cull, storage's utilities),
-  `glsl_builders.py` (the part of Godot's build that reads its `.glsl` files), `servers/rendering/renderer_rd`
-  (shader_rd, renderer_compositor_rd, the forward_clustered renderer and scene shader, the framebuffer, pipeline and
-  uniform set caches, storage_rd's texture, material, mesh, light and render-scene-data storage and forward ids,
-  effects), their shaders (`renderer_rd/shaders`: the scene shader and its includes, blit, tonemap, integrate_dfg),
-  `drivers/vulkan` (rendering_context_driver_vulkan, rendering_device_driver_vulkan), `modules/glslang`,
-  `scene/resources` (material), `core/string` (ustring's number printing), `core/object` (editor_language's
-  completion types) and the image decompressors of `modules/bcdec`, `modules/etcpak` and `modules/astcenc` in
+  shader_include_db, rendering_server_types, rendering_server_enums, renderer_scene_cull,
+  renderer_scene_occlusion_cull, storage's utilities), `glsl_builders.py` (the part of Godot's build that reads its
+  `.glsl` files), `servers/rendering/renderer_rd` (shader_rd, renderer_compositor_rd, the forward_clustered renderer
+  and scene shader, the framebuffer, pipeline and uniform set caches, storage_rd's texture, material, mesh, light and
+  render-scene-data storage and forward ids, effects), their shaders (`renderer_rd/shaders`: the scene shader and its
+  includes, blit, tonemap, integrate_dfg), `drivers/vulkan` (rendering_context_driver_vulkan,
+  rendering_device_driver_vulkan), `modules/glslang`, `scene/resources` (material), `core/string` (ustring's number
+  printing), `core/object` (editor_language's completion types), the image decompressors of `modules/bcdec`,
+  `modules/etcpak` and `modules/astcenc` and the occlusion culling of `modules/raycast` (raycast_occlusion_cull) in
   Runic::Renderer;
 - `drivers/png` (png_driver_common), `modules/jpg` (image_loader_libjpeg_turbo), `modules/etcpak`, `modules/cvtt` and
   `modules/astcenc` (the compressors' calls), `editor/import/3d` (resource_importer_scene's
@@ -117,6 +118,7 @@ their own: etcpak's LICENSE.txt, in `external/etcpak-2.1/`, covers them).
 | etcpak | 2.1 | BSD-3-Clause | Runic::Renderer (its tables, under Godot's ETC decoders, REN-6) and Runic::Importer (the S3TC, ETC and ETC2 compressor, IMP-1) |
 | Godot's etcpak block decoders (`thirdparty/etcpak/DecodeRGB.cpp`, `.hpp` of Godot 4.8-stable, 6b1d992) | 6b1d992 | BSD-3-Clause (etcpak's; "based on the code from the original repository") | Runic::Renderer (Godot's ETC1, ETC2 and EAC decompressor, REN-6) |
 | astc-encoder | 5.7.1 | Apache-2.0 | Runic::Renderer (Godot's ASTC decompressor, REN-6) and Runic::Importer (the ASTC compressor, IMP-1) |
+| Embree | 4.4.0 (ff93817: Godot 4.8's) | Apache-2.0 | Runic::Renderer (the occlusion culling's ray caster, Godot's raycast module, REN-6) |
 | Vulkan-Utility-Libraries | Vulkan SDK 1.4.363.0 | Apache-2.0 | Runic::Renderer (`vk_enum_string_helper.h`, REN-6) |
 | zstd | 1.5.7 | BSD-3-Clause (GPL-2.0 is the alternative) | Runic::Renderer (the shader container's compression, REN-6) |
 | smol-v | 9dd54c3 | MIT | Runic::Renderer (SPIR-V compression in the shader container, REN-6) |

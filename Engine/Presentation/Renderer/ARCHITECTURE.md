@@ -211,12 +211,13 @@ Vulkan Memory Allocator, glslang and SPIRV-Reflect (private); font8x8 (private, 
 of the debug text, REN-4); Godot's image decompressors' libraries (private, REN-6 checkpoint 1, step 5, D92): bcdec
 (MIT or Unlicense, at Godot's commit), Godot's etcpak block decoders (`thirdparty/etcpak/DecodeRGB`, BSD-3-Clause,
 pinned files, D94, over etcpak 2.1's tables) and astc-encoder 5.7.1 (Apache-2.0, the Importer's pin; its context takes
-no parent). Runic::Assets is allowed by the catalog and used from REN-3.
+no parent); Embree 4.4.0 (private, Apache-2.0, Godot's pin, REN-6 checkpoint 2, step 2): the occlusion culling's ray
+caster, built as Godot builds it. Runic::Assets is allowed by the catalog and used from REN-3.
 
 ## Forbidden dependencies
 
 Flecs, Jolt, the Simulation and every domain module: presentation reads only the extracted RenderFrame (from REN-5).
-No Vulkan, volk, VMA, glslang or SPIRV-Reflect type in `Public/`. Derived code (everything in `Source/` outside `Boundary/`) includes no other
+No Vulkan, volk, VMA, glslang, SPIRV-Reflect or Embree type in `Public/`. Derived code (everything in `Source/` outside `Boundary/`) includes no other
 module but Core and Math: `_runic_check_boundary_includes` fails configure otherwise.
 
 ## Threading and tick model
@@ -234,7 +235,13 @@ once per process). Translating never touches the device. `ShaderRd` is Godot's: 
 tasks on the device's worker pool (the variants of a group in parallel, Godot's WorkerThreadPool), each version has its
 own mutex, and the shaders are made through the device's thread-safe calls; the thread that waits for a version (the
 device's thread) drives the pool, which Core's pool allows one thread at a time. Without a pool every variant compiles
-on the calling thread. The cache folders and the embedded-version set are statics, as Godot's are. A `SceneRenderer` belongs to its device's thread: every call,
+on the calling thread. The cache folders and the embedded-version set are statics, as Godot's are. The occlusion
+culling's work runs on the device's pool as Godot's runs on WorkerThreadPool: the camera's rays, a large mesh's vertex
+transforms and many instances' updates in group tasks, the rays a tile a task; a scenario's scene is built by jobs of the
+pool that join Embree's commit (`rtcJoinCommitScene`), as many as Embree's device has threads (Godot's: the processors
+but two) and the pool has threads besides the driving one, while the frames go on with the last scene built; Embree
+starts no thread of its own (D159). Without a pool, or with a pool of one worker, it all runs on the calling thread, the
+build at once. A `SceneRenderer` belongs to its device's thread: every call,
 `Render` included, is made there; `Render` records into the device's frame and waits for nothing.
 
 ## Data ownership
@@ -273,7 +280,7 @@ images into textures, parameters into the material), and a material keeps its sh
 | The graph, whole (REN-6 checkpoint 1, step 3): usages, trackers, adjacency, levels, the priority order inside a level, grouped barriers, labels per level with the kind of work, texture slices and partial coverage, discardable attachments, secondary command buffers and the split swap chain command buffer, ray tracing and acceleration structures, timestamps, driver callbacks, workarounds | Nothing |
 | The device, whole (step 3): RID owners and dependencies, deferred frees per frame, staging buffers, transfer workers, linear uniform set pools, vertex formats and index arrays as objects, draw, compute and ray tracing lists, screens, `swap_buffers`, local devices, frames in flight, multiview, VRS, breadcrumbs, the shader and pipeline caches; the uniform set cache, `MultiUmaBuffer`, the shader library interface and the shader include database | Godot's script bindings (`_bind_methods` and the `RD*` resource wrappers): Runic has no scripting of the device |
 | The driver interface and the Vulkan driver, whole (REN-6 checkpoint 1, step 2): the context, the device and its extensions, VMA, buffers (dynamic and persistent ones too), textures and their shared slices, samplers, vertex formats, barriers, fences and semaphores, queues and pools, swap chains, shaders from Godot's container with re-spirv, uniform sets and their linear pools, transfers, render passes and subpasses, pipelines and their cache, compute, ray tracing, timestamps, labels, breadcrumbs and the device fault report | Android's Swappy and pre-rotation (Godot compiles them only on Android); the device's use of the rest (step 3) |
-| The storage and the scene renderer (REN-3): the dependency tracker, the framebuffer and pipeline caches and the forward ids whole (REN-6 checkpoint 1, step 5); Godot's image decompressors (its bcdec, etcpak and astcenc modules) whole, on Core's Image (step 5, part 2); Godot's texture storage and its base, the textures whole, with every default texture and Godot's format tables (step 5, part 3); Godot's render targets whole but for the canvas's SDF and the back buffer's copy effects, with the render buffers' MSAA helpers (step 5, part 4); Godot's material storage whole with its base, the global and instance uniforms and the scene shader's ShaderData and MaterialData (step 5, part 5); Godot's mesh storage whole with its base, the RenderingServer's surface packing, the transform interpolator and the RD utilities, but for the skeletons and mesh instances (step 5, part 6); Godot's render scene buffers whole, with their configuration and the custom data's base, and the render scene data but for its `update_ubo` (step 5, part 7); the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the DFG integration, the tonemapper; Godot's scene shader whole, on Godot's pipeline hash map (step 6, part 1); RenderForwardClustered's geometry instances with their surface caches and dependencies, the pipelines compiled ahead per surface and mesh, Godot's render lists with their sorts, instance data and repeats (multimeshes and the mesh LODs included), the render list template with the ubershader fallback, `_setup_environment` and the render pass uniform set, the shadow passes, the light storage's format functions (step 6, part 3); Godot's RD scene renderer, the forward renderer's frame (`_render_scene` and its passes, the render buffers' data, the lookup textures, the base set), `update_ubo` and the tonemapper (step 6, part 4); Godot's compositor (`RendererCompositorRD`) and viewports (`RendererViewport`) whole but for what their own rows name (step 6, part 5); Godot's material resources whole: Material, ShaderMaterial, BaseMaterial3D with StandardMaterial3D and ORMMaterial3D, PlaceholderMaterial and the Shader resource (step 6, part 6); Godot's DynamicBVH and BinSortedArray whole, with the math the culling calls, bit for bit (REN-6 checkpoint 2, step 1) | RendererSceneCull on the DynamicBVH (a frustum test per instance stands for it until checkpoint 2, step 5), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), MSAA in the scene passes, decals, GI, sky, fog, particles, blend shapes, skeletons and mesh instances (checkpoint 6), occlusion culling, the alpha-scissor path (transparent materials draw from REN-4); the viewports' canvases (REN-7), occlusion buffers (checkpoint 2) and shadow atlas (checkpoint 3); the materials' `_mark_initialized` (REN-7), texture streaming (checkpoint 6), `inspect_native_shader_code`, `get_argument_options` and configuration warnings (slice 18); XR and the Compatibility renderer are excluded |
+| The storage and the scene renderer (REN-3): the dependency tracker, the framebuffer and pipeline caches and the forward ids whole (REN-6 checkpoint 1, step 5); Godot's image decompressors (its bcdec, etcpak and astcenc modules) whole, on Core's Image (step 5, part 2); Godot's texture storage and its base, the textures whole, with every default texture and Godot's format tables (step 5, part 3); Godot's render targets whole but for the canvas's SDF and the back buffer's copy effects, with the render buffers' MSAA helpers (step 5, part 4); Godot's material storage whole with its base, the global and instance uniforms and the scene shader's ShaderData and MaterialData (step 5, part 5); Godot's mesh storage whole with its base, the RenderingServer's surface packing, the transform interpolator and the RD utilities, but for the skeletons and mesh instances (step 5, part 6); Godot's render scene buffers whole, with their configuration and the custom data's base, and the render scene data but for its `update_ubo` (step 5, part 7); the directional light and its shadow atlas, the render scene data and buffers, RenderForwardClustered's render lists, depth prepass, opaque and shadow passes, the DFG integration, the tonemapper; Godot's scene shader whole, on Godot's pipeline hash map (step 6, part 1); RenderForwardClustered's geometry instances with their surface caches and dependencies, the pipelines compiled ahead per surface and mesh, Godot's render lists with their sorts, instance data and repeats (multimeshes and the mesh LODs included), the render list template with the ubershader fallback, `_setup_environment` and the render pass uniform set, the shadow passes, the light storage's format functions (step 6, part 3); Godot's RD scene renderer, the forward renderer's frame (`_render_scene` and its passes, the render buffers' data, the lookup textures, the base set), `update_ubo` and the tonemapper (step 6, part 4); Godot's compositor (`RendererCompositorRD`) and viewports (`RendererViewport`) whole but for what their own rows name (step 6, part 5); Godot's material resources whole: Material, ShaderMaterial, BaseMaterial3D with StandardMaterial3D and ORMMaterial3D, PlaceholderMaterial and the Shader resource (step 6, part 6); Godot's DynamicBVH and BinSortedArray whole, with the math the culling calls, bit for bit (REN-6 checkpoint 2, step 1); Godot's occlusion culling whole, the base with its depth buffer and the raycast module's on Embree 4.4.0, the viewports' buffers on it (step 2) | RendererSceneCull on the DynamicBVH (a frustum test per instance stands for it until checkpoint 2, step 5), the parallel-split shadows, omni and spot lights with the cluster builder (an empty cluster buffer is bound), MSAA in the scene passes, decals, GI, sky, fog, particles, blend shapes, skeletons and mesh instances (checkpoint 6), the scene cull's use of the occlusion buffers (step 5), the alpha-scissor path (transparent materials draw from REN-4); the viewports' canvases (REN-7) and shadow atlas (checkpoint 3); the materials' `_mark_initialized` (REN-7), texture streaming (checkpoint 6), `inspect_native_shader_code`, `get_argument_options` and configuration warnings (slice 18); XR and the Compatibility renderer are excluded |
 | The debug drawing (REN-4): the editor gizmos' materials, StandardMaterial3Ds made as `create_material` makes them since step 6, part 6 (unshaded, vertex color as albedo in sRGB, transparency, both faces, no fog, `no_depth_test` for the overlay), the alpha pass for transparent elements sorted back to front, Godot's overdraw material and its black clear, the unshaded mode (no lights, an ambient light of 1), the wireframe raster state, the render info counted per render list, the blit to a screen | Godot's other 25 view modes (lighting, normal buffer, GI and the cluster views), its MSDF text for labels (the Text module's; a bitmap font stands for it), gizmo handles and picking (the editor's), thick lines as quads |
 | The shading language (REN-2): the preprocessor, the parser with its constant folding, built-ins and warnings, the GLSL compiler, glslang's settings, the reflection of uniform sets and push constants, the pipeline cache's header; ShaderRD whole (REN-6 checkpoint 1, step 4): `glsl_builders.py`'s sections and includes, the stage templates, variants and groups, versions compiled as group tasks, placeholders, the shader cache on disk in Godot's format, the native source code; the editor's side in development builds (step 4, part 3): the preprocessor's editor entry and the parser's code completion with Godot's `EditorLanguage` types | Global shader uniforms (step 5), the SPIR-V container formats of other drivers, the shader include resource (a loader the caller gives stands for it), the compressed embedded code of Godot's generated headers (D82) |
 
@@ -1306,8 +1313,8 @@ compares the images within the owner's tolerance (99% of the pixels within 8/255
 
 ## The scene culling's foundations (REN-6 checkpoint 2, step 1)
 
-What the scene cull (steps 4 and 5), the light culler (step 2) and the occlusion culler (step 3) build on. Nothing calls
-the tree or the array yet: Phase A's cull stays until step 5, and takes its frustum's corners from Godot's
+What the occlusion culler (step 2), the scene cull (steps 3 and 5) and the light culler (step 4, D158) build on. Nothing
+calls the tree or the array yet: Phase A's cull stays until step 5, and takes its frustum's corners from Godot's
 `get_endpoints` now.
 
 - **DynamicBVH whole** (`Scene/DynamicBvh`): Godot's dynamic tree of boxes, which the scene cull keeps its instances in
@@ -1355,6 +1362,78 @@ the tree or the array yet: Phase A's cull stays until step 5, and takes its frus
   inserts, moves, removals, the optimizations and a tree deeper than the query stack, and `BinSortedArray.*` (2) its
   bins through random inserts, moves and removals.
 
+## The occlusion culling (REN-6 checkpoint 2, step 2)
+
+Godot's occlusion culling whole: the base (`Scene/RendererSceneOcclusionCull`), with the depth buffer whose test the
+scene cull makes, and the raycast module's (`Scene/RaycastOcclusionCull`), which the scene renderer makes and keeps as
+Godot's raycast module makes it at its scene level (`initialize_raycast_module`), in place of the base the scene cull
+would otherwise make. Nothing culls with it yet: the scene cull's `render_camera` updates the buffers and `_scene_cull`
+tests the instances against them (step 5), and its scenarios and instances come with step 3; the viewports add, place,
+size and remove their buffers now, and give the occluders' debug texture.
+
+- **The depth buffer** (`HZBuffer`): Godot's chain of mips, each half the one before (at least a pixel a side) down to
+  1x1, each pixel the farthest depth of the 2x2 below it (with the next row and column under an odd side); a box's test
+  (its nearest point against the depths sampled around the rectangle it covers, at the mip its size picks, at most 512
+  samples, any farther depth showing it); the occlusion timers, which keep a box the rays saw shown for nine frames when
+  the jitter is on; the debug texture, the depths on a log scale of the rays' reach in an L8 image the texture storage
+  makes once and then updates.
+- **The raycast culling:** occluders (meshes) placed in scenarios as instances, each instance's vertices transformed
+  (by a group task past 1,024 vertices) and its triangles shared with Embree; a scene for each scenario, double-buffered:
+  the update after a change builds the next scene and the rays keep the last until it is built, so a change reaches the
+  rays one update later at the soonest (many changed instances are updated an instance a task, past 128 a thread). A
+  buffer for each viewport that culls occlusion casts a ray from the camera through each pixel of its depth buffer
+  (parallel rays from the near plane for an orthogonal camera), 5% past the far plane, in tiles of 4x4 rays
+  (`rtcIntersect16`, coherent), with the projection jittered over nine frames by two thirds of a pixel at most.
+- **The viewports** (Godot's `renderer_viewport.cpp`, checkpoint 1's): turning the culling on adds the viewport's buffer
+  on its scenario, turning it off or freeing the viewport removes it, a new scenario is given to it, and a draw sizes it
+  from the viewport's aspect, the rays per thread and the pool's threads, between one depth pixel for every 32x32 of
+  the viewport's pixels and one for every 2x2 (Godot's comment says 16x16; its arithmetic and Runic's divide by 32x32);
+  `ViewportSetOcclusionCullingBuildQuality` is the culling's `set_build_quality`.
+- **Embree 4.4.0** (Apache-2.0, Godot's pin, commit ff93817), built as Godot's `modules/raycast/SCsub` builds its copy
+  (`cmake/Dependencies.cmake`): the same 44 sources, the SSE2 kernels only, the internal tasking system, triangles,
+  ray packets, filter functions and one instance level, configured as Godot's copies of `rtcore_config.h`, `config.h`
+  and `hash.h` are (compared: the same settings); optimized in every build of GCC and Clang, its warnings off, with
+  Godot's code generation flags (`-fno-strict-aliasing`, `-fwrapv`, no fused multiply-adds, SSE4.2 and POPCNT, the
+  others). Of Godot's six patches, the config one is the configuration above, the explicit includes are given to every
+  source (`-include`), and the Emscripten and MinGW ones touch nothing built here; the first turns Embree's exceptions
+  into `abort()` because Godot builds without exceptions. Runic builds with them and edits no third-party code, so an
+  Embree error (an allocation that fails, a bad argument) is caught at Embree's API and kept as its device's error where
+  Godot's build stops the process.
+- **Embree's threads on Core's pool (D159):** Godot's commit thread calls `rtcCommitScene`, which builds with Embree's
+  own threads (the device's `threads=`: the processors but two, at least one). Core's pool is the Engine's one pool
+  (no library owns threads), so the commit is jobs of the pool joining the build instead (`rtcJoinCommitScene`), as many
+  as the device has threads and the pool has threads besides the driving one (Embree's scheduler takes at most twice
+  its threads in joiners); the device keeps Godot's `threads=` (it sizes Embree's task split) and never starts a thread
+  (`RaycastOcclusionCull.EmbreeStartsNoThreadOfItsOwn` counts the process's threads; with Godot's call it finds 13 more
+  on 16 processors). The scenario reads the jobs' group where Godot reads its `commit_done`. While the build runs it
+  takes those workers from the frame's other jobs, and a job still queued when the driving thread waits for something
+  else is run by it, which then waits for the build: the measurements of step 6 include scenes whose occluders move.
+- **What else is Runic's:** the singletons are the culling's `Context` (the texture storage and utilities for the debug
+  texture, the frame counter the device is given, the device's worker pool; a pointer left null is what the culling
+  then goes without); Godot's project settings `bvh_build_quality` and `jitter_projection` are the culling's `Settings`
+  at Godot's defaults (high, on), `occlusion_rays_per_thread` the viewport's (512); WorkerThreadPool's group tasks are
+  the pool's `ParallelFor`, an element a chunk; `HashMap`, `HashSet` and `LocalVector` are the standard containers, so
+  the only order that differs is that of a scene's geometries (their ids, which nothing reads); the transformed
+  vertices' padding (one vertex more, which Embree's last SSE load reads) is zeroed where Godot's is left as it was.
+  The thread that first builds a scene gets flush-to-zero and denormals-are-zero, as in Godot (P103, provisional).
+- **Godot's bugs, kept:** `_is_occluded` starts the rectangle's maximum at `FLT_MIN` (the smallest positive float, not
+  the lowest), so a box wholly left of or below the view is tested at its edge pixels instead of off it (P100; the scene
+  cull tests only boxes in the frustum); a buffer's debug texture is freed only by `clear()` and `resize()`, so a
+  removed buffer leaves it in the texture storage, and `clear()` keeps its id, which the next resize frees again (a
+  stale id, nothing happens) (P101); the jitter's frame count is cut to a signed 32 bits, so past 2^31 frames most
+  phases are negative and give no jitter (P104). Godot's `commit_done` is a plain flag one thread writes while another
+  reads it (a data race); the jobs' group is atomic, so the race is gone (P102). Kept as Godot has them, unused:
+  `sort_rays`' parameters and `CameraRayThreadData::buffer_size`.
+- **Tests:** Godot has none. `OcclusionCullBuffer.*` (5): the mip chain of odd and even sizes, the farthest depth kept
+  at each level, the occlusion test of boxes (behind, before, beside, holding the camera, across the near plane, a wide
+  one at a coarse mip), the orthogonal camera, the timers with the jitter on and off. `RaycastOcclusionCull.*` (7): the
+  nine jitter phases and the 32-bit cut, the rays against a wall (each pixel's distance, perspective and orthogonal),
+  the scene one update late, every way of splitting the work on a pool of four against the calling thread alone, a
+  scenario's changes (moved, disabled, enabled, a new mesh, removed and placed again, removed, a freed occluder, the
+  build quality), the refusals, and Embree starting no thread. `RendererViewport.AViewportCullingOcclusionHasAnOcclusionBuffer`
+  on the GPU: the buffer's scenario and sizes, the build quality, the debug texture made and updated as the rays move
+  (read back), P101, and a freed viewport's buffer gone.
+
 ## The 4.7.2 to 4.8 changes (REN-14)
 
 REN-14 took Godot 4.8's changes to every file the Renderer derives from (RunicDocs › Godot port map): the diff of each
@@ -1394,7 +1473,7 @@ The reference image was rendered again by the official Godot 4.8 binary.
 | REN-4 | Debug drawing on the Runic renderer: Core's DebugGeometry (CORE-3) drawn batched with depth-tested and overlay materials; toggled layers; the basic view modes (wireframe, overdraw, unshaded) and the draw counters | Every debug shape and text draws batched in one frame; layers and view modes toggle; the counters show objects, primitives and draw calls | **Implemented** (Phase A, slice 5): `DebugLayerTest.*` (11 tests since slice 11) (shapes and text batched, depth and overlay, opacity, text, cached meshes, a hidden layer, the physics geometry as its own layer (slice 11, for EDT-3), the three view modes, the render info), the render info of the first lit scene in `SceneRenderer.*`, `DeviceResources.DrawsOnlyInsideTheScissor` and `AWireframePipelineDrawsEdges`, `OffscreenScreen.ShowsASceneRendererTarget`; 81 tests in `RunicRendererTests` pass with validation (synchronization included) clean on Intel (Mesa), NVIDIA and lavapipe |
 | REN-5 | Presenter into the renderer: the presenter's change lists go straight into storage by RenderInstanceId; instances keep 64-bit positions per cell, with one camera-relative offset per visible cell each frame; no rebase | 50,000 static instances cost nothing per frame unless they change; a 20 km walk shows no jitter and no hitch; the cost per changed instance is measured and recorded | **Implemented** (Phase A, slice 8): `CellOffsets.*` (3) and `Presenter.*` (10) in `Tests/PresenterTests.cpp` pass with validation clean (slice 12 added a mesh instance in its cell 8,600 km out and mirrored, drawing as at the origin); RunicClient's `programs.runic_client_moving` draws the moving entities 20 km out from the RenderFrame alone, and `programs.runic_client_cooked` draws cooked meshes in their cells. Measurements below |
 | REN-14 | Godot 4.8: the 4.7.2 to 4.8 changes of every file the Renderer derives from | Each change in the code Runic took is ported or named with its slice; the first lit scene matches Godot 4.8's image within the tolerance | **Implemented** (Phase B, slice 14a): the table above; 7 new tests; the first lit scene against Godot 4.8's image: 100% of the pixels within 8/255 on lavapipe (largest difference 1/255), 99.997% on NVIDIA |
-| REN-6 | Godot 4.8's rendering whole, in seven checkpoints (RunicDocs › Godot port map › REN-6) | Each checkpoint's Godot files are ported whole and its reference scenes match Godot 4.8 within the tolerance | **In progress** (Phase B, slice 14b): checkpoint 1, steps 1 to 4 (the device's common types, the driver interface and the Vulkan driver, the device and the graph, ShaderRD and the shader editor's side, whole) and step 5 (the storage: its foundations, Godot's Image in Core with its decompressors, the texture storage's textures and render targets, the material storage, the mesh storage with the surface packing and the utilities, the render scene buffers and data) done; step 6 (the scene renderer, in six parts: the scene shader, the interface and data, the forward renderer's instances, pipelines, lists and shadow passes, the frame, the compositor and the viewports, Godot's material resources) done; step 7 (the checkpoint's reference scenes, in three parts: the texture scene, the material scene, the checkpoint's last files checked whole with the preprocessor's conditions on Godot's Expression) done: checkpoint 1 is done. Checkpoint 2 (scene culling, in six steps, D156): step 1 (the foundations: DynamicBVH and BinSortedArray whole, the math the culling calls bit for bit with Godot 4.8) done; the steps are in RunicEngine's `phase-b/README.md` |
+| REN-6 | Godot 4.8's rendering whole, in seven checkpoints (RunicDocs › Godot port map › REN-6) | Each checkpoint's Godot files are ported whole and its reference scenes match Godot 4.8 within the tolerance | **In progress** (Phase B, slice 14b): checkpoint 1, steps 1 to 4 (the device's common types, the driver interface and the Vulkan driver, the device and the graph, ShaderRD and the shader editor's side, whole) and step 5 (the storage: its foundations, Godot's Image in Core with its decompressors, the texture storage's textures and render targets, the material storage, the mesh storage with the surface packing and the utilities, the render scene buffers and data) done; step 6 (the scene renderer, in six parts: the scene shader, the interface and data, the forward renderer's instances, pipelines, lists and shadow passes, the frame, the compositor and the viewports, Godot's material resources) done; step 7 (the checkpoint's reference scenes, in three parts: the texture scene, the material scene, the checkpoint's last files checked whole with the preprocessor's conditions on Godot's Expression) done: checkpoint 1 is done. Checkpoint 2 (scene culling, in six steps, D156, D158): step 1 (the foundations: DynamicBVH and BinSortedArray whole, the math the culling calls bit for bit with Godot 4.8) done; step 2 (the occlusion culling whole on Embree 4.4.0, its scenes built by the pool's threads, D159) done; the steps are in RunicEngine's `phase-b/README.md` |
 
 ## Measurements (REN-5)
 
