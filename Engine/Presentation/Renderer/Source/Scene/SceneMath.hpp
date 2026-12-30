@@ -31,9 +31,9 @@
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/projection.cpp, core/math/vector3.cpp, core/math/basis.cpp, core/math/transform_3d.h, core/math/math_funcs.h, core/math/color.h, servers/rendering/renderer_rd/storage_rd/material_storage.h; rewritten in Runic types.
 // The math the scene renderer takes from Godot (REN-3), on Runic's Math types: Godot's Projection functions the
 // renderer calls (perspective, orthogonal, depth correction, the TAA jitter, the light bias and atlas matrices, the z
-// planes, the fov), the octahedral normal encoding of its meshes and its decoding, the Basis axis-angle functions its
-// mesh packing calls, Transform3D's box transform its mesh storage calls, the store_* functions that lay matrices out
-// for its shaders, and the Vogel disk of its shadow kernels.
+// planes, the fov, the LOD multiplier), Math::smoothstep, the octahedral normal encoding of its meshes and its
+// decoding, the Basis axis-angle functions its mesh packing calls, Transform3D's box transform its mesh storage calls,
+// the store_* functions that lay matrices out for its shaders, and the Vogel disk of its shadow kernels.
 //
 // A Godot Transform3D is a Math::Mat4 here (an affine matrix, column-major: columns 0..2 the basis
 // columns, column 3 the origin); Godot's basis.rows[r][c] is m[c][r]. A Godot Projection is a
@@ -164,6 +164,26 @@ inline float Fov(const Math::Mat4 &m) {
     const float right = std::atan2(m[2][0] + 1.0f, m[0][0]);
     const float left = std::atan2(m[2][0] - 1.0f, m[0][0]);
     return RadToDeg(right - left);
+}
+
+// is_orthogonal: the projection has no perspective divide.
+inline bool IsOrthogonal(const Math::Mat4 &m) { return m[2][3] == 0.0f; }
+
+// get_lod_multiplier: what a distance is multiplied by to compare a mesh's LOD error with the screen (4.8: the
+// projection's width at a distance of 1).
+inline float LodMultiplier(const Math::Mat4 &m) { return 2 / m[0][0]; }
+
+// Math::smoothstep (core/math/math_funcs.h), its float form: the Hermite step from 0 at from to 1 at to.
+constexpr float Smoothstep(float from, float to, float s) {
+    if (Math::IsEqualApprox(from, to)) {
+        if (from <= to) [[likely]] {
+            return s <= from ? 0.0f : 1.0f;
+        } else {
+            return s <= to ? 1.0f : 0.0f;
+        }
+    }
+    float t = std::clamp((s - from) / (to - from), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
 }
 
 // get_endpoints: the frustum's eight corners, moved by transform (Godot's order differs; its
@@ -443,7 +463,8 @@ inline void StoreTransform3x3(const Math::Mat3 &m, float *out) {
 }
 
 // store_transform_transposed_3x4: the basis rows, each followed by the origin's component (a
-// GLSL mat3x4 the shaders transpose back).
+// GLSL mat3x4 the shaders transpose back), kTransform3x4Floats floats.
+inline constexpr int kTransform3x4Floats = kBasisSize * kMatrixSize;
 inline void StoreTransformTransposed3x4(const Math::Mat4 &m, float *out) {
     for (int r = 0; r < kBasisSize; r++) {
         out[r * kMatrixSize + 0] = m[0][r];

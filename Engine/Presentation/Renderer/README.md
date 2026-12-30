@@ -26,8 +26,10 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
    compositor effects the scene renderer holds; then `Source/Scene/`: `RendererSceneRender.hpp` (the interface a scene
    renderer implements, the camera data) and `RenderGeometryInstance.hpp` (an instance as the cull drives it),
    `SceneCull.cpp` (what is visible, the sun's shadow camera), `SceneShaderForwardClustered.cpp` (the scene shader, its
-   variants and pipelines, on `Source/Shaders/PipelineHashMapRd.hpp`) and `RenderForwardClustered.cpp` (the passes, in
-   the order a frame records them); `Source/Shaders/Scene/` is the GLSL they compile.
+   variants and pipelines, on `Source/Shaders/PipelineHashMapRd.hpp`) and `RenderForwardClustered.cpp` (the geometry
+   instances and their surface caches, the pipelines compiled ahead, the render lists on `Source/Storage/SortArray.hpp`,
+   the shadow passes, then the frame in the order it records its passes); `Source/Shaders/Scene/` is the GLSL they
+   compile.
 9. `Source/Scene/DebugLayerRenderer.cpp` (Core's debug geometry as alpha elements) and `ScreenBlit.cpp` (a target on
    a screen) — REN-4.
 10. `Source/Scene/CellOffsets.cpp` (one camera-relative offset per cell), `ShapeMeshes.cpp` (the presenter's meshes)
@@ -108,12 +110,14 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Storage/RenderSceneBuffers.hpp` | `servers/rendering/storage/render_scene_buffers.h` (with `RenderSceneBuffersConfiguration`) |
 | `Source/Storage/RenderBufferCustomDataRd.hpp` | `servers/rendering/renderer_rd/storage_rd/render_buffer_custom_data_rd.h` |
 | `Source/Storage/RenderSceneData.hpp` | `servers/rendering/storage/render_scene_data.h` |
-| `Source/Storage/RenderSceneDataRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/render_scene_data_rd.h`, `.cpp` (since REN-6 checkpoint 1, step 5, part 7; `update_ubo` comes with the scene renderer, step 6) |
+| `Source/Storage/RenderSceneDataRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/render_scene_data_rd.h`, `.cpp` (since REN-6 checkpoint 1, step 5, part 7; `update_ubo` comes with the scene renderer's frame, step 6, part 4) |
 | `Source/Storage/MaterialStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/material_storage.h`, `.cpp`, `servers/rendering/rendering_server.cpp` (`global_shader_uniform_type_get_shader_datatype`) (since REN-6 checkpoint 1, step 5, part 5) |
 | `Source/Storage/RendererMaterialStorage.hpp` | `servers/rendering/storage/material_storage.h` |
 | `Source/Storage/InstanceUniforms.hpp`, `.cpp` | `servers/rendering/instance_uniforms.h`, `.cpp` |
 | `Source/Storage/VariantConverters.hpp` | `servers/rendering/storage/variant_converters.h` |
 | `Source/Storage/SelfList.hpp` | `core/templates/self_list.h` |
+| `Source/Storage/SortArray.hpp` | `core/templates/sort_array.h`, `core/typedefs.h` (`Comparator`) (since REN-6 checkpoint 1, step 6, part 3) |
+| `Source/Storage/LightStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/light_storage.h`, `.cpp` (the static format functions since REN-6 checkpoint 1, step 6, part 3, D128; the rest in checkpoint 3) |
 | `Source/Storage/MeshStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/mesh_storage.h`, `.cpp` (since REN-6 checkpoint 1, step 5, part 6; the skeletons and mesh instances in checkpoint 6) |
 | `Source/Storage/RendererMeshStorage.hpp`, `.cpp` | `servers/rendering/storage/mesh_storage.h`, `.cpp` (the multimesh physics interpolation), `core/error/error_macros.cpp` (its warning) |
 | `Source/Storage/SurfaceArrays.hpp`, `.cpp` | `servers/rendering/rendering_server.cpp` (the surface packing), `servers/rendering/rendering_server_types.h` (`SurfaceData`, `MeshInfo`) |
@@ -131,4 +135,4 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Scene/RenderGeometryInstance.hpp`, `.cpp` | `servers/rendering/renderer_geometry_instance.h`, `.cpp`, `core/math/basis.cpp` (`get_scale_abs`) |
 | `Source/Scene/DebugLayerRenderer.hpp`, `.cpp` | `scene/resources/material.cpp` (the code BaseMaterial3D writes for the gizmo and label materials), `scene/resources/immediate_mesh.cpp` (`surface_end`'s packing of a stream); the streams from Core's DebugGeometry are Runic's |
 | `Source/Scene/ScreenBlit.hpp`, `.cpp` | `servers/rendering/renderer_rd/renderer_compositor_rd.cpp` |
-| `Source/Scene/RenderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp`, `storage_rd/render_scene_data_rd.cpp`, `storage_rd/light_storage.cpp`, `effects/tone_mapper.cpp`, `renderer_scene_render_rd.cpp` (`render_buffers_create`) (under `servers/rendering/renderer_rd/`), `servers/rendering/renderer_viewport.cpp` (`_configure_3d_render_buffers`) |
+| `Source/Scene/RenderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h`, `.cpp` (the geometry instances, pipelines, lists and shadow passes since REN-6 checkpoint 1, step 6, part 3), `storage_rd/render_scene_data_rd.cpp`, `storage_rd/light_storage.cpp`, `effects/tone_mapper.cpp`, `renderer_scene_render_rd.cpp` (`render_buffers_create`) (under `servers/rendering/renderer_rd/`), `servers/rendering/renderer_viewport.cpp` (`_configure_3d_render_buffers`) |

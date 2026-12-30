@@ -44,8 +44,21 @@ constexpr float kShadowPancakeSize = 20.0f;      // LIGHT_PARAM_SHADOW_PANCAKE_S
 constexpr float kTexelBorder = 2.0f;             // a texel on each side of the shadow map
 constexpr float kSnapTexels = 4.0f;              // the shadow camera moves in steps of 4 texels
 constexpr float kFarCasterReach = 1e6f;          // casters beyond the far light plane still count
-constexpr float kNonUniformScaleEpsilon = 1e-5f; // Godot's CMP_EPSILON for scale comparisons
 constexpr int kSplitCount = 1;                   // LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL
+
+// RendererSceneCull::Instance's defaults, which instance_set_base gives a new geometry instance: the first visual
+// layer, the AABB's center as the sorting pivot with no offset, a LOD bias of 1, opaque, baked light on and dynamic GI
+// off, no lightmap slice, no instance uniforms (ShaderInstanceUniforms::location()), SHADOW_CASTING_SETTING_ON.
+constexpr std::uint32_t kInstanceLayerMask = 1;
+constexpr float kInstanceSortingOffset = 0.0f;
+constexpr bool kInstanceUseAabbCenter = true;
+constexpr float kInstanceLodBias = 1.0f;
+constexpr float kInstanceTransparency = 0.0f;
+constexpr bool kInstanceBakedLight = true;
+constexpr bool kInstanceDynamicGi = false;
+constexpr int kInstanceLightmapSliceIndex = 0;
+constexpr std::int32_t kNoInstanceUniforms = -1;
+constexpr bool kInstanceCastsDoubleSidedShadows = false;
 
 // A plane Godot's way (normal, d), as a Math::Plane.
 Math::Plane MakePlane(const Math::Vec3 &normal, float d) { return Math::Plane{normal, d}; }
@@ -58,14 +71,6 @@ bool InsidePlanes(const Math::AABB &box, const std::array<Math::Plane, Math::Fru
         }
     }
     return true;
-}
-
-Math::AABB TransformedAABB(const Math::Mat4 &transform, const Math::AABB &box) {
-    Math::AABB result{Math::TransformPoint(transform, box.Corner(0)), Math::Vec3(0.0f)};
-    for (int i = 1; i < kFrustumCornerCount; i++) {
-        result = result.Expanded(Math::TransformPoint(transform, box.Corner(i)));
-    }
-    return result;
 }
 
 // _get_directional_shadow_rect: the atlas split among the shadowed lights.
@@ -166,13 +171,6 @@ DirectionalShadow SetupDirectionalShadow(const SceneCull::Light &light, const Ma
     return shadow;
 }
 
-bool NonUniformScale(const Math::Mat4 &transform) {
-    const float x = Math::Length(Math::Vec3(transform[0]));
-    const float y = Math::Length(Math::Vec3(transform[1]));
-    const float z = Math::Length(Math::Vec3(transform[2]));
-    return std::abs(x - y) > kNonUniformScaleEpsilon || std::abs(y - z) > kNonUniformScaleEpsilon;
-}
-
 } // namespace
 
 Math::Mat4 SceneCull::CameraProjection(const CameraSpec &camera, Extent size) {
@@ -180,9 +178,34 @@ Math::Mat4 SceneCull::CameraProjection(const CameraSpec &camera, Extent size) {
     return Perspective(camera.fovDegrees, aspect, camera.zNear, camera.zFar, false);
 }
 
-CulledScene SceneCull::Cull(MeshStorage &meshes, const std::vector<Instance> &instances,
-                            const std::vector<Light> &lights, const CameraSpec &camera, Extent size,
-                            const EnvironmentSpec &environment, const MaterialResolver &materials) {
+Math::AABB SceneCull::TransformedAabb(const Math::Mat4 &transform, const Math::AABB &box) {
+    Math::AABB result{Math::TransformPoint(transform, box.Corner(0)), Math::Vec3(0.0f)};
+    for (int i = 1; i < kFrustumCornerCount; i++) {
+        result = result.Expanded(Math::TransformPoint(transform, box.Corner(i)));
+    }
+    return result;
+}
+
+void SceneCull::SetupGeometryInstance(RenderGeometryInstance &geometry, Core::Rid materialOverride,
+                                      const Math::Mat4 &transform, const Math::AABB &aabb) {
+    geometry.SetSkeleton(Core::Rid());
+    geometry.SetMaterialOverride(materialOverride);
+    geometry.SetMaterialOverlay(Core::Rid());
+    geometry.SetSurfaceMaterials({});
+    geometry.SetTransform(transform, aabb, TransformedAabb(transform, aabb));
+    geometry.SetLayerMask(kInstanceLayerMask);
+    geometry.SetPivotData(kInstanceSortingOffset, kInstanceUseAabbCenter);
+    geometry.SetLodBias(kInstanceLodBias);
+    geometry.SetTransparency(kInstanceTransparency);
+    geometry.SetUseBakedLight(kInstanceBakedLight);
+    geometry.SetUseDynamicGi(kInstanceDynamicGi);
+    geometry.SetUseLightmap(Core::Rid(), Math::Rect(), kInstanceLightmapSliceIndex);
+    geometry.SetInstanceShaderUniformsOffset(kNoInstanceUniforms);
+    geometry.SetCastDoubleSidedShadows(kInstanceCastsDoubleSidedShadows);
+}
+
+CulledScene SceneCull::Cull(const std::vector<Instance> &instances, const std::vector<Light> &lights,
+                            const CameraSpec &camera, Extent size, const EnvironmentSpec &environment) {
     CulledScene data;
     data.size = size;
     data.environment = environment;
@@ -191,60 +214,11 @@ CulledScene SceneCull::Cull(MeshStorage &meshes, const std::vector<Instance> &in
     const Math::Frustum frustum = Math::Frustum::FromViewProjection(
         data.camProjection * AffineInverse(camera.transform), Math::ClipDepth::MinusOneToOne);
 
-    // _geometry_instance_add_surface: each surface with its material (the override, the surface's,
-    // else the default); the opaque ones in out, the others in alpha (none for a shadow pass).
-    const Math::Vec3 cameraOrigin(camera.transform[3]);
-    std::vector<RenderSurface> *const kShadowPass = nullptr; // a shadow pass has no alpha list
-    auto surfacesOf = [&](const Instance &instance, const Math::AABB &aabb, std::vector<RenderSurface> &out,
-                          std::vector<RenderSurface> *alpha) {
-        const bool shadowPass = alpha == nullptr;
-        const Math::Mat4 &t = instance.transform; // the basis's determinant, as a triple product
-        const bool mirror = Math::Dot(Math::Cross(Math::Vec3(t[0]), Math::Vec3(t[1])), Math::Vec3(t[2])) < 0.0f;
-        const bool nonUniform = NonUniformScale(instance.transform);
-        // _fill_render_list: the distance from the camera to the transformed bounds' center.
-        const float depth = Math::Length(TransformedAABB(instance.transform, aabb).Center() - cameraOrigin);
-        // _geometry_instance_update: the mesh's surfaces and their materials (mesh_get_surface_count_and_materials).
-        std::uint32_t surfaceCount = 0;
-        const Core::Rid *surfaceMaterials = meshes.MeshGetSurfaceCountAndMaterials(instance.mesh, surfaceCount);
-        for (std::uint32_t j = 0; j < surfaceCount; j++) {
-            const MaterialId chosen =
-                instance.materialOverride ? instance.materialOverride : MaterialId{surfaceMaterials[j].GetId()};
-            SceneShaderForwardClustered::MaterialData *material = materials(chosen);
-            if (material == nullptr) {
-                material = materials(MaterialId{}); // a freed material: the default one
-            }
-            if (material == nullptr) {
-                continue;
-            }
-            const RenderSurface element{
-                meshes.MeshGetSurface(instance.mesh, j), material, instance.transform, mirror, nonUniform, depth};
-            if (material->shaderData->UsesAlphaPass()) {
-                if (!shadowPass) {
-                    alpha->push_back(element);
-                }
-                continue;
-            }
-            if (shadowPass && !material->shaderData->CastsShadows()) {
-                continue;
-            }
-            out.push_back(element);
-        }
-    };
-
-    // The instances' bounds (the mesh storage's mesh_get_aabb), none for a mesh the storage no longer owns.
-    std::vector<std::optional<Math::AABB>> bounds(instances.size());
-    for (std::size_t i = 0; i < instances.size(); i++) {
-        if (meshes.OwnsMesh(instances[i].mesh)) {
-            bounds[i] = meshes.MeshGetAabb(instances[i].mesh);
-        }
-    }
-    for (std::size_t i = 0; i < instances.size(); i++) {
-        if (!bounds[i]) {
-            continue;
-        }
-        if (frustum.Intersects(TransformedAABB(instances[i].transform, *bounds[i]))) {
+    // The camera's instances: those whose bounds meet the frustum, in instance order.
+    for (const Instance &instance : instances) {
+        if (frustum.Intersects(instance.transformedAabb)) {
             data.visibleInstances++;
-            surfacesOf(instances[i], *bounds[i], data.opaque, &data.alpha);
+            data.instances.push_back(instance.geometry);
         } else {
             data.culledInstances++;
         }
@@ -269,9 +243,10 @@ CulledScene SceneCull::Cull(MeshStorage &meshes, const std::vector<Instance> &in
             const float atlasSize = float(kDirectionalShadowSize);
             shadow.atlasRectNorm = {{float(rect.position.x) / atlasSize, float(rect.position.y) / atlasSize},
                                     {float(rect.size.x) / atlasSize, float(rect.size.y) / atlasSize}};
-            for (std::size_t j = 0; j < instances.size(); j++) {
-                if (bounds[j] && InsidePlanes(TransformedAABB(instances[j].transform, *bounds[j]), planes)) {
-                    surfacesOf(instances[j], *bounds[j], shadow.casters, kShadowPass);
+            // The casters: every instance inside the light's planes (the render lists keep the surfaces that cast).
+            for (const Instance &instance : instances) {
+                if (InsidePlanes(instance.transformedAabb, planes)) {
+                    shadow.casters.push_back(instance.geometry);
                 }
             }
             light.shadow = std::move(shadow);

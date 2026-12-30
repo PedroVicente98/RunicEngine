@@ -35,15 +35,17 @@
 // bitmap font at a constant size on screen (font8x8 stands in for the MSDF labels until UI-2); a cached debug mesh is
 // a mesh with a surface per primitive, made when the library's revision changes and drawn once per instance. The
 // materials are the code StandardMaterial3D writes for a gizmo (unshaded, the sRGB vertex color as albedo, alpha
-// blending, both faces), the overlay batch's without the depth test and with a higher render priority. Every element
-// goes to the alpha pass.
+// blending, both faces), the overlay batch's without the depth test and with a higher render priority. Each stream,
+// text batch and mesh instance is drawn through a geometry instance of the forward renderer (made for its mesh, with
+// the batch's material as its override, kept while its mesh stays), which the frame's render lists sort into the alpha
+// pass (D129).
 
 #pragma once
 
 #include "RenderData/DebugGeometry.hpp"
 #include "RenderData/DebugMeshes.hpp"
 #include "RenderDevice.hpp"
-#include "Scene/SceneCull.hpp"
+#include "Scene/RenderGeometryInstance.hpp"
 #include "Scene/SceneShaderForwardClustered.hpp"
 #include "SceneTypes.hpp"
 #include "Storage/MeshStorage.hpp"
@@ -58,9 +60,13 @@
 
 namespace Runic::Renderer::Detail {
 
+class RenderForwardClustered;
+
 class DebugLayerRenderer {
   public:
-    DebugLayerRenderer(SceneShaderForwardClustered &sceneShader, MaterialStorage &materials, TextureStorage &textures,
+    // The forward renderer makes the layer's geometry instances; its scene shader must exist (its request functions
+    // make the debug materials' data in the storage).
+    DebugLayerRenderer(RenderForwardClustered &forward, MaterialStorage &materials, TextureStorage &textures,
                        MeshStorage &meshes);
     ~DebugLayerRenderer();
     DebugLayerRenderer(const DebugLayerRenderer &) = delete;
@@ -73,10 +79,11 @@ class DebugLayerRenderer {
     // follow.
     void Set(const ::Runic::RenderData::DebugGeometry &geometry, const ::Runic::RenderData::DebugMeshLibrary *library);
 
-    // Uploads this frame's streams and appends one alpha element per batch and primitive, per text
-    // batch and per mesh instance's primitive; counts them into stats (debug and visible are the
-    // caller's to add up).
-    void AppendElements(const CameraSpec &camera, Extent target, std::vector<RenderSurface> &alpha, RenderStats &stats);
+    // Uploads this frame's streams and appends a geometry instance per batch and primitive, per text batch and per
+    // mesh instance to instances; counts their surfaces into stats' debug part (the forward renderer counts the
+    // visible part).
+    void AppendInstances(const CameraSpec &camera, Extent target, std::vector<RenderGeometryInstance *> &instances,
+                         RenderStats &stats);
 
   private:
     struct Stream {
@@ -87,6 +94,8 @@ class DebugLayerRenderer {
     struct GpuStream {
         Core::Rid mesh;                // the mesh storage's, allocated on the stream's first frame
         std::uint32_t vertexCount = 0; // its surface's vertices (0: it has no surface)
+        RenderGeometryInstance *geometry = nullptr; // made with the mesh, on its first frame drawn
+        Math::AABB aabb;                            // the mesh's, as the geometry instance was last given it
     };
     struct Text {
         Math::Vec3 position{0.0f};
@@ -103,10 +112,29 @@ class DebugLayerRenderer {
     static constexpr std::size_t kBatchCount = ::Runic::RenderData::kDebugBatchCount;
     static constexpr std::size_t kPrimitiveCount = ::Runic::RenderData::kDebugPrimitiveCount;
 
+    // A mesh instance's geometry instance, kept from frame to frame while the instance at its index draws the same
+    // mesh.
+    struct MeshInstanceGeometry {
+        RenderGeometryInstance *geometry = nullptr;
+        Core::Rid mesh;
+        Core::Rid material;
+        Math::Mat4 transform{1.0f};
+    };
+
     bool Upload(GpuStream &gpu, const Stream &stream, bool withUvs, RSE::PrimitiveType primitive);
+    // A stream's geometry instance, made on its first frame with the material as its override, placed at the origin
+    // with the mesh's AABB.
+    RenderGeometryInstance *StreamGeometry(GpuStream &gpu, Core::Rid material);
     void BuildText(const CameraSpec &camera, Extent target);
     void UpdateCachedMeshes();
     void FreeMesh(Core::Rid &mesh);
+    void FreeGeometry(RenderGeometryInstance *&geometry);
+    void FreeMeshInstanceGeometries();
+    // Counts one surface the layer draws into stats' debug part: an object and a draw call, its primitives and
+    // vertices.
+    void CountSurface(Core::Rid mesh, std::uint32_t surface, RenderStats &stats) const;
+
+    RenderForwardClustered &m_Forward;
 
     MaterialStorage &m_Materials;
     TextureStorage &m_Textures;
@@ -125,13 +153,13 @@ class DebugLayerRenderer {
     std::array<std::array<GpuStream, kPrimitiveCount>, kBatchCount> m_GpuStreams{};
     std::array<GpuStream, kBatchCount> m_GpuText{};
     std::map<Core::DebugMeshId, CachedMesh> m_CachedMeshes;
+    std::vector<MeshInstanceGeometry> m_MeshInstanceGeometries; // by the mesh instance's index in the frame
 
     // The material storage's shaders and materials (SceneShaderForwardClustered's data), freed with the layer.
     std::array<Core::Rid, kBatchCount> m_ShapeShaders{};
     std::array<Core::Rid, kBatchCount> m_TextShaders{};
     std::array<Core::Rid, kBatchCount> m_ShapeMaterials{};
     std::array<Core::Rid, kBatchCount> m_TextMaterials{};
-    SceneShaderForwardClustered::MaterialData *MaterialDataOf(Core::Rid material) const;
     Core::Result<Core::Rid> CreateShader(const std::string &path, const std::string &code);
     Core::Rid CreateMaterial(Core::Rid shader);
     Texture2DId m_Font;

@@ -118,7 +118,7 @@ class RenderSceneDataRd : public RenderSceneData {
     // update_ubo comes with the scene renderer in step 6 (D117).
     BufferId GetUniformBuffer() const override;
 
-    static std::uint32_t GetUniformBufferSizeBytes() { return sizeof(UboData); }
+    static constexpr std::uint32_t GetUniformBufferSizeBytes() { return sizeof(UboData); }
 
   private:
     BufferId m_UniformBuffer; // loaded into this uniform buffer (supplied externally)

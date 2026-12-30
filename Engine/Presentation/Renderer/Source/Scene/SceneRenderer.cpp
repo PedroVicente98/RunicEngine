@@ -31,6 +31,7 @@
 #include <format>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -95,6 +96,15 @@ struct SceneRenderer::Impl {
         Math::Mat4 transform{1.0f}; // inside its cell
         MaterialId materialOverride;
         RenderData::RenderCell cell; // CreateInstance's: (0, 0, 0)
+        // The forward renderer's geometry instance for the mesh (Godot's InstanceGeometryData), made by the first frame
+        // that draws the instance, and what it was last given: the mesh, the override, the transform in the frame's
+        // space and the mesh's AABB, with the transformed AABB the cull tests.
+        Detail::RenderGeometryInstance *geometry = nullptr;
+        MeshId geometryMesh;
+        MaterialId geometryOverride;
+        Math::Mat4 geometryTransform{1.0f};
+        Math::AABB geometryAabb;
+        Math::AABB geometryTransformedAabb;
     };
     // A shape the presenter made an instance for, as it was last applied (REN-5).
     struct PresentedShape {
@@ -112,13 +122,18 @@ struct SceneRenderer::Impl {
           textures(device.GetRenderingDevice(), framebufferCache), userResources(textures),
           materials(device.GetRenderingDevice(), textures), meshes(device.GetRenderingDevice()), userMeshes(meshes),
           utilities(device.GetRenderingDevice(), textures, materials, meshes), sceneShader(device),
-          userMaterials(materials), forward(device, textures, materials, meshes, sceneShader),
-          debugLayers(sceneShader, materials, textures, meshes), physicsLayer(sceneShader, materials, textures, meshes),
+          userMaterials(materials), forward(device, textures, materials, meshes, utilities, sceneShader),
+          debugLayers(forward, materials, textures, meshes), physicsLayer(forward, materials, textures, meshes),
           blit(device) {
         layersVisible.fill(kLayerVisible);
     }
-    // RendererCompositorRD::finalize: the texture blit shader's material and shader go first.
-    ~Impl() { textures.TexBlitShaderFree(); }
+    // The instances' geometry instances go before the forward renderer that made them and the meshes and materials they
+    // depend on (Godot's instances are freed before the scene renderer); RendererCompositorRD::finalize: the texture
+    // blit shader's material and shader go first.
+    ~Impl() {
+        instances.ForEach([&](std::uint64_t, Instance &instance) { FreeGeometry(instance); });
+        textures.TexBlitShaderFree();
+    }
     Impl(const Impl &) = delete;
     Impl &operator=(const Impl &) = delete;
 
@@ -218,23 +233,71 @@ struct SceneRenderer::Impl {
 
     static constexpr bool kLayerVisible = true; // every debug layer starts visible
 
-    // _geometry_instance_add_surface: a material the renderer's users made, when its shader compiled (else none, and
-    // the default material draws); the default material for none.
-    SceneShaderForwardClustered::MaterialData *Material(MaterialId id) {
-        if (!id) {
-            return static_cast<SceneShaderForwardClustered::MaterialData *>(
-                materials.MaterialGetData(sceneShader.defaultMaterial, Detail::MaterialStorage::SHADER_TYPE_3D));
+    // A material override as the geometry instance takes it: the material storage's RID (none: the surfaces' own).
+    // A material that is not the renderer's users' anymore, or whose shader did not compile, draws as the default
+    // material does (_geometry_instance_add_surface).
+    static Core::Rid MaterialRid(MaterialId id) { return id ? Core::Rid::FromUint64(id.value) : Core::Rid(); }
+
+    // instance_set_base, instance_geometry_set_material_override and instance_set_transform for a frame: the geometry
+    // instance for the instance's mesh (made again when the mesh changed), given the override and the transform in the
+    // frame's space when they changed.
+    void SyncGeometry(Instance &instance, Core::Rid mesh, const Math::Mat4 &transform) {
+        const Math::AABB aabb = meshes.MeshGetAabb(mesh);
+        if (instance.geometry == nullptr || instance.geometryMesh != instance.mesh) {
+            FreeGeometry(instance);
+            instance.geometry = forward.GeometryInstanceCreate(mesh);
+            if (instance.geometry == nullptr) {
+                return;
+            }
+            instance.geometryMesh = instance.mesh;
+            instance.geometryOverride = instance.materialOverride;
+            instance.geometryTransform = transform;
+            instance.geometryAabb = aabb;
+            instance.geometryTransformedAabb = Detail::SceneCull::TransformedAabb(transform, aabb);
+            Detail::SceneCull::SetupGeometryInstance(*instance.geometry, MaterialRid(instance.materialOverride),
+                                                     transform, aabb);
+            return;
         }
-        const Core::Rid material = Core::Rid::FromUint64(id.value);
-        if (!userMaterials.materials.contains(material)) {
-            return nullptr;
+        if (instance.geometryOverride != instance.materialOverride) {
+            instance.geometryOverride = instance.materialOverride;
+            instance.geometry->SetMaterialOverride(MaterialRid(instance.materialOverride));
         }
-        auto *data = static_cast<SceneShaderForwardClustered::MaterialData *>(
-            materials.MaterialGetData(material, Detail::MaterialStorage::SHADER_TYPE_3D));
-        if (data == nullptr || !data->shaderData->IsValid()) {
-            return nullptr;
+        if (instance.geometryTransform != transform || instance.geometryAabb != aabb) {
+            instance.geometryTransform = transform;
+            instance.geometryAabb = aabb;
+            instance.geometryTransformedAabb = Detail::SceneCull::TransformedAabb(transform, aabb);
+            instance.geometry->SetTransform(transform, aabb, instance.geometryTransformedAabb);
         }
-        return data;
+    }
+
+    // geometry_instance_free: the instance's geometry instance, if it has one.
+    void FreeGeometry(Instance &instance) {
+        if (instance.geometry != nullptr) {
+            forward.GeometryInstanceFree(instance.geometry);
+            instance.geometry = nullptr;
+        }
+    }
+
+    // Removes an instance and frees its geometry instance.
+    void RemoveInstance(std::uint64_t handle) {
+        if (std::optional<Instance> removed = instances.Remove(handle)) {
+            FreeGeometry(*removed);
+        }
+    }
+
+    // RendererSceneRenderRD's debug draw mode for a view mode.
+    static RSE::ViewportDebugDraw DebugDrawOf(ViewMode mode) {
+        switch (mode) {
+        case ViewMode::Unshaded:
+            return RSE::VIEWPORT_DEBUG_DRAW_UNSHADED;
+        case ViewMode::Wireframe:
+            return RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME;
+        case ViewMode::Overdraw:
+            return RSE::VIEWPORT_DEBUG_DRAW_OVERDRAW;
+        case ViewMode::Normal:
+            break;
+        }
+        return RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
     }
 };
 
@@ -450,14 +513,21 @@ InstanceId SceneRenderer::CreateInstance(MeshId mesh, const Math::Mat4 &transfor
     if (!m_Impl->userMeshes.meshes.contains(Core::Rid::FromUint64(mesh.value))) {
         return {};
     }
-    return InstanceId{m_Impl->instances.Insert({mesh, transform, {}, {}})};
+    Impl::Instance instance;
+    instance.mesh = mesh;
+    instance.transform = transform;
+    return InstanceId{m_Impl->instances.Insert(instance)};
 }
 
 InstanceId SceneRenderer::CreateInstance(MeshId mesh, RenderData::RenderCell cell, const Math::Mat4 &transform) {
     if (!m_Impl->userMeshes.meshes.contains(Core::Rid::FromUint64(mesh.value))) {
         return {};
     }
-    return InstanceId{m_Impl->instances.Insert({mesh, transform, {}, cell})};
+    Impl::Instance instance;
+    instance.mesh = mesh;
+    instance.transform = transform;
+    instance.cell = cell;
+    return InstanceId{m_Impl->instances.Insert(instance)};
 }
 
 void SceneRenderer::SetInstanceTransform(InstanceId instance, const Math::Mat4 &transform) {
@@ -517,8 +587,10 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
     if (!d.userResources.renderTargets.contains(renderTarget)) {
         return;
     }
-    // RendererSceneCull::update_dirty_instances: Utilities::update_dirty_resources before the viewports draw (the
-    // global shader uniforms, which can queue materials, the queued materials, the dirty multimeshes).
+    // RendererSceneCull::update: the scene renderer's update (the pipeline requirements), then update_dirty_instances,
+    // which starts with Utilities::update_dirty_resources (the global shader uniforms, which can queue materials, the
+    // queued materials, the dirty multimeshes).
+    d.forward.Update();
     d.utilities.UpdateDirtyResources();
     const Math::IVec2 targetSize = d.textures.RenderTargetGetSize(renderTarget);
     const Extent size{std::uint32_t(targetSize.x), std::uint32_t(targetSize.y)};
@@ -528,7 +600,13 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
     std::vector<Detail::SceneCull::Instance> &instances = d.visible;
     instances.clear();
     std::uint32_t outOfReach = 0;
-    d.instances.ForEach([&](std::uint64_t, const Impl::Instance &instance) {
+    d.instances.ForEach([&](std::uint64_t, Impl::Instance &instance) {
+        // A mesh the storage no longer owns draws nothing (Godot sets the instance's base to none when it goes).
+        const Core::Rid mesh = Core::Rid::FromUint64(instance.mesh.value);
+        if (!d.meshes.OwnsMesh(mesh)) {
+            d.FreeGeometry(instance);
+            return;
+        }
         const Math::Vec3 *offset = d.cellOffsets.Offset(instance.cell);
         if (offset == nullptr) {
             ++outOfReach;
@@ -536,12 +614,14 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
         }
         Math::Mat4 transform = instance.transform;
         transform[3] += Math::Vec4(*offset, 0.0f);
-        instances.push_back({Core::Rid::FromUint64(instance.mesh.value), transform, instance.materialOverride});
+        d.SyncGeometry(instance, mesh, transform);
+        if (instance.geometry != nullptr) {
+            instances.push_back({instance.geometry, instance.geometryTransformedAabb});
+        }
     });
     std::vector<Detail::SceneCull::Light> lights;
     d.lights.ForEach([&](std::uint64_t, const Impl::Light &light) { lights.push_back({light.spec, light.transform}); });
-    Detail::CulledScene data = Detail::SceneCull::Cull(d.meshes, instances, lights, camera, size, d.environment,
-                                                       [&](MaterialId id) { return d.Material(id); });
+    Detail::CulledScene data = Detail::SceneCull::Cull(instances, lights, camera, size, d.environment);
     d.stats.visibleInstances = data.visibleInstances;
     d.stats.culledInstances = data.culledInstances + outOfReach;
     d.stats.cellOffsets = d.cellOffsets.Count();
@@ -550,12 +630,12 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
         data.lights.clear();
     }
     if (d.layersVisible[static_cast<std::size_t>(DebugLayer::Shapes)]) {
-        d.debugLayers.AppendElements(camera, size, data.alpha, d.stats);
+        d.debugLayers.AppendInstances(camera, size, data.instances, d.stats);
     }
     if (d.layersVisible[static_cast<std::size_t>(DebugLayer::Physics)]) {
-        d.physicsLayer.AppendElements(camera, size, data.alpha, d.stats);
+        d.physicsLayer.AppendInstances(camera, size, data.instances, d.stats);
     }
-    d.forward.Render(data, renderTarget, d.viewMode, d.stats);
+    d.forward.Render(data, renderTarget, d.stats);
 }
 
 // ---- the presenter (REN-5) ------------------------------------------------------------------------
@@ -671,7 +751,7 @@ ShapePresentStats SceneRenderer::PresentShapes(const RenderData::ShapeInstanceLi
         }
         for (auto it = d.presented.begin(); it != d.presented.end();) {
             if (it->second.seen != comparison) {
-                d.instances.Remove(it->second.instance);
+                d.RemoveInstance(it->second.instance);
                 it = d.presented.erase(it);
                 ++stats.freed;
             } else {
@@ -710,7 +790,10 @@ bool SceneRenderer::IsDebugLayerVisible(DebugLayer layer) const {
     return index < kDebugLayerCount && m_Impl->layersVisible[index];
 }
 
-void SceneRenderer::SetViewMode(ViewMode mode) { m_Impl->viewMode = mode; }
+void SceneRenderer::SetViewMode(ViewMode mode) {
+    m_Impl->viewMode = mode;
+    m_Impl->forward.SetDebugDrawMode(Impl::DebugDrawOf(mode));
+}
 ViewMode SceneRenderer::GetViewMode() const { return m_Impl->viewMode; }
 
 void SceneRenderer::BlitRenderTargetToScreen(DrawListId list, WindowId screen, RenderTargetId target) {
@@ -746,7 +829,7 @@ void SceneRenderer::Free(MeshId id) {
         m_Impl->meshes.MeshFree(mesh);
     }
 }
-void SceneRenderer::Free(InstanceId id) { m_Impl->instances.Remove(id.value); }
+void SceneRenderer::Free(InstanceId id) { m_Impl->RemoveInstance(id.value); }
 void SceneRenderer::Free(LightId id) { m_Impl->lights.Remove(id.value); }
 
 void SceneRenderer::Free(RenderTargetId id) {

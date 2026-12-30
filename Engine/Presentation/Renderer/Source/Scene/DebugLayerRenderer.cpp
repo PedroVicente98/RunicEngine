@@ -34,6 +34,7 @@
 #include "Scene/DebugLayerRenderer.hpp"
 
 #include "Scene/RenderForwardClustered.hpp"
+#include "Scene/SceneCull.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -121,8 +122,9 @@ void fragment() {{
 )";
 
 // The overlay batch draws after the world batch (a higher render priority, as an on-top gizmo's).
-constexpr std::array<std::int32_t, 2> kBatchPriorities = {0, 1};
-constexpr float kBatchDepth = 0.0f; // a batch spans the world: drawn last among its priority
+constexpr std::array<int, 2> kBatchPriorities = {0, 1};
+// A stream's mesh is in the frame's space: its geometry instance is placed at the origin.
+const Math::Mat4 kStreamTransform{1.0f};
 
 // The font atlas: 16 × 8 glyphs of 8 × 8 texels, white with the glyph in alpha.
 constexpr std::uint32_t kGlyphTexels = 8;
@@ -136,7 +138,7 @@ constexpr bool kFontMipmaps = false;
 constexpr char kUnknownGlyph = '?';
 // A glyph's height on screen in pixels, whatever its distance (a fixed-size label).
 constexpr float kGlyphPixels = 16.0f;
-constexpr float kHalf = 0.5f;
+constexpr float kHalfSpan = 0.5f;              // half the vertical fov, and half a label (centered on its position)
 constexpr std::uint32_t kVerticesPerGlyph = 6; // two triangles
 
 constexpr bool kWithUvs = true;
@@ -185,12 +187,21 @@ SurfaceData PackSurface(std::span<const Math::Vec3> positions, std::span<const P
 
 } // namespace
 
-// The scene shader is not kept: it must exist (its request functions make the debug materials' data in the storage).
-DebugLayerRenderer::DebugLayerRenderer(SceneShaderForwardClustered & /*sceneShader*/, MaterialStorage &materials,
+DebugLayerRenderer::DebugLayerRenderer(RenderForwardClustered &forward, MaterialStorage &materials,
                                        TextureStorage &textures, MeshStorage &meshes)
-    : m_Materials(materials), m_Textures(textures), m_Meshes(meshes) {}
+    : m_Forward(forward), m_Materials(materials), m_Textures(textures), m_Meshes(meshes) {}
 
 DebugLayerRenderer::~DebugLayerRenderer() {
+    // The geometry instances go before the meshes they draw.
+    for (auto &batch : m_GpuStreams) {
+        for (GpuStream &stream : batch) {
+            FreeGeometry(stream.geometry);
+        }
+    }
+    for (GpuStream &stream : m_GpuText) {
+        FreeGeometry(stream.geometry);
+    }
+    FreeMeshInstanceGeometries();
     for (auto &batch : m_GpuStreams) {
         for (GpuStream &stream : batch) {
             FreeMesh(stream.mesh);
@@ -226,6 +237,20 @@ void DebugLayerRenderer::FreeMesh(Core::Rid &mesh) {
         m_Meshes.MeshFree(mesh);
         mesh = Core::Rid();
     }
+}
+
+void DebugLayerRenderer::FreeGeometry(RenderGeometryInstance *&geometry) {
+    if (geometry != nullptr) {
+        m_Forward.GeometryInstanceFree(geometry);
+        geometry = nullptr;
+    }
+}
+
+void DebugLayerRenderer::FreeMeshInstanceGeometries() {
+    for (MeshInstanceGeometry &slot : m_MeshInstanceGeometries) {
+        FreeGeometry(slot.geometry);
+    }
+    m_MeshInstanceGeometries.clear();
 }
 
 Core::Result<void> DebugLayerRenderer::Initialize() {
@@ -272,6 +297,8 @@ Core::Result<void> DebugLayerRenderer::Initialize() {
         m_TextShaders[batch] = text.Value();
         m_ShapeMaterials[batch] = CreateMaterial(m_ShapeShaders[batch]);
         m_TextMaterials[batch] = CreateMaterial(m_TextShaders[batch]);
+        m_Materials.MaterialSetRenderPriority(m_ShapeMaterials[batch], kBatchPriorities[batch]);
+        m_Materials.MaterialSetRenderPriority(m_TextMaterials[batch], kBatchPriorities[batch]);
         // Their uniform sets are made with the queued materials' update, before the frame draws.
         m_Materials.MaterialSetParam(m_TextMaterials[batch], std::string(kFontUniform), ShaderValue(m_Font));
     }
@@ -301,11 +328,6 @@ Core::Rid DebugLayerRenderer::CreateMaterial(Core::Rid shader) {
     m_Materials.MaterialInitialize(material);
     m_Materials.MaterialSetShader(material, shader);
     return material;
-}
-
-SceneShaderForwardClustered::MaterialData *DebugLayerRenderer::MaterialDataOf(Core::Rid material) const {
-    return static_cast<SceneShaderForwardClustered::MaterialData *>(
-        m_Materials.MaterialGetData(material, MaterialStorage::SHADER_TYPE_3D));
 }
 
 void DebugLayerRenderer::Set(const ::Runic::RenderData::DebugGeometry &geometry,
@@ -372,7 +394,7 @@ void DebugLayerRenderer::BuildText(const CameraSpec &camera, Extent target) {
     const Math::Vec3 up = Math::Normalize(Math::Vec3(camera.transform[1]));
     const Math::Vec3 forward = -Math::Normalize(Math::Vec3(camera.transform[2]));
     // The view's height at a distance of one metre (Camera3D keeps the height: fov is vertical).
-    const float viewHeightPerDistance = 2.0f * std::tan(camera.fovDegrees * Math::kRadiansPerDegree * kHalf);
+    const float viewHeightPerDistance = 2.0f * std::tan(camera.fovDegrees * Math::kRadiansPerDegree * kHalfSpan);
     for (const Text &text : m_Texts) {
         const float distance = Math::Dot(text.position - origin, forward);
         if (distance <= camera.zNear || text.text.empty()) {
@@ -381,7 +403,7 @@ void DebugLayerRenderer::BuildText(const CameraSpec &camera, Extent target) {
         // A fixed-size label: the world size of kGlyphPixels screen pixels at this distance.
         const float glyph = kGlyphPixels * distance * viewHeightPerDistance / float(target.height);
         const float width = glyph * float(text.text.size());
-        const Math::Vec3 topLeft = text.position - right * (width * kHalf) + up * (glyph * kHalf);
+        const Math::Vec3 topLeft = text.position - right * (width * kHalfSpan) + up * (glyph * kHalfSpan);
         Stream &stream = m_TextStreams[BatchIndex(text.batch)];
         for (std::size_t i = 0; i < text.text.size(); i++) {
             const unsigned char c = static_cast<unsigned char>(text.text[i]);
@@ -409,6 +431,8 @@ void DebugLayerRenderer::UpdateCachedMeshes() {
         return;
     }
     m_LibraryChanged = false;
+    // The mesh instances' geometry instances go before the meshes the change frees; the frame makes them again.
+    FreeMeshInstanceGeometries();
     std::set<Core::DebugMeshId> present;
     for (const auto &entry : m_LibraryMeshes) {
         present.insert(entry.id);
@@ -447,26 +471,33 @@ void DebugLayerRenderer::UpdateCachedMeshes() {
     }
 }
 
-void DebugLayerRenderer::AppendElements(const CameraSpec &camera, Extent target, std::vector<RenderSurface> &alpha,
-                                        RenderStats &stats) {
-    auto append = [&](Core::Rid mesh, std::uint32_t surface, SceneShaderForwardClustered::MaterialData *material,
-                      DebugBatch batch, const Math::Mat4 &transform, float depth) {
-        RenderSurface element;
-        element.surface = m_Meshes.MeshGetSurface(mesh, surface);
-        element.material = material;
-        element.transform = transform;
-        element.depth = depth;
-        element.priority = kBatchPriorities[BatchIndex(batch)];
-        alpha.push_back(element);
-        stats.debug.objects++;
-        stats.debug.drawCalls++;
-        stats.debug.primitives +=
-            RenderForwardClustered::IndicesToPrimitives(m_Meshes.MeshSurfaceGetPrimitive(element.surface),
-                                                        m_Meshes.MeshSurfaceGetVerticesDrawnCount(element.surface));
-        stats.debugVertices += m_Meshes.MeshSurfaceGetVertexCount(element.surface);
-    };
-    const Math::Mat4 identity(1.0f);
+RenderGeometryInstance *DebugLayerRenderer::StreamGeometry(GpuStream &gpu, Core::Rid material) {
+    const Math::AABB aabb = m_Meshes.MeshGetAabb(gpu.mesh);
+    if (gpu.geometry == nullptr) {
+        gpu.geometry = m_Forward.GeometryInstanceCreate(gpu.mesh);
+        if (gpu.geometry == nullptr) {
+            return nullptr;
+        }
+        gpu.aabb = aabb;
+        SceneCull::SetupGeometryInstance(*gpu.geometry, material, kStreamTransform, aabb);
+    } else if (gpu.aabb != aabb) {
+        gpu.aabb = aabb;
+        gpu.geometry->SetTransform(kStreamTransform, aabb, aabb);
+    }
+    return gpu.geometry;
+}
 
+void DebugLayerRenderer::CountSurface(Core::Rid mesh, std::uint32_t surface, RenderStats &stats) const {
+    void *meshSurface = m_Meshes.MeshGetSurface(mesh, surface);
+    stats.debug.objects++;
+    stats.debug.drawCalls++;
+    stats.debug.primitives += RenderForwardClustered::IndicesToPrimitives(
+        m_Meshes.MeshSurfaceGetPrimitive(meshSurface), m_Meshes.MeshSurfaceGetVerticesDrawnCount(meshSurface));
+    stats.debugVertices += m_Meshes.MeshSurfaceGetVertexCount(meshSurface);
+}
+
+void DebugLayerRenderer::AppendInstances(const CameraSpec &camera, Extent target,
+                                         std::vector<RenderGeometryInstance *> &instances, RenderStats &stats) {
     BuildText(camera, target);
     for (std::size_t batch = 0; batch < kBatchCount; batch++) {
         for (std::size_t primitive = 0; primitive < kPrimitiveCount; primitive++) {
@@ -475,33 +506,72 @@ void DebugLayerRenderer::AppendElements(const CameraSpec &camera, Extent target,
             if (stream.positions.empty() || !Upload(gpu, stream, kWithoutUvs, PrimitiveOf(primitive))) {
                 continue;
             }
-            append(gpu.mesh, kStreamSurface, MaterialDataOf(m_ShapeMaterials[batch]), DebugBatch(batch), identity,
-                   kBatchDepth);
+            if (RenderGeometryInstance *geometry = StreamGeometry(gpu, m_ShapeMaterials[batch])) {
+                instances.push_back(geometry);
+                CountSurface(gpu.mesh, kStreamSurface, stats);
+            }
         }
         const Stream &text = m_TextStreams[batch];
-        if (!text.positions.empty() && Upload(m_GpuText[batch], text, kWithUvs, RSE::PRIMITIVE_TRIANGLES)) {
-            append(m_GpuText[batch].mesh, kStreamSurface, MaterialDataOf(m_TextMaterials[batch]), DebugBatch(batch),
-                   identity, kBatchDepth);
+        GpuStream &gpuText = m_GpuText[batch];
+        if (!text.positions.empty() && Upload(gpuText, text, kWithUvs, RSE::PRIMITIVE_TRIANGLES)) {
+            if (RenderGeometryInstance *geometry = StreamGeometry(gpuText, m_TextMaterials[batch])) {
+                instances.push_back(geometry);
+                CountSurface(gpuText.mesh, kStreamSurface, stats);
+            }
         }
     }
 
     UpdateCachedMeshes();
-    const Math::Vec3 origin(camera.transform[3]);
+    std::size_t used = 0;
     for (const auto &instance : m_MeshInstances) {
         const auto found = m_CachedMeshes.find(instance.mesh);
-        if (found == m_CachedMeshes.end()) {
+        if (found == m_CachedMeshes.end() || found->second.mesh.IsNull()) {
             continue;
         }
+        const CachedMesh &cached = found->second;
         Math::Mat4 transform(Math::ToMat3(instance.rotation));
         transform[3] = Math::Vec4(instance.position, 1.0f);
-        const float depth = Math::Length(instance.position - origin);
+        const Core::Rid material = m_ShapeMaterials[BatchIndex(instance.batch)];
+        const Math::AABB aabb = m_Meshes.MeshGetAabb(cached.mesh);
+        if (used == m_MeshInstanceGeometries.size()) {
+            m_MeshInstanceGeometries.emplace_back();
+        }
+        MeshInstanceGeometry &slot = m_MeshInstanceGeometries[used];
+        if (slot.geometry != nullptr && slot.mesh != cached.mesh) {
+            FreeGeometry(slot.geometry);
+        }
+        if (slot.geometry == nullptr) {
+            slot.geometry = m_Forward.GeometryInstanceCreate(cached.mesh);
+            if (slot.geometry == nullptr) {
+                continue;
+            }
+            slot.mesh = cached.mesh;
+            slot.material = material;
+            slot.transform = transform;
+            SceneCull::SetupGeometryInstance(*slot.geometry, material, transform, aabb);
+        } else {
+            if (slot.material != material) {
+                slot.material = material;
+                slot.geometry->SetMaterialOverride(material);
+            }
+            if (slot.transform != transform) {
+                slot.transform = transform;
+                slot.geometry->SetTransform(transform, aabb, SceneCull::TransformedAabb(transform, aabb));
+            }
+        }
+        used++;
+        instances.push_back(slot.geometry);
         for (std::size_t primitive = 0; primitive < kPrimitiveCount; primitive++) {
-            if (found->second.present[primitive]) {
-                append(found->second.mesh, found->second.surfaceIndex[primitive],
-                       MaterialDataOf(m_ShapeMaterials[BatchIndex(instance.batch)]), instance.batch, transform, depth);
+            if (cached.present[primitive]) {
+                CountSurface(cached.mesh, cached.surfaceIndex[primitive], stats);
             }
         }
     }
+    // The slots no mesh instance used this frame: their geometry instances go.
+    for (std::size_t i = used; i < m_MeshInstanceGeometries.size(); i++) {
+        FreeGeometry(m_MeshInstanceGeometries[i].geometry);
+    }
+    m_MeshInstanceGeometries.resize(used);
 }
 
 } // namespace Runic::Renderer::Detail

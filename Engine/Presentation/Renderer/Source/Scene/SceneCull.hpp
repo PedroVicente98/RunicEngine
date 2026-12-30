@@ -30,35 +30,22 @@
 /**************************************************************************/
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_scene_cull.cpp; rewritten in Runic types.
 // RendererSceneCull's part of a frame (REN-3): the camera's projection, the instances inside its frustum (a frustum
-// test per instance stands for Godot's BVH), each visible surface with the material it draws with, and for each
-// directional light with a shadow its orthogonal shadow camera (_light_instance_setup_directional_shadow) and the
-// casters inside the light's planes. Opaque surfaces go to the opaque list and the others to the alpha list (REN-4),
-// each with its sorting depth. What it returns is what RenderForwardClustered draws.
+// test per instance stands for Godot's BVH), and for each directional light with a shadow its orthogonal shadow camera
+// (_light_instance_setup_directional_shadow) and the instances inside the light's planes. Each instance is drawn
+// through its geometry instance, which the forward renderer makes for its mesh (Godot's instance_set_base); what the
+// cull returns is those geometry instances, which RenderForwardClustered sorts into its render lists (D129).
 
 #include "Rect.hpp"
 #include "Rect2i.hpp"
+#include "Scene/RenderGeometryInstance.hpp"
 #include "Scene/RendererSceneRender.hpp"
-#include "Scene/SceneShaderForwardClustered.hpp"
 #include "SceneTypes.hpp"
-#include "Storage/MeshStorage.hpp"
 
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <vector>
 
 namespace Runic::Renderer::Detail {
-
-// One surface of one instance, as the render lists hold it.
-struct RenderSurface {
-    void *surface = nullptr; // the mesh storage's surface (Godot's GeometryInstanceSurfaceDataCache::surface)
-    SceneShaderForwardClustered::MaterialData *material = nullptr;
-    Math::Mat4 transform{1.0f};
-    bool mirror = false;          // the transform turns the surface inside out (a negative determinant)
-    bool nonUniformScale = false; // INSTANCE_DATA_FLAGS_NON_UNIFORM_SCALE
-    float depth = 0.0f;           // the camera's distance to the bounds' center (the alpha list's order)
-    std::int32_t priority = 0;    // the material's render priority: higher draws later in the alpha list
-};
 
 // A shadow cascade (Godot's cull.shadows[i].cascades[j] and the light instance's shadow transform).
 struct DirectionalShadow {
@@ -72,7 +59,7 @@ struct DirectionalShadow {
     Math::Vec2 uvScale{0.0f};
     Math::Rect2i atlasRect;   // pixels of the directional shadow atlas
     Math::Rect atlasRectNorm; // the same rectangle in 0..1
-    std::vector<RenderSurface> casters;
+    std::vector<RenderGeometryInstance *> casters; // the instances inside the light's planes (Godot's instances)
 };
 
 struct RenderLight {
@@ -88,30 +75,10 @@ struct CulledScene {
     Math::Mat4 camTransform{1.0f};
     Math::Mat4 camProjection{1.0f};
     EnvironmentSpec environment;
-    std::vector<RenderSurface> opaque; // the visible opaque surfaces, in instance order
-    std::vector<RenderSurface> alpha;  // the visible transparent surfaces, in instance order (sorted when drawn)
-    std::vector<RenderLight> lights;   // the directional lights, at most kMaxDirectionalLights
+    std::vector<RenderGeometryInstance *> instances; // the visible instances, in instance order (Godot's p_instances)
+    std::vector<RenderLight> lights;                 // the directional lights, at most kMaxDirectionalLights
     std::uint32_t visibleInstances = 0;
     std::uint32_t culledInstances = 0;
-};
-
-// What RenderSceneDataRD::update_ubo reads for one pass.
-struct SceneDataInput {
-    Math::Mat4 camProjection{1.0f};
-    Math::Mat4 camTransform{1.0f};
-    Math::Mat4 mainCamTransform{1.0f};
-    bool flipY = true;
-    float zNear = 0.0f;
-    float zFar = 0.0f;
-    float dualParaboloidSide = 0.0f;
-    float opaquePrepassThreshold = 0.0f;
-    bool shadowPass = false;
-    bool pancakeShadows = false;
-    std::uint32_t directionalLightCount = 0;
-    Math::Vec2 directionalShadowPixelSize{0.0f};
-    const EnvironmentSpec *environment = nullptr; // none: a shadow pass (the default clear color's ambient)
-    bool opaqueRenderBuffers = false;
-    bool unshaded = false; // the unshaded view mode: an ambient light of 1 (REN-4)
 };
 
 class SceneCull {
@@ -120,21 +87,30 @@ class SceneCull {
     static constexpr std::uint32_t kDirectionalShadowSize =
         4096; // rendering/lights_and_shadows/directional_shadow/size
 
+    // An instance the cull tests: its geometry instance and its bounds in the frame's space (Godot's
+    // Instance::transformed_aabb, which set_transform gives the geometry instance too).
     struct Instance {
-        Core::Rid mesh; // the mesh storage's; one it no longer owns draws nothing
-        Math::Mat4 transform{1.0f};
-        MaterialId materialOverride;
+        RenderGeometryInstance *geometry = nullptr;
+        Math::AABB transformedAabb;
     };
     struct Light {
         DirectionalLightSpec spec;
         Math::Mat4 transform{1.0f};
     };
-    using MaterialResolver = std::function<SceneShaderForwardClustered::MaterialData *(MaterialId)>;
 
-    // The frame's culled scene for a camera over a target of size, the instances' meshes in meshes.
-    static CulledScene Cull(MeshStorage &meshes, const std::vector<Instance> &instances,
-                            const std::vector<Light> &lights, const CameraSpec &camera, Extent size,
-                            const EnvironmentSpec &environment, const MaterialResolver &materials);
+    // The frame's culled scene for a camera over a target of size.
+    static CulledScene Cull(const std::vector<Instance> &instances, const std::vector<Light> &lights,
+                            const CameraSpec &camera, Extent size, const EnvironmentSpec &environment);
+
+    // instance_set_base for a mesh: what Godot's RendererSceneCull gives a geometry instance it has just made, from
+    // the Instance's defaults (no skeleton, no overlay, the mesh's own surface materials, layer 1, the AABB's center as
+    // the pivot, a LOD bias of 1, opaque, baked light on and dynamic GI off, no lightmap, no instance uniforms, single
+    // sided shadows), with the material override and the transform Phase A's instance has.
+    static void SetupGeometryInstance(RenderGeometryInstance &geometry, Core::Rid materialOverride,
+                                      const Math::Mat4 &transform, const Math::AABB &aabb);
+
+    // AABB::xform: the box that holds box once transformed (_update_instance's transformed_aabb).
+    static Math::AABB TransformedAabb(const Math::Mat4 &transform, const Math::AABB &box);
 
     // Camera3D's projection (keep height): perspective with the vertical fov.
     static Math::Mat4 CameraProjection(const CameraSpec &camera, Extent size);
