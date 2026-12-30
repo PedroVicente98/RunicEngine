@@ -28,12 +28,16 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/projection.cpp, core/math/vector3.cpp, core/math/basis.cpp, core/math/transform_3d.h, core/math/math_funcs.h, core/math/color.h, servers/rendering/renderer_rd/storage_rd/material_storage.h; rewritten in Runic types.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), core/math/projection.cpp, core/math/vector3.cpp, core/math/vector3.h, core/math/basis.cpp, core/math/transform_3d.h, core/math/transform_3d.cpp, core/math/aabb.h, core/math/plane.cpp, core/math/geometry_3d.cpp, core/math/math_funcs.h, core/math/color.h, servers/rendering/renderer_rd/storage_rd/material_storage.h; rewritten in Runic types.
 // The math the scene renderer takes from Godot (REN-3), on Runic's Math types: Godot's Projection functions the
-// renderer calls (perspective, orthogonal, depth correction, the TAA jitter, the light bias and atlas matrices, the z
-// planes, the fov, the LOD multiplier), Math::smoothstep, the octahedral normal encoding of its meshes and its
-// decoding, the Basis axis-angle functions its mesh packing calls, Transform3D's box transform its mesh storage calls,
-// the store_* functions that lay matrices out for its shaders, and the Vogel disk of its shadow kernels.
+// renderer calls (perspective, orthogonal, frustum, depth correction, the TAA jitter, the light bias and atlas
+// matrices, the z planes, the fov, the LOD multiplier, the planes, the endpoints and the half extents),
+// Math::smoothstep, the octahedral normal encoding of its meshes and its decoding, the Basis axis-angle functions its
+// mesh packing calls, the Vector3, Plane, Basis and Transform3D functions its culling calls (Godot's normalization,
+// the planes' intersection, inverses, point and plane transforms, looking_at), Transform3D's box transform its mesh
+// storage calls, the AABB functions its culling calls, Geometry3D's convex mesh points, the store_* functions that lay
+// matrices out for its shaders, and the Vogel disk of its shadow kernels. Each keeps Godot's arithmetic, its double
+// steps included (REN-6 checkpoint 2, D157).
 //
 // A Godot Transform3D is a Math::Mat4 here (an affine matrix, column-major: columns 0..2 the basis
 // columns, column 3 the origin); Godot's basis.rows[r][c] is m[c][r]. A Godot Projection is a
@@ -45,6 +49,7 @@
 #include "Color.hpp"
 #include "Frustum.hpp"
 #include "Math.hpp"
+#include "Plane.hpp"
 #include "Rect.hpp"
 
 #include "Device/ErrorChecks.hpp"
@@ -54,6 +59,8 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <numbers>
+#include <vector>
 
 namespace Runic::Renderer::Detail {
 
@@ -61,14 +68,224 @@ inline constexpr int kMatrixSize = 4;         // a Projection's columns and rows
 inline constexpr int kBasisSize = 3;          // a Basis's columns and rows
 inline constexpr int kFrustumCornerCount = 8; // what get_endpoints returns
 inline constexpr float kHalf = 0.5f;          // the 0..1 remap of -1..1 values
-inline constexpr float kHalfTurnDegrees = 180.0f;
+inline constexpr double kHalfTurnDegrees = 180.0;
+inline constexpr float kHalfTurnDegreesF = 180.0f;
 
-inline float DegToRad(float degrees) { return degrees * (Math::kPi / kHalfTurnDegrees); }
-inline float RadToDeg(float radians) { return radians * (kHalfTurnDegrees / Math::kPi); }
+// Math::deg_to_rad and rad_to_deg, Godot's two overloads: a float is multiplied by the factor computed in float
+// ((float)PI / 180.0f), a double by the double factor.
+inline float DegToRad(float degrees) { return degrees * (static_cast<float>(std::numbers::pi) / kHalfTurnDegreesF); }
+inline double DegToRad(double degrees) { return degrees * (std::numbers::pi / kHalfTurnDegrees); }
+inline float RadToDeg(float radians) { return radians * (kHalfTurnDegreesF / static_cast<float>(std::numbers::pi)); }
+inline double RadToDeg(double radians) { return radians * (kHalfTurnDegrees / std::numbers::pi); }
 
 // Godot's Math::snapped: value to the nearest multiple of step (none for a step of 0).
 inline double Snapped(double value, double step) {
     return step != 0.0 ? std::floor(value / step + kHalf) * step : value;
+}
+
+// ---- Vector3, Basis and Transform3D ------------------------------------------------------------
+
+// Vector3::normalized: divided by its length; a zero vector stays zero (GLM's normalize multiplies by the inverse
+// square root, and gives NaNs for a zero vector).
+inline Math::Vec3 Normalized(const Math::Vec3 &v) {
+    const float lengthSquared = Math::LengthSquared(v);
+    if (lengthSquared == 0.0f) {
+        return Math::Vec3(0.0f);
+    }
+    const float length = std::sqrt(lengthSquared);
+    return {v.x / length, v.y / length, v.z / length};
+}
+
+// Vector3's unary minus: each component negated, so a zero changes sign (GLM's computes 0 - v, which keeps +0).
+inline Math::Vec3 Negated(const Math::Vec3 &v) { return {-v.x, -v.y, -v.z}; }
+
+// Vector3::is_zero_approx.
+inline bool IsZeroApprox(const Math::Vec3 &v) {
+    return Math::IsZeroApprox(v.x) && Math::IsZeroApprox(v.y) && Math::IsZeroApprox(v.z);
+}
+
+// Vector3::get_any_perpendicular.
+inline Math::Vec3 GetAnyPerpendicular(const Math::Vec3 &v) {
+    // Return the any perpendicular vector by cross product with the Vector3.RIGHT or Vector3.UP,
+    // whichever has the greater angle to the current vector with the sign of each element positive.
+    // The only essence is "to avoid being parallel to the current vector", and there is no mathematical basis for
+    // using Vector3.RIGHT and Vector3.UP, since it could be a different vector depending on the prior branching code
+    // Math::abs(x) <= Math::abs(y) && Math::abs(x) <= Math::abs(z).
+    // However, it would be reasonable to use any of the axes of the basis, as it is simpler to calculate.
+    constexpr const char *kErrorArea = "scene math";
+    RUNIC_ERR_FAIL_COND_V_MSG(IsZeroApprox(v), Math::Vec3(0.0f), "The Vector3 must not be zero.");
+    return Normalized(Math::Cross(
+        v, (std::abs(v.x) <= std::abs(v.y) && std::abs(v.x) <= std::abs(v.z)) ? Math::kUnitX : Math::kUnitY));
+}
+
+// Plane::normalize: the normal made unit and d divided alike; a zero normal makes the plane zero. Math's Plane does the
+// same, compiled with the Engine's flags; this one is compiled with the Renderer's, Godot's (D157).
+inline Math::Plane PlaneNormalized(const Math::Plane &plane) {
+    const float l = Math::Length(plane.normal);
+    if (l == 0) {
+        return {Math::Vec3(0.0f), 0.0f};
+    }
+    return {plane.normal / l, plane.d / l};
+}
+
+// Plane::intersect_3: the point the three planes share; false when two of them are parallel (with the Renderer's flags,
+// as PlaneNormalized).
+inline bool PlaneIntersect3(const Math::Plane &plane0, const Math::Plane &plane1, const Math::Plane &plane2,
+                            Math::Vec3 *rResult = nullptr) {
+    const Math::Vec3 normal0 = plane0.normal;
+    const Math::Vec3 normal1 = plane1.normal;
+    const Math::Vec3 normal2 = plane2.normal;
+
+    const float denom = Math::Dot(Math::Cross(normal0, normal1), normal2);
+
+    if (Math::IsZeroApprox(denom)) {
+        return false;
+    }
+
+    if (rResult) {
+        *rResult = ((Math::Cross(normal1, normal2) * plane0.d) + (Math::Cross(normal2, normal0) * plane1.d) +
+                    (Math::Cross(normal0, normal1) * plane2.d)) /
+                   denom;
+    }
+
+    return true;
+}
+
+// A Transform3D's basis (the matrix's first three columns), and the matrix of a basis and an origin.
+inline Math::Basis BasisOf(const Math::Mat4 &transform) {
+    return Math::Basis::FromColumns(Math::Vec3(transform[0]), Math::Vec3(transform[1]), Math::Vec3(transform[2]));
+}
+
+inline Math::Mat4 TransformOf(const Math::Basis &basis, const Math::Vec3 &origin) {
+    Math::Mat4 transform(1.0f);
+    for (int i = 0; i < kBasisSize; i++) {
+        transform[i] = Math::Vec4(basis.Column(i), 0.0f);
+    }
+    transform[3] = Math::Vec4(origin, 1.0f);
+    return transform;
+}
+
+// Basis::inverse (its cofactors). Godot's MATH_CHECKS test runs in every build (D27): a basis whose determinant is 0
+// logs Godot's error and stays as it is, as Godot's invert leaves it.
+inline Math::Basis BasisInverse(const Math::Basis &basis) {
+    constexpr const char *kErrorArea = "scene math";
+    const auto &rows = basis.rows;
+    const auto cofac = [&rows](int row1, int col1, int row2, int col2) {
+        return rows[row1][col1] * rows[row2][col2] - rows[row1][col2] * rows[row2][col1];
+    };
+    const float co[kBasisSize] = {cofac(1, 1, 2, 2), cofac(1, 2, 2, 0), cofac(1, 0, 2, 1)};
+    const float det = rows[0][0] * co[0] + rows[0][1] * co[1] + rows[0][2] * co[2];
+    RUNIC_ERR_FAIL_COND_V(det == 0, basis);
+    const float s = 1.0f / det;
+    return Math::Basis::FromRows({co[0] * s, cofac(0, 2, 2, 1) * s, cofac(0, 1, 1, 2) * s},
+                                 {co[1] * s, cofac(0, 0, 2, 2) * s, cofac(0, 2, 1, 0) * s},
+                                 {co[2] * s, cofac(0, 1, 2, 0) * s, cofac(0, 0, 1, 1) * s});
+}
+
+// Transform3D::xform of a point: each basis row's dot product, then the origin (GLM's matrix product sums in another
+// order).
+inline Math::Vec3 Xform(const Math::Mat4 &transform, const Math::Vec3 &point) {
+    return {Math::Dot(Math::Vec3(transform[0][0], transform[1][0], transform[2][0]), point) + transform[3][0],
+            Math::Dot(Math::Vec3(transform[0][1], transform[1][1], transform[2][1]), point) + transform[3][1],
+            Math::Dot(Math::Vec3(transform[0][2], transform[1][2], transform[2][2]), point) + transform[3][2]};
+}
+
+// Transform3D::xform_fast of a plane: a point of the plane moved, the normal by the basis's inverse transpose.
+inline Math::Plane XformPlaneFast(const Math::Mat4 &transform, const Math::Plane &plane,
+                                  const Math::Basis &basisInverseTranspose) {
+    // Transform a single point on the plane.
+    Math::Vec3 point = plane.normal * plane.d;
+    point = Xform(transform, point);
+
+    // Use inverse transpose for correct normals with non-uniform scaling.
+    Math::Vec3 normal = basisInverseTranspose.Transform(plane.normal);
+    normal = Normalized(normal);
+
+    const float d = Math::Dot(normal, point);
+    return {normal, d};
+}
+
+// Transform3D::xform of a plane.
+inline Math::Plane XformPlane(const Math::Mat4 &transform, const Math::Plane &plane) {
+    const Math::Basis b = BasisInverse(BasisOf(transform)).Transposed();
+    return XformPlaneFast(transform, plane, b);
+}
+
+// Transform3D::inverse: the basis transposed, which inverts a rotation only.
+inline Math::Mat4 TransformInverse(const Math::Mat4 &transform) {
+    // FIXME: this function assumes the basis is a rotation matrix, with no scaling.
+    // Transform3D::affine_inverse can handle matrices with scaling, so GDScript should eventually use that.
+    const Math::Basis basis = BasisOf(transform).Transposed();
+    return TransformOf(basis, basis.Transform(Negated(Math::Vec3(transform[3]))));
+}
+
+// Transform3D::affine_inverse: the basis inverted (any scale), the origin moved by it.
+inline Math::Mat4 AffineInverse(const Math::Mat4 &transform) {
+    const Math::Basis basis = BasisInverse(BasisOf(transform));
+    return TransformOf(basis, basis.Transform(Negated(Math::Vec3(transform[3]))));
+}
+
+// Transform3D::orthonormalized: Basis::orthonormalize (Gram-Schmidt, x first) with Godot's normalization; the origin
+// stays.
+inline Math::Mat4 Orthonormalized(const Math::Mat4 &transform) {
+    // Orthonormalizable check is done in Vector3 class below.
+    // Gram-Schmidt Process:
+
+    Math::Vec3 x(transform[0]);
+    Math::Vec3 y(transform[1]);
+    Math::Vec3 z(transform[2]);
+
+    x = Normalized(x);
+    y = (y - x * (Math::Dot(x, y)));
+    y = Normalized(y);
+    z = (z - x * (Math::Dot(x, z)) - y * (Math::Dot(y, z)));
+    z = Normalized(z);
+
+    Math::Mat4 result = transform;
+    result[0] = Math::Vec4(x, 0.0f);
+    result[1] = Math::Vec4(y, 0.0f);
+    result[2] = Math::Vec4(z, 0.0f);
+    return result;
+}
+
+// Basis::looking_at: -Z toward target (+Z when useModelFront), +X to up's right. Godot's MATH_CHECKS tests run in every
+// build (D27).
+inline Math::Basis BasisLookingAt(const Math::Vec3 &target, const Math::Vec3 &up, bool useModelFront = false) {
+    constexpr const char *kErrorArea = "scene math";
+    RUNIC_ERR_FAIL_COND_V_MSG(IsZeroApprox(target), Math::Basis(), "The target vector can't be zero.");
+    RUNIC_ERR_FAIL_COND_V_MSG(IsZeroApprox(up), Math::Basis(), "The up vector can't be zero.");
+    Math::Vec3 vZ = Normalized(target);
+    if (!useModelFront) {
+        vZ = Negated(vZ);
+    }
+    Math::Vec3 vX = Math::Cross(up, vZ);
+    if (IsZeroApprox(vX)) {
+        RUNIC_WARN_PRINT("Target and up vectors are colinear. This is not advised as it may cause unwanted rotation "
+                         "around local Z axis.");
+        vX = GetAnyPerpendicular(up); // Vectors are almost parallel.
+    }
+    vX = Normalized(vX);
+    const Math::Vec3 vY = Math::Cross(vZ, vX);
+
+    return Math::Basis::FromColumns(vX, vY, vZ);
+}
+
+// Transform3D::looking_at: the transform with its basis turned toward target, its origin kept.
+inline Math::Mat4 LookingAt(const Math::Mat4 &transform, const Math::Vec3 &target, const Math::Vec3 &up,
+                            bool useModelFront = false) {
+    constexpr const char *kErrorArea = "scene math";
+    const Math::Vec3 origin(transform[3]);
+    RUNIC_ERR_FAIL_COND_V_MSG(Math::IsEqualApprox(origin, target), Math::Mat4(1.0f),
+                              "The transform's origin and target can't be equal.");
+    return TransformOf(BasisLookingAt(target - origin, up, useModelFront), origin);
+}
+
+// Transform3D::set_look_at: the transform moved to eye and turned toward target; left as it is when they are equal.
+inline void SetLookAt(Math::Mat4 &transform, const Math::Vec3 &eye, const Math::Vec3 &target, const Math::Vec3 &up,
+                      bool useModelFront = false) {
+    constexpr const char *kErrorArea = "scene math";
+    RUNIC_ERR_FAIL_COND_MSG(Math::IsEqualApprox(eye, target), "The eye and target vectors can't be equal.");
+    transform = TransformOf(BasisLookingAt(target - eye, up, useModelFront), eye);
 }
 
 // ---- Projection -------------------------------------------------------------------------------
@@ -112,17 +329,17 @@ inline Math::Mat4 LightAtlasRect(const Math::Rect &rect) {
     return m;
 }
 
-// get_fovy: the vertical fov of a horizontal one at an aspect.
+// get_fovy: the vertical fov of a horizontal one at an aspect; from the half angle on, Godot computes in double.
 inline float FovY(float fovXDegrees, float aspect) {
-    return RadToDeg(std::atan(aspect * std::tan(DegToRad(fovXDegrees) * kHalf)) * 2.0f);
+    return static_cast<float>(RadToDeg(std::atan(aspect * std::tan(DegToRad(fovXDegrees) * 0.5)) * 2.0));
 }
 
 // set_perspective (the matrix is identity when the arguments are degenerate, as Godot's is left).
 inline Math::Mat4 Perspective(float fovYDegrees, float aspect, float zNear, float zFar, bool flipFov = false) {
     if (flipFov) {
-        fovYDegrees = FovY(fovYDegrees, 1.0f / aspect);
+        fovYDegrees = FovY(fovYDegrees, static_cast<float>(1.0 / aspect));
     }
-    const float radians = DegToRad(fovYDegrees / 2.0f);
+    const float radians = static_cast<float>(DegToRad(fovYDegrees / 2.0)); // in double, as Godot's
     const float deltaZ = zFar - zNear;
     const float sine = std::sin(radians);
     Math::Mat4 m(1.0f);
@@ -152,6 +369,52 @@ inline Math::Mat4 Orthogonal(float left, float right, float bottom, float top, f
     return m;
 }
 
+// set_orthogonal(size, aspect, near, far, flip_fov): size is the height, or the width when flipFov.
+inline Math::Mat4 OrthogonalAspect(float size, float aspect, float zNear, float zFar, bool flipFov) {
+    if (!flipFov) {
+        size *= aspect;
+    }
+    return Orthogonal(-size / 2, +size / 2, -size / aspect / 2, +size / aspect / 2, zNear, zFar);
+}
+
+// set_frustum(left, right, bottom, top, near, far): an off-center perspective. On an empty side Godot logs its error
+// and leaves the matrix as it was: the identity, for the new projection every caller sets.
+inline Math::Mat4 FrustumProjection(float left, float right, float bottom, float top, float zNear, float zFar) {
+    constexpr const char *kErrorArea = "scene math";
+    Math::Mat4 m(1.0f);
+    RUNIC_ERR_FAIL_COND_V(right <= left, m);
+    RUNIC_ERR_FAIL_COND_V(top <= bottom, m);
+    RUNIC_ERR_FAIL_COND_V(zFar <= zNear, m);
+
+    const float x = 2 * zNear / (right - left);
+    const float y = 2 * zNear / (top - bottom);
+
+    const float a = (right + left) / (right - left);
+    const float b = (top + bottom) / (top - bottom);
+    const float c = -(zFar + zNear) / (zFar - zNear);
+    const float d = -2 * zFar * zNear / (zFar - zNear);
+
+    m = Math::Mat4(0.0f);
+    m[0][0] = x;
+    m[1][1] = y;
+    m[2][0] = a;
+    m[2][1] = b;
+    m[2][2] = c;
+    m[2][3] = -1;
+    m[3][2] = d;
+    return m;
+}
+
+// set_frustum(size, aspect, offset, near, far, flip_fov): size is the height, or the width when flipFov.
+inline Math::Mat4 FrustumProjectionAspect(float size, float aspect, const Math::Vec2 &offset, float zNear, float zFar,
+                                          bool flipFov) {
+    if (!flipFov) {
+        size *= aspect;
+    }
+    return FrustumProjection(-size / 2 + offset.x, +size / 2 + offset.x, -size / aspect / 2 + offset.y,
+                             +size / aspect / 2 + offset.y, zNear, zFar);
+}
+
 inline float ZFar(const Math::Mat4 &m) { return (m[3][3] - m[3][2]) / (m[2][3] - m[2][2]); }
 inline float ZNear(const Math::Mat4 &m) { return (m[3][3] + m[3][2]) / (m[2][3] + m[2][2]); }
 inline float Aspect(const Math::Mat4 &m) { return m[1][1] / m[0][0]; }
@@ -168,6 +431,16 @@ inline float Fov(const Math::Mat4 &m) {
 
 // is_orthogonal: the projection has no perspective divide.
 inline bool IsOrthogonal(const Math::Mat4 &m) { return m[2][3] == 0.0f; }
+
+// get_viewport_half_extents: the near plane's half width and height.
+inline Math::Vec2 ViewportHalfExtents(const Math::Mat4 &m) {
+    // NOTE: This assumes a symmetrical frustum, i.e. that :
+    // - the matrix is a projection across z-axis (i.e. is invertible and columns[0][1], [0][3], [1][0] and [1][3] == 0)
+    // - the projection plane is rectangular (i.e. columns[0][2] and [1][2] == 0 if columns[2][3] != 0)
+    // - there is no offset / skew (i.e. columns[2][0] == columns[2][1] == 0)
+    const float w = -ZNear(m) * m[2][3] + m[3][3];
+    return {w / m[0][0], w / m[1][1]};
+}
 
 // get_lod_multiplier: what a distance is multiplied by to compare a mesh's LOD error with the screen (4.8: the
 // projection's width at a distance of 1).
@@ -186,16 +459,89 @@ constexpr float Smoothstep(float from, float to, float s) {
     return t * t * (3.0f - 2.0f * t);
 }
 
-// get_endpoints: the frustum's eight corners, moved by transform (Godot's order differs; its
-// callers only take their center, extent and projections).
-inline std::array<Math::Vec3, kFrustumCornerCount> Endpoints(const Math::Mat4 &projection,
-                                                             const Math::Mat4 &transform) {
-    const Math::Frustum frustum = Math::Frustum::FromViewProjection(projection, Math::ClipDepth::MinusOneToOne);
-    std::array<Math::Vec3, kFrustumCornerCount> corners = frustum.Corners();
-    for (Math::Vec3 &corner : corners) {
-        corner = Math::TransformPoint(transform, corner);
+// Projection::Planes: the order get_projection_planes gives its planes in.
+enum ProjectionPlane : int {
+    kPlaneNear,
+    kPlaneFar,
+    kPlaneLeft,
+    kPlaneTop,
+    kPlaneRight,
+    kPlaneBottom,
+    kProjectionPlaneCount
+};
+
+// get_projection_planes: the six planes of the projection, their normals outward, moved by transform.
+inline std::array<Math::Plane, kProjectionPlaneCount> ProjectionPlanes(const Math::Mat4 &projection,
+                                                                       const Math::Mat4 &transform) {
+    /** Fast Plane Extraction from combined modelview/projection matrices.
+     * References:
+     * https://web.archive.org/web/20011221205252/https://www.markmorley.com/opengl/frustumculling.html
+     * https://web.archive.org/web/20061020020112/https://www2.ravensoft.com/users/ggribb/plane%20extraction.pdf
+     */
+
+    std::array<Math::Plane, kProjectionPlaneCount> planes;
+
+    const float *matrix = &projection[0][0];
+
+    // Each plane: its normal turned outward, normalized, then moved by the transform.
+    const auto place = [&transform](Math::Plane newPlane) {
+        newPlane.normal = Negated(newPlane.normal);
+        newPlane = PlaneNormalized(newPlane);
+        return XformPlane(transform, newPlane);
+    };
+
+    ///////--- Near Plane ---///////
+    planes[kPlaneNear] =
+        place({{matrix[3] + matrix[2], matrix[7] + matrix[6], matrix[11] + matrix[10]}, matrix[15] + matrix[14]});
+
+    ///////--- Far Plane ---///////
+    planes[kPlaneFar] =
+        place({{matrix[3] - matrix[2], matrix[7] - matrix[6], matrix[11] - matrix[10]}, matrix[15] - matrix[14]});
+
+    ///////--- Left Plane ---///////
+    planes[kPlaneLeft] =
+        place({{matrix[3] + matrix[0], matrix[7] + matrix[4], matrix[11] + matrix[8]}, matrix[15] + matrix[12]});
+
+    ///////--- Top Plane ---///////
+    planes[kPlaneTop] =
+        place({{matrix[3] - matrix[1], matrix[7] - matrix[5], matrix[11] - matrix[9]}, matrix[15] - matrix[13]});
+
+    ///////--- Right Plane ---///////
+    planes[kPlaneRight] =
+        place({{matrix[3] - matrix[0], matrix[7] - matrix[4], matrix[11] - matrix[8]}, matrix[15] - matrix[12]});
+
+    ///////--- Bottom Plane ---///////
+    planes[kPlaneBottom] =
+        place({{matrix[3] + matrix[1], matrix[7] + matrix[5], matrix[11] + matrix[9]}, matrix[15] + matrix[13]});
+
+    return planes;
+}
+
+// get_endpoints: the frustum's eight corners, each where three of its planes meet (far then near; left top, left
+// bottom, right top, right bottom), moved by transform; false, with Godot's error, when two of them are parallel.
+inline bool Endpoints(const Math::Mat4 &projection, const Math::Mat4 &transform,
+                      std::array<Math::Vec3, kFrustumCornerCount> &points) {
+    constexpr const char *kErrorArea = "scene math";
+    constexpr int kPlanesPerCorner = 3;
+    const std::array<Math::Plane, kProjectionPlaneCount> planes = ProjectionPlanes(projection, Math::Mat4(1.0f));
+    constexpr ProjectionPlane kIntersections[kFrustumCornerCount][kPlanesPerCorner] = {
+        {kPlaneFar, kPlaneLeft, kPlaneTop},   {kPlaneFar, kPlaneLeft, kPlaneBottom},
+        {kPlaneFar, kPlaneRight, kPlaneTop},  {kPlaneFar, kPlaneRight, kPlaneBottom},
+        {kPlaneNear, kPlaneLeft, kPlaneTop},  {kPlaneNear, kPlaneLeft, kPlaneBottom},
+        {kPlaneNear, kPlaneRight, kPlaneTop}, {kPlaneNear, kPlaneRight, kPlaneBottom},
+    };
+
+    for (int i = 0; i < kFrustumCornerCount; i++) {
+        Math::Vec3 point(0.0f);
+        const Math::Plane a = planes[kIntersections[i][0]];
+        const Math::Plane b = planes[kIntersections[i][1]];
+        const Math::Plane c = planes[kIntersections[i][2]];
+        const bool res = PlaneIntersect3(a, b, c, &point);
+        RUNIC_ERR_FAIL_COND_V(!res, false);
+        points[i] = Xform(transform, point);
     }
-    return corners;
+
+    return true;
 }
 
 // ---- Math (math_funcs.h) ----------------------------------------------------------------------
@@ -482,28 +828,125 @@ inline void StoreSoftShadowKernel(const float *kernel, float *out) {
     }
 }
 
-// Godot's affine_inverse.
-inline Math::Mat4 AffineInverse(const Math::Mat4 &m) {
-    const Math::Mat3 basis = Math::Inverse(Math::Mat3(m));
-    Math::Mat4 inverse(basis);
-    inverse[3] = Math::Vec4(basis * -Math::Vec3(m[3]), 1.0f);
-    return inverse;
+// ---- AABB (aabb.h) ---------------------------------------------------------------------------
+
+// has_surface: a side longer than zero (a flat or a linear box has one).
+inline bool HasSurface(const Math::AABB &aabb) {
+    return aabb.size.x > 0.0f || aabb.size.y > 0.0f || aabb.size.z > 0.0f;
 }
 
-// orthonormalize (Gram-Schmidt, x first, as Godot's Basis does).
-inline Math::Mat4 Orthonormalized(const Math::Mat4 &m) {
-    Math::Vec3 x(m[0]);
-    Math::Vec3 y(m[1]);
-    Math::Vec3 z(m[2]);
-    x = Math::Normalize(x);
-    y = Math::Normalize(y - x * Math::Dot(x, y));
-    z = Math::Normalize(z - x * Math::Dot(x, z) - y * Math::Dot(y, z));
-    Math::Mat4 result(1.0f);
-    result[0] = Math::Vec4(x, 0.0f);
-    result[1] = Math::Vec4(y, 0.0f);
-    result[2] = Math::Vec4(z, 0.0f);
-    result[3] = m[3];
-    return result;
+// get_longest_axis_size.
+inline float LongestAxisSize(const Math::AABB &aabb) {
+    float maxSize = aabb.size.x;
+
+    if (aabb.size.y > maxSize) {
+        maxSize = aabb.size.y;
+    }
+
+    if (aabb.size.z > maxSize) {
+        maxSize = aabb.size.z;
+    }
+
+    return maxSize;
+}
+
+// grow_by: every face pushed out by amount; the size grows by twice the amount (Math's Grown adds the amount twice,
+// which can round apart).
+inline void GrowBy(Math::AABB &aabb, float amount) {
+    aabb.position.x -= amount;
+    aabb.position.y -= amount;
+    aabb.position.z -= amount;
+    aabb.size.x += 2.0f * amount;
+    aabb.size.y += 2.0f * amount;
+    aabb.size.z += 2.0f * amount;
+}
+
+// project_range_in_plane: the box's extent along the plane's normal, as distances from the plane.
+inline void ProjectRangeInPlane(const Math::AABB &aabb, const Math::Plane &plane, float &rMin, float &rMax) {
+    const Math::Vec3 halfExtents(aabb.size.x * 0.5f, aabb.size.y * 0.5f, aabb.size.z * 0.5f);
+    const Math::Vec3 center(aabb.position.x + halfExtents.x, aabb.position.y + halfExtents.y,
+                            aabb.position.z + halfExtents.z);
+
+    const float length = Math::Dot(Math::Abs(plane.normal), halfExtents);
+    const float distance = plane.SignedDistance(center);
+    rMin = distance - length;
+    rMax = distance + length;
+}
+
+// Math::fposmodp: the remainder of x by y, never negative (and never a negative zero).
+inline float FposModP(float x, float y) {
+    float value = std::fmod(x, y);
+    if (value < 0) {
+        value += y;
+    }
+    value += 0.0f;
+    return value;
+}
+
+// quantize: the box's corners moved out to the multiples of unit around them.
+inline void Quantize(Math::AABB &aabb, float unit) {
+    Math::Vec3 &position = aabb.position;
+    Math::Vec3 &size = aabb.size;
+    size += position;
+
+    position.x -= FposModP(position.x, unit);
+    position.y -= FposModP(position.y, unit);
+    position.z -= FposModP(position.z, unit);
+
+    size.x -= FposModP(size.x, unit);
+    size.y -= FposModP(size.y, unit);
+    size.z -= FposModP(size.z, unit);
+
+    size.x += unit;
+    size.y += unit;
+    size.z += unit;
+
+    size -= position;
+}
+
+inline Math::AABB Quantized(const Math::AABB &aabb, float unit) {
+    Math::AABB ret = aabb;
+    Quantize(ret, unit);
+    return ret;
+}
+
+// ---- Geometry3D (geometry_3d.cpp) -------------------------------------------------------------
+
+// compute_convex_mesh_points: the corners of the convex shape the planes bound (each normal pointing out).
+inline std::vector<Math::Vec3> ComputeConvexMeshPoints(const Math::Plane *planes, int planeCount) {
+    std::vector<Math::Vec3> points;
+
+    // Iterate through every unique combination of any three planes.
+    for (int i = planeCount - 1; i >= 0; i--) {
+        for (int j = i - 1; j >= 0; j--) {
+            for (int k = j - 1; k >= 0; k--) {
+                // Find the point where these planes all cross over (if they
+                // do at all).
+                Math::Vec3 convexShapePoint(0.0f);
+                if (PlaneIntersect3(planes[i], planes[j], planes[k], &convexShapePoint)) {
+                    // See if any *other* plane excludes this point because it's
+                    // on the wrong side.
+                    bool excluded = false;
+                    for (int n = 0; n < planeCount; n++) {
+                        if (n != i && n != j && n != k) {
+                            const float dp = Math::Dot(planes[n].normal, convexShapePoint);
+                            if (dp - planes[n].d > Math::kEpsilon) {
+                                excluded = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    // Only add the point if it passed all tests.
+                    if (!excluded) {
+                        points.push_back(convexShapePoint);
+                    }
+                }
+            }
+        }
+    }
+
+    return points;
 }
 
 // RendererSceneRenderRD's get_vogel_disk: sample i of count at (x, y) of kernel's vec4 i.

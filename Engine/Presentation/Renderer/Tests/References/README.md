@@ -10,6 +10,7 @@ with Godot's: 99% of the pixels must be within 8/255 on every channel (the owner
 | `standard_materials/` | No image (REN-6 checkpoint 1, step 6, part 6): 52 configurations of StandardMaterial3D and ORMMaterial3D (`configurations.txt`) and a ShaderMaterial of `groups.gdshader`; the test sets the same values and compares the text | `MaterialResources.StandardMaterialsWriteGodotsShaders`, `MaterialResources.AShaderMaterialListsItsParametersAsGodotDoes` |
 | `textures/` | REN-6 checkpoint 1's texture scene (step 7): each of Godot's 49 image formats on an unshaded quad (its color and alpha through its sRGB and linear views), a texture with mipmaps (levels 0 to 3), a 2D array, a cube map, a cube map array and a 3D texture; the images' bytes are in `textures.bin` | `ReferenceScenes.TexturesMatchGodotsImage` |
 | `shader_conditions/` | No image (REN-6 checkpoint 1, step 7, part 3): 101 preprocessor conditions (`conditions.txt`), each in a `#if` and in a `#elif`; Godot's verdict is the code its Shader resource hands the server | `ShaderPreprocessor.DecidesConditionsAsGodot48Does` |
+| `scene_math/` | No image (REN-6 checkpoint 2, step 1): 133 cases of the math the culling calls (the projections and their values, their planes and endpoints under three cameras, convex mesh points, point, plane and box transforms, the inverses, `looking_at`, normalization, the AABB functions), each number as Godot 4.8 computed it | `SceneMath.GivesGodot48sResultsBitForBit` |
 | `materials/` | REN-6 checkpoint 1's material scene (step 7): StandardMaterial3D's and ORMMaterial3D's features, a feature or two a cell (ten by seven), on spheres and quads in front of a wall under a sun with an orthogonal shadow; each cell is compared on its own as well, but the alpha hash's, which is each GPU's own | `ReferenceScenes.MaterialsMatchGodotsImage` |
 
 Each folder holds:
@@ -35,6 +36,15 @@ each condition, the code Godot's Shader resource hands the server (`RenderingSer
 in a `#if`, then in a `#elif`, which is the preprocessed code, or the code as written when Godot's preprocessor refused
 the condition (`Shader::set_code` keeps it then). It is written by the same command as `standard_materials/`, in its
 folder.
+
+`scene_math/` holds `project.godot`, `render.gd` (the cases) and `math_reference.txt`: a line per case, its kind, its
+inputs and, after `=`, Godot's results, each number written as the hexadecimal of its float's bits (a boolean is 0 or 1,
+a projection its 16 numbers column by column, a transform its basis's columns then its origin, a plane its normal then
+its distance, a box its position then its size). It needs no window and no GPU; in its folder:
+
+```sh
+<Godot_v4.8-stable_linux.x86_64> --headless --path . --script render.gd
+```
 
 `textures/` holds `project.godot`, `render.gd`, the shaders that show each texture (`show_*.gdshader`) and the outputs,
 with `textures.bin`: every image's bytes as Godot holds them, mipmaps included, which the test uploads unchanged. The

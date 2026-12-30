@@ -14,6 +14,14 @@ runic_add_module(Renderer
         vulkan_utility bcdec etcpak_decode astcenc)
 # Godot leaves out VMA's Win32 external memory for every Vulkan file (drivers/vulkan/SCsub): it depends on Windows APIs.
 target_compile_definitions(runic_renderer PRIVATE VMA_EXTERNAL_MEMORY_WIN32=0)
+# Godot builds all its code without fused multiply-adds (-ffp-contract=off: platform/linuxbsd/detect.py,
+# platform/windows/detect.py), so Godot's arithmetic rounds as Godot's does; the Renderer's code and its tests build
+# the same way (D157). The CPU baseline keeps FMA for the rest of the Engine.
+set(_runic_renderer_godot_fp $<$<CXX_COMPILER_ID:GNU,Clang>:-ffp-contract=off>)
+target_compile_options(runic_renderer PRIVATE ${_runic_renderer_godot_fp})
+if(TARGET RunicRendererTests)
+    target_compile_options(RunicRendererTests PRIVATE ${_runic_renderer_godot_fp})
+endif()
 # The debug text's font table is C (Source/Scene/DebugFont.c): the module's glob collects C++ only.
 target_sources(runic_renderer PRIVATE Source/Scene/DebugFont.c)
 

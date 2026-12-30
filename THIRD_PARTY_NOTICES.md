@@ -11,8 +11,9 @@ Source: https://github.com/godotengine/godot. The base since Phase B (slice 14a)
 4.7.2-stable (ed1daf0b) and was brought to 4.8 by MATH-2, REN-14 and IMP-3. Parts used so far (each module's README
 lists its files in its Origin table):
 
-- `core/math` (aabb, plane, projection, rect2, basis, vector3, math_funcs) in Runic::Math and the Renderer's scene
-  math;
+- `core/math` (aabb, plane, projection, rect2, basis, vector3, transform_3d, geometry_3d, math_funcs) in Runic::Math
+  and the Renderer's scene math; `core/math` (transform_interpolator, dynamic_bvh, Bullet's below) and
+  `core/templates` (bin_sorted_array, sort_array, self_list) in the Renderer;
 - `core/templates` (rid, rid_owner, paged_allocator, hashfuncs), `core/os` (spin_lock), `core/crypto` (crypto_core),
   `core/string` (ustring's hash texts), `thirdparty/mbedtls/godot` (the Mbed TLS configuration and platform functions),
   the platforms' get_entropy (`platform/linuxbsd`, `platform/windows`, `platform/macos`) and `core/io` (image, in the
@@ -70,6 +71,27 @@ SOFTWARE.
 
 "Godot" and its logo are trademarks of the Godot Foundation; RunicEngine only states that it contains code derived
 from the Godot Engine.
+
+## Bullet's dynamic BVH (in Godot's `core/math/dynamic_bvh`)
+
+Godot's DynamicBVH, which the Renderer's scene culling derives from (`Source/Scene/DynamicBvh.hpp`, `.cpp`, REN-6
+checkpoint 2), is based on Bullet's Dbvh (the DynamicBVH implementation by Nathanael Presson). Its header carries
+Bullet's notice, which the derived header keeps as Godot has it:
+
+```
+Bullet Continuous Collision Detection and Physics Library
+Copyright (c) 2003-2013 Erwin Coumans  http://bulletphysics.org
+
+This software is provided 'as-is', without any express or implied warranty.
+In no event will the authors be held liable for any damages arising from the use of this software.
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it freely,
+subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+```
 
 ## Libraries
 

@@ -112,7 +112,8 @@ DirectionalShadow SetupDirectionalShadow(const SceneCull::Light &light, const Ma
     const float aspect = Aspect(camProjection);
     const float fov = Fov(camProjection); // horizontal: set_perspective keeps it with flip_fov
     const Math::Mat4 cameraMatrix = Perspective(fov, aspect, distances[split], distances[split + 1], kFlipFov);
-    const std::array<Math::Vec3, kFrustumCornerCount> endpoints = Endpoints(cameraMatrix, camTransform);
+    std::array<Math::Vec3, kFrustumCornerCount> endpoints{};
+    Endpoints(cameraMatrix, camTransform, endpoints);
 
     const Math::Vec3 xVec = Math::Normalize(Math::Vec3(lightTransform[0]));
     const Math::Vec3 yVec = Math::Normalize(Math::Vec3(lightTransform[1]));
