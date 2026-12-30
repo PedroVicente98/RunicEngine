@@ -28,7 +28,7 @@ things wait for that end, with the owner at the computer: `programs.runic_editor
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** REN-6 checkpoint 2 (slice 14b), scene culling, step 2: the occlusion culling. The checkpoint's Godot files
+**Next step:** REN-6 checkpoint 2 (slice 14b), scene culling, step 3: the scene cull's state. The checkpoint's Godot files
 are read whole (`renderer_scene_cull`, `rendering_light_culler`, `renderer_scene_occlusion_cull`, `dynamic_bvh` and the
 raycast module's `raycast_occlusion_cull`, 10,041 lines; `renderer_geometry_instance` came in checkpoint 1), so it goes
 in six steps (provisional split, D156, reordered by D158), each read whole, built, checked on the three presets and
@@ -44,7 +44,15 @@ committed on its own:
       AABB and convex-points tests pass; `clear()`'s stale leaf count is Godot's and kept (P98); what Math does
       otherwise than Godot is reported to it (Open items).
    2. The occlusion culling: `renderer_scene_occlusion_cull` and `raycast_occlusion_cull` whole, on Embree 4.4.0 built
-      as Godot builds it.
+      as Godot builds it. **Done** (c01e694): Godot's base with its depth buffer and the raycast module's culling whole
+      in `Source/Scene`, the scene renderer keeping one as Godot's module makes it, the viewports adding, placing,
+      sizing and removing their buffers and giving the debug texture; Embree 4.4.0 at Godot's pin, built from Godot's 44
+      sources with its configuration and flags; the scenes built by jobs of Core's pool that join Embree's commit, so
+      Embree starts no thread (D159). Godot has no test of it: 12 tests check the depth buffer, the occlusion test and
+      its timers, the jitter, each pixel's depth against walls on the calling thread and on a pool, a scenario's changes
+      and the threads, and a GPU test the viewports' buffers and the debug texture read back. Godot's bugs kept (P100,
+      P101, P104); its `commit_done` race gone with the jobs' atomic group (P102); flush-to-zero where Godot sets it
+      (P103, provisional); two raycast files the port map missed (the editor's ray casters) added to it.
    3. The scene cull's state: `renderer_scene_cull`'s cameras, scenarios, instances and their bases, pairing, visibility
       ranges and parents, the dirty-instance update, `update` and `free`, with a pair of trees per cell as RunicDocs ›
       Godot-derived code › The port in one slice says; what a later checkpoint's storage makes waits for it, named in
@@ -241,7 +249,7 @@ work). Commits are the contract's and the code's.
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
 |  | REN-6 checkpoint 1 · Device, shaders and storage | Done in seven steps: steps 1 to 4 (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) done in six parts (the scene shader whole, on Godot's pipeline hash map; the scene renderer's interface and data, with Godot's environment, camera attributes and compositor storages; the forward renderer's geometry instances, pipelines compiled ahead, render lists and shadow passes; the frame: Godot's RD scene renderer, `_render_scene` and its passes, `update_ubo`, the tonemapper; the compositor and the viewports: the server's frame, the blits, the boot image, `draw_viewports`, the facade on them; Godot's material resources and the Shader resource); step 7 (the reference scenes and the comparison) done in three parts (the texture scene; the material scene; the checkpoint's last ten files checked whole, the preprocessor's conditions on Godot's Expression) | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 6), f089b82 (2 of 6), 11b3941 (3 of 6), 54f5c5b (4 of 6), 6109241 (5 of 6), 9f81f3e (6 of 6); step 7: 6044de8 (1 of 3), b30d84e (2 of 3), f92fc1b (3 of 3) |
-|  | REN-6 checkpoint 2 · Scene culling | In progress in six steps: step 1 (the foundations: DynamicBVH, BinSortedArray, the culling's math bit for bit with Godot 4.8) done; step 2 (the occlusion culling) next | fbfb742 |
+|  | REN-6 checkpoint 2 · Scene culling | In progress in six steps: step 1 (the foundations: DynamicBVH, BinSortedArray, the culling's math bit for bit with Godot 4.8) done; step 2 (the occlusion culling whole, on Embree 4.4.0 and Core's pool) done; step 3 (the scene cull's state) next | fbfb742, c01e694 |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
 |  | REN-6 checkpoint 5 · Effects, antialiasing and upscaling | Not started | |
@@ -715,6 +723,20 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   nothing of the scene cull. Step 2 is the occlusion culling, step 3 the scene cull's state, step 4 the light culler,
   step 5 the frame. Stand-in types for the light culler in step 2 are the other way (not Godot's file as it is);
   changing costs nothing (an order of work).
+- **Embree's threads on Core's pool (provisional, D159):** Godot's commit thread calls `rtcCommitScene`, whose build
+  runs on Embree's own threads (the processors but two); here jobs of Core's pool join the build (`rtcJoinCommitScene`),
+  as many as Embree's device has threads and the pool has threads besides the driving one, and the scenario reads the
+  jobs' group where Godot reads `commit_done`; without a pool, or with a pool of one worker, the build runs at once on
+  the calling thread. RunicDocs' one worker pool (Core's pool runs culling and command recording; no second pool
+  competing for cores) rules out Embree's threads. The other ways: one job and a single-threaded build (`threads=1`); a
+  kind of job the driving thread never runs while it waits for other work (Core's interface, reported rather than
+  changed); a build the frame waits for. A build holds those workers, and a commit job the driving thread runs while
+  waiting for other work makes it wait for the build: step 6 measures scenes whose occluders move. Changing it is one
+  function.
+- **Flush-to-zero where Godot sets it (provisional, P103):** Godot's `_init_embree` turns flush-to-zero and
+  denormals-are-zero on for the thread that first builds a scene (the device's thread) and leaves them on; ported as
+  Godot does, so on the client that thread's other work gets zero where a denormal result was. Saving and restoring the
+  control word around Embree's calls is the other way; changing it costs a guard in two functions.
 - **Reported to Math (REN-6 checkpoint 2, step 1):** `AABB::Grown` adds the amount to the size twice (two roundings)
   where Godot's `grow_by` adds twice the amount; `Basis::Orthonormalized` and the normalizations use GLM's inverse
   square root where Godot divides by the length; `Basis::Inverse` lacks Godot's check of a zero determinant; Math builds
@@ -743,6 +765,7 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 | The shader preprocessor's conditions against Godot 4.8 (REN-6 checkpoint 1, step 7, part 3): 101 conditions, each in a `#if` and a `#elif` | Phase A's evaluator: 152 of 202 decided as Godot decides them (it fixed `^` and `~`, refused a division by zero, a negative shift, `- -1` and `!!1`, and took what Godot's Variant types refuse) | 202 of 202: the same code as Godot's, or a refusal where Godot refused; the Renderer's debug tests 389 s for 304 tests | the reference (Godot's binary) | NVIDIA RTX 3050 Laptop, 30 December 2026 |
 | Culling, 10,000 and 50,000 instances | | | | |
 | The culling's math against Godot 4.8's binary (REN-6 checkpoint 2, step 1) | — | 133 cases, all 3,930 numbers bit for bit | the reference | CPU (x86-64-v3, the Renderer without FMA contraction), 30 December 2026 |
+| The occlusion culling (REN-6 checkpoint 2, step 2) | none (no occlusion buffer) | every pixel's depth within 1e-4 of its distance to the wall, perspective and orthogonal, on the calling thread and on a pool of four through Godot's three ways of splitting the work; Embree starts no thread (13 more with Godot's `rtcCommitScene`, 16 processors); the debug texture read back equal to the depths' log scale; the Renderer's debug tests 402 s for 333 tests | — (Godot has no test of it) | CPU and NVIDIA RTX 3050 Laptop, 30 December 2026 |
 
 ## Hours
 
