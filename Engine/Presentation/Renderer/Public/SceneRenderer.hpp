@@ -46,11 +46,24 @@ class SceneRenderer {
     // Compiles a spatial shader (Godot's shading language). A shader that does not compile fails
     // with "<path>:<line>: <message>".
     Core::Result<MaterialShaderId> CreateMaterialShader(const MaterialShaderSource &source);
+    // Where the shaders made after it, and the Shader resources the renderer makes, find the files they #include
+    // (Godot's ResourceLoader). None by default: an #include then fails to resolve.
+    void SetShaderIncludeLoader(MaterialShaderIncludeLoader loader);
     MaterialId CreateMaterial(MaterialShaderId shader);
     // Sets a uniform of the material's shader. Fails for a name the shader does not declare, or a
     // value of another type.
     Core::Result<void> SetMaterialParameter(MaterialId material, std::string_view name,
                                             const ShaderValue &value);
+    // Godot's StandardMaterial3D and ORMMaterial3D (BaseMaterial3D): a material whose properties write its shader. A
+    // change waits for the next BeginFrame (Godot's flush_changes), or until a mesh or an instance is given the
+    // material.
+    MaterialId CreateStandardMaterial3D();
+    MaterialId CreateOrmMaterial3D();
+    // Sets a property of a StandardMaterial3D or ORMMaterial3D by its name in Godot's inspector (Godot's Object::set; a
+    // texture's value is its handle). Fails for another material, and for a value the property's setter reports (one
+    // whose type does not convert, which Godot's setter still takes converted); an unknown name fails on an
+    // ORMMaterial3D, and on a StandardMaterial3D only warns, as Godot's 3.x remap reports it set.
+    Core::Result<void> SetMaterialProperty(MaterialId material, std::string_view name, const ShaderValue &value);
 
     // ---- textures and meshes ----------------------------------------------------------------
     Texture2DId CreateTexture2D(const ImageData &image);

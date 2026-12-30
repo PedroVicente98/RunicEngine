@@ -5,14 +5,18 @@
 // in Runic types. Contract: ARCHITECTURE.md.
 
 #include "AABB.hpp"
+#include "Color.hpp"
 #include "Math.hpp"
 #include "RenderDeviceTypes.hpp"
 #include "WorldSpace.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 
 namespace Runic::Renderer {
 
@@ -49,6 +53,19 @@ struct MaterialShaderSource {
     std::string code;
 };
 
+// A file a material shader includes: its path (the one its diagnostics name, and the one an #include in it is relative
+// to) and its code.
+struct MaterialShaderInclude {
+    std::string path;
+    std::string code;
+};
+
+// Resolves a material shader's #include, as Godot's ResourceLoader loads the file: the file the directive names, or
+// nothing when there is no such file. The path is as written in the directive, and includer is the path of the file
+// that has the directive.
+using MaterialShaderIncludeLoader =
+    std::function<std::optional<MaterialShaderInclude>(std::string_view path, std::string_view includer)>;
+
 // An 8-bit RGBA image, rows packed top to bottom (Godot's Image in FORMAT_RGBA8). A texture made
 // from it has no mipmaps yet.
 struct ImageData {
@@ -72,6 +89,10 @@ struct MeshSurfaceData {
     std::span<const Math::Vec2> uvs;
     std::span<const std::uint32_t> indices; // empty: the vertices in order
     MaterialId material;
+    // Godot's ARRAY_COLOR and ARRAY_TEX_UV2 (after the material, so that the fields before keep their places): a color
+    // and a second UV a vertex, or none.
+    std::span<const Color> colors;
+    std::span<const Math::Vec2> uv2s;
 };
 
 // How a directional light's shadow covers the view (Godot's DirectionalLight3D shadow modes). Stage

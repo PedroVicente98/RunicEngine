@@ -337,8 +337,9 @@ Runic::Core::Result<void> DebugSceneLayer::CreateOwnScene() {
     }
     const MeshArrays cube = Cube();
     const MeshArrays ground = Ground();
-    const MeshSurfaceData cubeSurface{cube.positions, cube.normals, {}, {}, cube.indices, cubeMaterial};
-    const MeshSurfaceData groundSurface{ground.positions, ground.normals, {}, {}, ground.indices, groundMaterial};
+    const MeshSurfaceData cubeSurface{cube.positions, cube.normals, {}, {}, cube.indices, cubeMaterial, {}, {}};
+    const MeshSurfaceData groundSurface{ground.positions, ground.normals, {}, {},
+                                        ground.indices,   groundMaterial, {}, {}};
     const MeshId cubeMesh = m_Scene->CreateMesh({&cubeSurface, 1});
     const MeshId groundMesh = m_Scene->CreateMesh({&groundSurface, 1});
     if (!cubeMesh || !groundMesh) {
@@ -360,7 +361,7 @@ Runic::Core::Result<void> DebugSceneLayer::CreateCookedMeshes() {
     }
     std::vector<MeshId> meshes;
     for (const CookedWorld::Mesh &mesh : m_Cooked->meshes) {
-        const MeshSurfaceData surface{mesh.positions, mesh.normals, {}, {}, mesh.indices, material};
+        const MeshSurfaceData surface{mesh.positions, mesh.normals, {}, {}, mesh.indices, material, {}, {}};
         const MeshId made = m_Scene->CreateMesh({&surface, 1});
         if (!made) {
             return Runic::Core::Fail(std::format("the cooked mesh {} could not be created", mesh.name));

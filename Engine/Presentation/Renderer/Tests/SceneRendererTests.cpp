@@ -22,9 +22,11 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace Runic;
@@ -120,26 +122,7 @@ SceneFile LoadScene() {
         } else if (mesh != nullptr && ReadMeshArray(kind, in, *mesh)) {
             // one of the last mesh's arrays
         } else if (kind == "light") {
-            Expect(in, "directional");
-            Expect(in, "color");
-            scene.light.color = ReadVec3(in);
-            Expect(in, "energy");
-            scene.light.energy = Read<float>(in);
-            Expect(in, "specular");
-            scene.light.specular = Read<float>(in);
-            Expect(in, "shadow");
-            EXPECT_EQ(Read<std::string>(in), "orthogonal");
-            scene.light.shadow = true;
-            Expect(in, "max_distance");
-            scene.light.shadowMaxDistance = Read<float>(in);
-            Expect(in, "bias");
-            scene.light.shadowBias = Read<float>(in);
-            Expect(in, "normal_bias");
-            scene.light.shadowNormalBias = Read<float>(in);
-            Expect(in, "blur");
-            scene.light.shadowBlur = Read<float>(in);
-            Expect(in, "transform");
-            scene.lightTransform = ReadTransform(in);
+            scene.light = ReadDirectionalLight(in, scene.lightTransform);
         } else if (kind == "camera") {
             scene.camera = ReadCamera(in);
         }
@@ -292,7 +275,7 @@ TEST(SceneRenderer, AMaterialOutlivesItsShader) {
     ASSERT_TRUE(material);
     const std::vector<Math::Vec3> positions{{-1.0f, -1.0f, -3.0f}, {1.0f, -1.0f, -3.0f}, {0.0f, 1.0f, -3.0f}};
     const std::vector<std::uint32_t> indices{0, 2, 1};
-    const MeshSurfaceData surface{positions, {}, {}, {}, indices, material};
+    const MeshSurfaceData surface{positions, {}, {}, {}, indices, material, {}, {}};
     const MeshId mesh = scene.CreateMesh({&surface, 1});
     ASSERT_TRUE(scene.CreateInstance(mesh, Math::Mat4(1.0f)));
     const RenderTargetId target = scene.CreateRenderTarget({16, 16});
@@ -327,7 +310,7 @@ TEST(SceneRenderer, AMeshKnowsItsBounds) {
     auto renderer = SceneRenderer::Create(*test.device);
     ASSERT_TRUE(renderer) << renderer.GetError().message;
     const std::vector<Math::Vec3> positions{{-1.0f, 0.0f, -2.0f}, {3.0f, 1.0f, 0.0f}, {0.0f, 4.0f, 1.0f}};
-    const MeshSurfaceData surface{positions, {}, {}, {}, {}, {}};
+    const MeshSurfaceData surface{positions, {}, {}, {}, {}, {}, {}, {}};
     const MeshId mesh = renderer.Value()->CreateMesh({&surface, 1});
     ASSERT_TRUE(mesh);
     const Math::AABB box = renderer.Value()->GetMeshAABB(mesh);
@@ -335,7 +318,7 @@ TEST(SceneRenderer, AMeshKnowsItsBounds) {
     EXPECT_EQ(box.size, Math::Vec3(4.0f, 4.0f, 3.0f));
 
     const std::vector<std::uint32_t> outOfRange{0, 1, 7};
-    const MeshSurfaceData broken{positions, {}, {}, {}, outOfRange, {}};
+    const MeshSurfaceData broken{positions, {}, {}, {}, outOfRange, {}, {}, {}};
     EXPECT_FALSE(renderer.Value()->CreateMesh({&broken, 1}));
 }
 
@@ -412,4 +395,81 @@ TEST(SceneRenderer, ATextureTheStorageRefusesLeavesNoRidBehind) {
     }
     // The renderer is gone, its texture storage with it, and no RID was left allocated.
     EXPECT_FALSE(log.Contains("leaked at exit"));
+}
+
+TEST(SceneRenderer, AMaterialShaderIncludesFilesThroughTheLoader) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    auto renderer = SceneRenderer::Create(*test.device);
+    ASSERT_TRUE(renderer) << renderer.GetError().message;
+    const MaterialShaderSource source{"engine:test_includes.gdshader", "shader_type spatial;\n"
+                                                                       "#include \"test_albedo.gdshaderinc\"\n"
+                                                                       "void fragment() { ALBEDO = test_albedo(); }\n"};
+    // Without a loader the include cannot resolve, and the shader fails at its line.
+    const Core::Result<MaterialShaderId> without = renderer.Value()->CreateMaterialShader(source);
+    ASSERT_FALSE(without);
+    EXPECT_NE(without.GetError().message.find("engine:test_includes.gdshader:2:"), std::string::npos)
+        << without.GetError().message;
+    // The loader is asked for the path as written, with the path of the file that includes it.
+    std::vector<std::pair<std::string, std::string>> asked;
+    renderer.Value()->SetShaderIncludeLoader(
+        [&](std::string_view path, std::string_view includer) -> std::optional<MaterialShaderInclude> {
+            asked.emplace_back(path, includer);
+            if (path != "test_albedo.gdshaderinc") {
+                return std::nullopt;
+            }
+            return MaterialShaderInclude{"engine:test_albedo.gdshaderinc",
+                                         "vec3 test_albedo() { return vec3(0.25, 0.5, 1.0); }\n"};
+        });
+    const Core::Result<MaterialShaderId> with = renderer.Value()->CreateMaterialShader(source);
+    ASSERT_TRUE(with) << with.GetError().message;
+    ASSERT_EQ(asked.size(), 1u);
+    EXPECT_EQ(asked[0].first, "test_albedo.gdshaderinc");
+    EXPECT_EQ(asked[0].second, "engine:test_includes.gdshader");
+    ExpectValidationClean(*test.device);
+}
+
+TEST(SceneRenderer, AStandardMaterialTakesItsPropertiesByName) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    auto created = SceneRenderer::Create(*test.device);
+    ASSERT_TRUE(created) << created.GetError().message;
+    SceneRenderer &renderer = *created.Value();
+    const MaterialId standard = renderer.CreateStandardMaterial3D();
+    const MaterialId orm = renderer.CreateOrmMaterial3D();
+    ASSERT_TRUE(standard);
+    ASSERT_TRUE(orm);
+    EXPECT_TRUE(renderer.SetMaterialProperty(standard, "albedo_color", Color(0.5f, 0.25f, 1.0f, 1.0f)));
+    EXPECT_TRUE(renderer.SetMaterialProperty(standard, "roughness", 0.5));
+    EXPECT_TRUE(renderer.SetMaterialProperty(orm, "transparency", std::int64_t(1)));
+    // A texture by its handle.
+    const std::vector<std::byte> white(4 * 4 * kRgba, std::byte{0xFF});
+    const Texture2DId texture = renderer.CreateTexture2D(ImageData{{4, 4}, white});
+    ASSERT_TRUE(texture);
+    EXPECT_TRUE(renderer.SetMaterialProperty(orm, "orm_texture", texture));
+    // A value of a type that does not convert is reported, as Godot's setter reports it.
+    EXPECT_FALSE(renderer.SetMaterialProperty(standard, "albedo_color", true));
+    // An unknown name fails on an ORMMaterial3D; StandardMaterial3D's 3.x remap reports it set (Godot's, P87).
+    EXPECT_FALSE(renderer.SetMaterialProperty(orm, "engine_test_no_such_property", 1.0));
+    EXPECT_TRUE(renderer.SetMaterialProperty(standard, "engine_test_no_such_property", 1.0));
+    // A material of a shader takes no properties.
+    auto shader = renderer.CreateMaterialShader(
+        {"engine:test_plain.gdshader", "shader_type spatial;\nvoid fragment() { ALBEDO = vec3(1.0); }\n"});
+    ASSERT_TRUE(shader) << shader.GetError().message;
+    const MaterialId plain = renderer.CreateMaterial(shader.Value());
+    EXPECT_FALSE(renderer.SetMaterialProperty(plain, "albedo_color", Color(1.0f, 1.0f, 1.0f, 1.0f)));
+    // A mesh and an instance take it; a freed one takes nothing more.
+    const std::vector<Math::Vec3> positions = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
+    const MeshSurfaceData surface{positions, {}, {}, {}, {}, standard, {}, {}};
+    const MeshId mesh = renderer.CreateMesh({&surface, 1});
+    ASSERT_TRUE(mesh);
+    const InstanceId instance = renderer.CreateInstance(mesh, Math::Mat4(1.0f));
+    renderer.SetInstanceMaterialOverride(instance, orm);
+    renderer.Free(standard);
+    EXPECT_FALSE(renderer.SetMaterialProperty(standard, "roughness", 0.25));
+    const RenderTargetId target = renderer.CreateRenderTarget({32, 32});
+    ASSERT_TRUE(target);
+    renderer.BeginFrame(1.0 / 60.0);
+    renderer.Render(target, CameraSpec{});
+    ExpectValidationClean(*test.device);
 }

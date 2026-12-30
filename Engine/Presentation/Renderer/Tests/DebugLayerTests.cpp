@@ -80,7 +80,7 @@ class DebugLayerTest : public ::testing::Test {
         const std::array<std::uint32_t, 6> indices{0, 2, 1, 2, 3, 1}; // clockwise seen from the camera: Godot's front
         const MaterialId material = renderer->CreateMaterial(flatShader);
         EXPECT_TRUE(renderer->SetMaterialParameter(material, "albedo", Color(albedo.x, albedo.y, albedo.z)));
-        const MeshSurfaceData surface{positions, {}, {}, {}, indices, material};
+        const MeshSurfaceData surface{positions, {}, {}, {}, indices, material, {}, {}};
         const MeshId mesh = renderer->CreateMesh({&surface, 1});
         EXPECT_TRUE(mesh);
         return renderer->CreateInstance(mesh, Math::Mat4(1.0f));
@@ -291,7 +291,7 @@ TEST_F(DebugLayerTest, WireframeDrawsOnlyTheEdges) {
     const std::array<std::uint32_t, 3> indices{0, 1, 2};
     const MaterialId material = renderer->CreateMaterial(flatShader);
     ASSERT_TRUE(renderer->SetMaterialParameter(material, "albedo", Color(1.0f, 0.0f, 0.0f)));
-    const MeshSurfaceData surface{positions, {}, {}, {}, indices, material};
+    const MeshSurfaceData surface{positions, {}, {}, {}, indices, material, {}, {}};
     ASSERT_TRUE(renderer->CreateInstance(renderer->CreateMesh({&surface, 1}), Math::Mat4(1.0f)));
     EXPECT_GE(Center(Draw()).r, kOpaque - kTolerance) << "filled";
     renderer->SetViewMode(ViewMode::Wireframe);

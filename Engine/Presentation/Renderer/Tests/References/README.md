@@ -9,6 +9,7 @@ with Godot's: 99% of the pixels must be within 8/255 on every channel (the owner
 | `first_lit_scene/` | A unit cube on a 10 m checkered plane, a sun with an orthogonal shadow, a perspective camera; the material is `lit.gdshader` on both sides | `SceneRenderer.MatchesGodotsImageOfTheFirstLitScene` |
 | `standard_materials/` | No image (REN-6 checkpoint 1, step 6, part 6): 52 configurations of StandardMaterial3D and ORMMaterial3D (`configurations.txt`) and a ShaderMaterial of `groups.gdshader`; the test sets the same values and compares the text | `MaterialResources.StandardMaterialsWriteGodotsShaders`, `MaterialResources.AShaderMaterialListsItsParametersAsGodotDoes` |
 | `textures/` | REN-6 checkpoint 1's texture scene (step 7): each of Godot's 49 image formats on an unshaded quad (its color and alpha through its sRGB and linear views), a texture with mipmaps (levels 0 to 3), a 2D array, a cube map, a cube map array and a 3D texture; the images' bytes are in `textures.bin` | `ReferenceScenes.TexturesMatchGodotsImage` |
+| `materials/` | REN-6 checkpoint 1's material scene (step 7): StandardMaterial3D's and ORMMaterial3D's features, a feature or two a cell (ten by seven), on spheres and quads in front of a wall under a sun with an orthogonal shadow; each cell is compared on its own as well, but the alpha hash's, which is each GPU's own | `ReferenceScenes.MaterialsMatchGodotsImage` |
 
 Each folder holds:
 - `project.godot`, the settings the scene depends on (no anti-aliasing);
@@ -34,12 +35,17 @@ compressed images are Godot's compressors' output, on the CPU (`compress_with_gp
 writes take the blocks of a format of the same block size. Its viewport is 960x540, the size the script below takes as
 its third argument.
 
+`materials/` holds `project.godot`, `render.gd` (the cells' materials as property=type:value settings, the textures made
+in the script) and the outputs, with `textures.bin` as in `textures/` and, in `scene.txt`, each cell's square in the
+image, which the test compares on its own. Its viewport is 1280x720. The script names what the scene leaves out and why.
+
 To render a scene again (after changing it, or for a new Godot version):
 
 ```sh
 GODOT=<Godot_v4.8-stable_linux.x86_64> DISPLAY=<an X display, e.g. an Xvfb> \
 VK_DRIVER_FILES=<Mesa's lvp_icd.json> ./render_reference.sh first_lit_scene first_lit_scene/reference.png
     # the texture scene: ./render_reference.sh textures textures/reference.png 960x540
+    # the material scene: ./render_reference.sh materials materials/reference.png 1280x720
 ```
 
 The references here were rendered on lavapipe (Mesa's CPU Vulkan driver), so they do not depend on a GPU vendor. Godot's

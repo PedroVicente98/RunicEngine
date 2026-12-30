@@ -382,7 +382,7 @@ TEST(Presenter, AMeshInstanceInItsCellFarOutAndMirroredDrawsAsItDoesAtTheOrigin)
              "shader_type spatial;\nrender_mode cull_back;\nvoid fragment() { ALBEDO = vec3(0.8, 0.5, 0.2); }\n"});
         ASSERT_TRUE(shader) << shader.GetError().message;
         const MaterialId material = renderer.Value()->CreateMaterial(shader.Value());
-        const MeshSurfaceData surface{positions, normals, {}, {}, indices, material};
+        const MeshSurfaceData surface{positions, normals, {}, {}, indices, material, {}, {}};
         const MeshId mesh = renderer.Value()->CreateMesh({&surface, 1});
         ASSERT_TRUE(mesh);
         renderer.Value()->CreateDirectionalLight(DirectionalLightSpec{}, Math::Mat4(1.0f)); // along -z, onto the quad

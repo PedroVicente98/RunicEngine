@@ -1,0 +1,21 @@
+; REN-6 checkpoint 1's material scene (step 7), rendered by the official Godot 4.8 binary
+; (Tests/References/render_reference.sh). Only the settings the scene depends on are written; everything else is
+; Godot's default.
+config_version=5
+
+[application]
+config/name="engine:test_materials"
+
+[display]
+window/size/viewport_width=960
+window/size/viewport_height=540
+
+[rendering]
+renderer/rendering_method="forward_plus"
+anti_aliasing/quality/msaa_3d=0
+anti_aliasing/quality/screen_space_aa=0
+anti_aliasing/quality/use_taa=false
+anti_aliasing/quality/use_debanding=false
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=0
+textures/vram_compression/import_etc2_astc=false

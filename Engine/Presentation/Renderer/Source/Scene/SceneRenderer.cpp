@@ -342,6 +342,18 @@ struct SceneRenderer::Impl {
     Detail::BaseMaterial3D::Shared baseMaterials;
     Detail::DebugLayerRenderer debugLayers;
     Detail::DebugLayerRenderer physicsLayer; // the physics geometry (slice 11)
+    // The users' StandardMaterial3Ds and ORMMaterial3Ds, by their server material: after the shared state they are made
+    // with, so they go first.
+    std::unordered_map<Core::Rid, std::unique_ptr<Detail::BaseMaterial3D>> baseMaterial3Ds;
+
+    // Godot's get_rid on a BaseMaterial3D a mesh or an instance is given: the material writes its shader if a change
+    // waits (as MeshInstance3D::set_material_override and ArrayMesh::surface_set_material ask for it).
+    void GetMaterialRid(MaterialId material) {
+        if (const auto found = baseMaterial3Ds.find(Core::Rid::FromUint64(material.value));
+            found != baseMaterial3Ds.end()) {
+            found->second->GetRid();
+        }
+    }
 
     HandlePool<Instance> instances;
     HandlePool<Light> lights;
@@ -604,7 +616,7 @@ Core::Result<MaterialShaderId> SceneRenderer::CreateMaterialShader(const Materia
     // When it fails, the code goes on as written and the shading language reports the error at the first directive
     // (D85; the editor's preprocessing, PreprocessForEditor, gives the preprocessor's own message).
     std::string preprocessedCode = source.code;
-    Detail::ShaderPreprocessor preprocessor;
+    Detail::ShaderPreprocessor preprocessor(d.resourceServer.includeLoader);
     preprocessor.Preprocess(source.code, source.path, preprocessedCode);
     // Try to get the shader type from the final, fully preprocessed shader code. Godot's resource takes any type (its
     // mode); the scene renderer draws spatial materials, so another fails here, where its path is known.
@@ -631,6 +643,22 @@ Core::Result<MaterialShaderId> SceneRenderer::CreateMaterialShader(const Materia
     }
     d.userMaterials.shaders.insert(shader);
     return MaterialShaderId{shader.GetId()};
+}
+
+void SceneRenderer::SetShaderIncludeLoader(MaterialShaderIncludeLoader loader) {
+    if (!loader) {
+        m_Impl->resourceServer.includeLoader = {};
+        return;
+    }
+    m_Impl->resourceServer.includeLoader =
+        [loader = std::move(loader)](std::string_view path,
+                                     std::string_view includer) -> std::optional<Detail::ShaderSource> {
+        std::optional<MaterialShaderInclude> file = loader(path, includer);
+        if (!file) {
+            return std::nullopt;
+        }
+        return Detail::ShaderSource{std::move(file->path), std::move(file->code)};
+    };
 }
 
 MaterialId SceneRenderer::CreateMaterial(MaterialShaderId shader) {
@@ -672,6 +700,42 @@ Core::Result<void> SceneRenderer::SetMaterialParameter(MaterialId material, std:
         return Core::Fail(std::format("'{}' takes another type of value", name));
     }
     d.materials.MaterialSetParam(materialRid, std::string(name), value);
+    return {};
+}
+
+namespace {
+
+// Godot's StandardMaterial3D.new() or ORMMaterial3D.new(), then get_rid: the server material, made with the shader of
+// the material's properties.
+template <class Material3D>
+MaterialId MakeBaseMaterial3D(Detail::BaseMaterial3D::Shared &shared,
+                              std::unordered_map<Core::Rid, std::unique_ptr<Detail::BaseMaterial3D>> &made) {
+    auto material = std::make_unique<Material3D>(shared);
+    const Core::Rid rid = material->GetRid();
+    made.emplace(rid, std::move(material));
+    return MaterialId{rid.GetId()};
+}
+
+} // namespace
+
+MaterialId SceneRenderer::CreateStandardMaterial3D() {
+    return MakeBaseMaterial3D<Detail::StandardMaterial3D>(m_Impl->baseMaterials, m_Impl->baseMaterial3Ds);
+}
+
+MaterialId SceneRenderer::CreateOrmMaterial3D() {
+    return MakeBaseMaterial3D<Detail::ORMMaterial3D>(m_Impl->baseMaterials, m_Impl->baseMaterial3Ds);
+}
+
+Core::Result<void> SceneRenderer::SetMaterialProperty(MaterialId material, std::string_view name,
+                                                      const ShaderValue &value) {
+    const auto found = m_Impl->baseMaterial3Ds.find(Core::Rid::FromUint64(material.value));
+    if (found == m_Impl->baseMaterial3Ds.end()) {
+        return Core::Fail("no such StandardMaterial3D or ORMMaterial3D");
+    }
+    // Godot's Object::set: the class's setter by name with its argument checks, then _set (the 3.x names).
+    if (!found->second->Set(std::string(name), value)) {
+        return Core::Fail(std::format("the material's property '{}' does not take this value", name));
+    }
     return {};
 }
 
@@ -742,7 +806,9 @@ MeshId SceneRenderer::CreateMesh(std::span<const MeshSurfaceData> surfaces) {
         const std::size_t count = data.positions.size();
         const bool arraysAgree = count > 0 && (data.normals.empty() || data.normals.size() == count) &&
                                  (data.tangents.empty() || data.tangents.size() == count) &&
-                                 (data.uvs.empty() || data.uvs.size() == count);
+                                 (data.uvs.empty() || data.uvs.size() == count) &&
+                                 (data.colors.empty() || data.colors.size() == count) &&
+                                 (data.uv2s.empty() || data.uv2s.size() == count);
         const bool indicesFit =
             std::all_of(data.indices.begin(), data.indices.end(), [&](std::uint32_t i) { return i < count; });
         const std::size_t cornerCount = data.indices.empty() ? count : data.indices.size();
@@ -768,8 +834,14 @@ MeshId SceneRenderer::CreateMesh(std::span<const MeshSurfaceData> surfaces) {
             }
             arrays[RSE::ARRAY_TANGENT] = std::move(tangents);
         }
+        if (!data.colors.empty()) {
+            arrays[RSE::ARRAY_COLOR] = std::vector<Color>(data.colors.begin(), data.colors.end());
+        }
         if (!data.uvs.empty()) {
             arrays[RSE::ARRAY_TEX_UV] = std::vector<Math::Vec2>(data.uvs.begin(), data.uvs.end());
+        }
+        if (!data.uv2s.empty()) {
+            arrays[RSE::ARRAY_TEX_UV2] = std::vector<Math::Vec2>(data.uv2s.begin(), data.uv2s.end());
         }
         if (!data.indices.empty()) {
             arrays[RSE::ARRAY_INDEX] = std::vector<std::int32_t>(data.indices.begin(), data.indices.end());
@@ -781,6 +853,7 @@ MeshId SceneRenderer::CreateMesh(std::span<const MeshSurfaceData> surfaces) {
             d.meshes.MeshFree(mesh);
             return {};
         }
+        d.GetMaterialRid(data.material);
         surface.material = Core::Rid::FromUint64(data.material.value);
         const int surfacesBefore = d.meshes.MeshGetSurfaceCount(mesh);
         d.meshes.MeshAddSurface(mesh, surface);
@@ -829,6 +902,7 @@ void SceneRenderer::SetInstanceTransform(InstanceId instance, const Math::Mat4 &
 
 void SceneRenderer::SetInstanceMaterialOverride(InstanceId instance, MaterialId material) {
     if (Impl::Instance *stored = m_Impl->instances.Get(instance.value)) {
+        m_Impl->GetMaterialRid(material);
         stored->materialOverride = material;
     }
 }
@@ -982,7 +1056,7 @@ struct ShapePresenterAccess {
     }
 
     static MeshId Make(SceneRenderer &renderer, const Detail::ShapeMeshArrays &arrays) {
-        const MeshSurfaceData surface{arrays.positions, arrays.normals, {}, {}, arrays.indices, {}};
+        const MeshSurfaceData surface{arrays.positions, arrays.normals, {}, {}, arrays.indices, {}, {}, {}};
         return renderer.CreateMesh({&surface, 1});
     }
 
@@ -1120,6 +1194,8 @@ void SceneRenderer::Free(MaterialId id) {
     if (m_Impl->userMaterials.materials.erase(material) != 0) {
         m_Impl->materials.MaterialFree(material);
     }
+    // A BaseMaterial3D frees its server material as it goes.
+    m_Impl->baseMaterial3Ds.erase(material);
 }
 void SceneRenderer::Free(Texture2DId id) {
     const Core::Rid texture = Core::Rid::FromUint64(id.value);
