@@ -29,7 +29,7 @@ things wait for that end, with the owner at the computer: `programs.runic_editor
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
 **Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 6 below, the scene renderer (steps 1 to
-5 are done), part 4, the frame. Step 6 goes in six parts (provisional split:
+5 are done), part 5, the compositor and the viewport. Step 6 goes in six parts (provisional split:
 D120 made four, and D125 splits the scene renderer in three once its files were read; Open items), each read whole,
 built, checked on the three presets and committed on its own, as step 5 was:
 
@@ -69,10 +69,18 @@ built, checked on the three presets and committed on its own, as step 5 was:
    4. The frame: `renderer_scene_render_rd` whole and the rest of `render_forward_clustered` (`_render_scene` and
       `_pre_opaque_render`, `_render_shadow_pass`, the base uniform set and the SDFGI pass's, the material, UV2, SDF and
       heightfield passes, the render buffer data, the effects' entry points, the constructor),
-      `RenderSceneDataRD::update_ubo` (D117) and `best_fit_normal.glsl`. Phase
-      A's frame gives way; its environment becomes an environment of the storage, which `update_ubo` reads, and the
-      mesh storage counts the compositor storage's effects that need motion vectors; its directional lights and
-      shadows stand for the light storage until checkpoint 3, and its tonemapper for the tone mapper until checkpoint 5.
+      `RenderSceneDataRD::update_ubo` (D117) and `best_fit_normal.glsl`. **Done** (54f5c5b): Godot's RD scene
+      renderer (`render_scene`, the post process and tonemap, `render_buffers_create`, `init` with the project's
+      settings, the soft shadow filters and kernels, the filters, the panorama and UV2 bakes); the forward renderer's
+      `_render_scene` whole in Godot's order with each later module named in place, the render buffers' data, the best
+      fit normal and DFG textures, the base set with Godot's LTC tables written at build time (D134), the material, UV2,
+      SDFGI and heightfield passes; `update_ubo` whole; Godot's tonemapper brought forward from checkpoint 5 (D132); the
+      interface's 32 calls that are wholly a later module's go until it comes (D131); `ERR_FAIL_INDEX_MSG` (D133).
+      Phase A's frame is gone: the scene renderer keeps the targets' 3D buffers, the environment from its
+      `EnvironmentSpec` and the camera data until the viewport comes, and shows a target through its viewport texture
+      (D135); the cull's directional lights and their shadows stand for the light storage until checkpoint 3, and the
+      mesh storage reads the compositor storage's motion vector count. The first lit scene is unchanged (99.997%
+      within 8/255).
    5. `renderer_compositor` and `renderer_compositor_rd`, `renderer_viewport`.
    6. `scene/resources/material`: Godot's `Material`, `ShaderMaterial` and `BaseMaterial3D` with its shader generation,
       which slice 18's material editor edits.
@@ -161,7 +169,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) in progress in six parts: parts 1 to 3 done (the scene shader whole, on Godot's pipeline hash map; the scene renderer's interface and data, with Godot's environment, camera attributes and compositor storages; the forward renderer's geometry instances, pipelines compiled ahead, render lists and shadow passes, with Phase A's frame drawing through them), part 4 (the frame) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 6), f089b82 (2 of 6), 11b3941 (3 of 6) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) in progress in six parts: parts 1 to 4 done (the scene shader whole, on Godot's pipeline hash map; the scene renderer's interface and data, with Godot's environment, camera attributes and compositor storages; the forward renderer's geometry instances, pipelines compiled ahead, render lists and shadow passes; the frame: Godot's RD scene renderer, `_render_scene` and its passes, `update_ubo`, the tonemapper), part 5 (the compositor and the viewport) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 6), f089b82 (2 of 6), 11b3941 (3 of 6), 54f5c5b (4 of 6) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -477,6 +485,37 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 - **Godot's slip kept (P73):** `RenderSceneDataRD::update_ubo` writes the previous frame's per-view projections from
   this frame's `view_projection[v]` (`render_scene_data_rd.cpp`, line 298), where `prev_view_projection` is meant; it
   shows only with several views (XR, excluded) and is ported as is, with `update_ubo` whole in part 4.
+- **The interface's later-module calls go until their modules come (provisional, D131):** Godot's
+  `RendererSceneRender` declares 32 calls whose whole body, in `RendererSceneRenderRD` and the forward renderer, is a
+  later module's (SDFGI's update and pending regions and debug probe, the skies, the SSR half size, the SSAO and SSIL
+  quality, the SDFGI ray count and frames, fog volume and VoxelGI instances, the particle collider heightfield, GI's
+  half resolution, sub-surface scattering's quality and scale, the area light atlas bake). They leave the interface
+  until their modules come (checkpoints 3 to 6), named in place, as what calls them does. Empty overrides kept in the
+  interface are the other way (stand-ins, not a port); changing costs the 32 declarations, which each module adds back
+  anyway.
+- **Godot's tonemapper comes forward (provisional, D132):** part 4's plan kept Phase A's tonemapper until checkpoint
+  5; `_render_buffers_post_process_and_tonemap` calls Godot's `ToneMapper`, which needs no other effect, so it comes now
+  whole (`effects/tone_mapper.h`, `.cpp`): its four variants that are not multiview are baked, the multiview ones
+  disabled as Godot disables them without XR. Phase A's tonemapper for one more checkpoint is the other way (a
+  stand-in where the port can be whole); changing costs moving the files back to checkpoint 5.
+- **Godot's index check (provisional, D133):** `ERR_FAIL_INDEX_MSG` joins the error checks
+  (`RUNIC_ERR_FAIL_INDEX_MSG`), which the soft shadow filters' setters use. The check written out where it is used is
+  the other way; changing costs the macro's uses.
+- **Godot's LTC tables written at build time (provisional, D134):** `_update_render_base_uniform_set` uploads Godot's
+  two lookup tables of the area lights, which Godot's build writes into `ltc_lut.gen.h` with `make_ltc_lut.py`. The two
+  `.dds` files are copied unchanged (`Source/Storage/Ltc/`, their README the line of origin; Godot's `COPYRIGHT.txt`
+  names no other license for them), and `Bake/MakeLtcLut.cmake` writes the header when the module builds, as the
+  script does. A generated header committed (about 650 KB of text), Python at build time or the files read at run
+  time are the other ways; changing costs the CMake rule.
+- **The scene renderer stands for the viewport until part 5 (provisional, D135):** Godot's viewport keeps a render
+  target's 3D buffers and configures them, `render_camera` builds the camera data, and a viewport shows its render
+  target's texture (`render_target_get_texture`, whose view reads the alpha as one). Until `RendererViewport` comes
+  (part 5), `SceneRenderer` does those, with Godot's header on the lines that do (`renderer_viewport.cpp`,
+  `renderer_scene_cull.cpp`); the previous frame's camera is this frame's, and no viewport counts motion vectors. As in
+  Godot, the opaque pass clears the alpha to 0 behind the scene, so the first lit scene's test reads the image as
+  Godot's capture does (RGB8 for a target that is not transparent). The buffers kept in the forward renderer (Phase
+  A's place) are the other way, not Godot's; changing costs moving them back, and part 5 moves them into the viewport
+  anyway.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
@@ -492,6 +531,7 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 | The device and the graph whole (REN-6 checkpoint 1, step 3) | Phase A's device and graph: 3,907 lines from parts of Godot 4.7.2 | Godot 4.8's `rendering_device` (12,650 lines) and `rendering_device_graph` (3,853) ported whole: 18,278 lines with the public API and its forwards; 803 tests on debug, ci-gcc and ci-clang, the GPU and the validation layer required; the first lit scene 99.997% within 8/255 | the reference | Intel (Mesa), 28 December 2026 |
 | A scene shader's start, debug build (REN-6 checkpoint 1, step 6, part 1) | 0.8 s: Phase A's two variants per material, two materials | 3.2 s: Godot's eight base variants per material, three materials, on one thread (D124); the Renderer's debug tests 232 s for 227 tests (73 s for 215) | the base group compiled on its worker thread pool | NVIDIA, 29 December 2026 |
 | The first lit scene through Godot's render lists (REN-6 checkpoint 1, step 6, part 3) | 99.997% within 8/255 (Phase A's passes) | 99.997% within 8/255, largest difference 100/255; the Renderer's debug tests 256 s for 253 tests | the reference | NVIDIA, 29 December 2026 |
+| The first lit scene on Godot's frame (REN-6 checkpoint 1, step 6, part 4) | 99.997% within 8/255 (Godot's lists, Phase A's frame) | 99.997% within 8/255, largest difference 100/255; the Renderer's debug tests 304 s for 266 tests | the reference | NVIDIA, 30 December 2026 |
 | Culling, 10,000 and 50,000 instances | | | | |
 
 ## Hours
