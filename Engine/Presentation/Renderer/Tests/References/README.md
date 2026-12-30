@@ -8,6 +8,7 @@ with Godot's: 99% of the pixels must be within 8/255 on every channel (the owner
 | --- | --- | --- |
 | `first_lit_scene/` | A unit cube on a 10 m checkered plane, a sun with an orthogonal shadow, a perspective camera; the material is `lit.gdshader` on both sides | `SceneRenderer.MatchesGodotsImageOfTheFirstLitScene` |
 | `standard_materials/` | No image (REN-6 checkpoint 1, step 6, part 6): 52 configurations of StandardMaterial3D and ORMMaterial3D (`configurations.txt`) and a ShaderMaterial of `groups.gdshader`; the test sets the same values and compares the text | `MaterialResources.StandardMaterialsWriteGodotsShaders`, `MaterialResources.AShaderMaterialListsItsParametersAsGodotDoes` |
+| `textures/` | REN-6 checkpoint 1's texture scene (step 7): each of Godot's 49 image formats on an unshaded quad (its color and alpha through its sRGB and linear views), a texture with mipmaps (levels 0 to 3), a 2D array, a cube map, a cube map array and a 3D texture; the images' bytes are in `textures.bin` | `ReferenceScenes.TexturesMatchGodotsImage` |
 
 Each folder holds:
 - `project.godot`, the settings the scene depends on (no anti-aliasing);
@@ -27,11 +28,18 @@ DISPLAY=<an X display> VK_DRIVER_FILES=<Mesa's lvp_icd.json> <Godot_v4.8-stable_
     --path . --script render.gd --rendering-driver vulkan --resolution 64x64 --windowed
 ```
 
+`textures/` holds `project.godot`, `render.gd`, the shaders that show each texture (`show_*.gdshader`) and the outputs,
+with `textures.bin`: every image's bytes as Godot holds them, mipmaps included, which the test uploads unchanged. The
+compressed images are Godot's compressors' output, on the CPU (`compress_with_gpu` is off); the formats no compressor
+writes take the blocks of a format of the same block size. Its viewport is 960x540, the size the script below takes as
+its third argument.
+
 To render a scene again (after changing it, or for a new Godot version):
 
 ```sh
 GODOT=<Godot_v4.8-stable_linux.x86_64> DISPLAY=<an X display, e.g. an Xvfb> \
 VK_DRIVER_FILES=<Mesa's lvp_icd.json> ./render_reference.sh first_lit_scene first_lit_scene/reference.png
+    # the texture scene: ./render_reference.sh textures textures/reference.png 960x540
 ```
 
 The references here were rendered on lavapipe (Mesa's CPU Vulkan driver), so they do not depend on a GPU vendor. Godot's

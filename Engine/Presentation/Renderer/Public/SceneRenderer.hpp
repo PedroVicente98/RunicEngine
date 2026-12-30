@@ -57,6 +57,13 @@ class SceneRenderer {
     // Godot's texture_2d_create: any image format; one the device cannot sample is converted (or decompressed) the
     // way Godot's texture storage converts it. None when the storage refuses the image.
     Texture2DId CreateTexture2D(const Core::Image &image);
+    // Godot's texture_2d_layered_create: one image per layer (a 2D array's layers, a cube map's faces, an array of cube
+    // maps' faces), all of one size, format and mipmaps. None when the storage refuses them.
+    TextureLayeredId CreateTextureLayered(std::span<const Core::Image> layers, TextureLayeredType type);
+    // Godot's texture_3d_create: depth slices of width x height in format; with mipmaps, each level's slices follow the
+    // level before's, as Godot's Image::validate_3d_image wants them. None when the storage refuses them.
+    Texture3DId CreateTexture3D(Core::ImageFormat format, int width, int height, int depth, bool mipmaps,
+                                std::span<const Core::Image> data);
     // Fails (none) for a surface whose arrays disagree in length or whose indices go past them.
     MeshId CreateMesh(std::span<const MeshSurfaceData> surfaces);
     Math::AABB GetMeshAABB(MeshId mesh) const;
@@ -129,6 +136,8 @@ class SceneRenderer {
     void Free(MaterialShaderId id);
     void Free(MaterialId id);
     void Free(Texture2DId id);
+    void Free(TextureLayeredId id);
+    void Free(Texture3DId id);
     void Free(MeshId id);
     void Free(InstanceId id);
     void Free(LightId id);

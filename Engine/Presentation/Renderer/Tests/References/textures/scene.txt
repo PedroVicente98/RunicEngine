@@ -1,0 +1,218 @@
+# Written by render.gd (Godot 4.8) with reference.png and textures.bin; read by Tests/ReferenceSceneTests.cpp.
+viewport 960 540
+environment background 0.20000000298023224 0.20000000298023224 0.20000000298023224 ambient 0 0 0 ambient_energy 1 tonemap linear exposure 1 white 1
+mesh quad
+positions 4 0.44999998807907104 -0.44999998807907104 0 -0.44999998807907104 -0.44999998807907104 0 0.44999998807907104 0.44999998807907104 0 -0.44999998807907104 0.44999998807907104 0
+normals 4 -1.5259254723787308e-05 -1.5259254723787308e-05 1 -1.5259254723787308e-05 -1.5259254723787308e-05 1 -1.5259254723787308e-05 -1.5259254723787308e-05 1 -1.5259254723787308e-05 -1.5259254723787308e-05 1
+tangents 4 1 0 -1.5259021893143654e-05 1 1 0 -1.5259021893143654e-05 1 1 0 -1.5259021893143654e-05 1 1 0 -1.5259021893143654e-05 1
+uvs 4 1 1 0 1 1 0 0 0
+indices 6 0 1 2 1 3 2
+texture L8 kind 2d format 0 L8 size 24 24 1 mipmaps 0 images 1 0 576
+instance L8 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -4.5 2.5 0
+parameter tex_srgb texture L8
+parameter tex_linear texture L8
+texture LA8 kind 2d format 1 LA8 size 24 24 1 mipmaps 0 images 1 576 1152
+instance LA8 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -3.5 2.5 0
+parameter tex_srgb texture LA8
+parameter tex_linear texture LA8
+texture R8 kind 2d format 2 R8 size 24 24 1 mipmaps 0 images 1 1728 576
+instance R8 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -2.5 2.5 0
+parameter tex_srgb texture R8
+parameter tex_linear texture R8
+texture RG8 kind 2d format 3 RG8 size 24 24 1 mipmaps 0 images 1 2304 1152
+instance RG8 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -1.5 2.5 0
+parameter tex_srgb texture RG8
+parameter tex_linear texture RG8
+texture RGB8 kind 2d format 4 RGB8 size 24 24 1 mipmaps 0 images 1 3456 1728
+instance RGB8 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -0.5 2.5 0
+parameter tex_srgb texture RGB8
+parameter tex_linear texture RGB8
+texture RGBA8 kind 2d format 5 RGBA8 size 24 24 1 mipmaps 0 images 1 5184 2304
+instance RGBA8 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 0.5 2.5 0
+parameter tex_srgb texture RGBA8
+parameter tex_linear texture RGBA8
+texture RGBA4444 kind 2d format 6 RGBA4444 size 24 24 1 mipmaps 0 images 1 7488 1152
+instance RGBA4444 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 1.5 2.5 0
+parameter tex_srgb texture RGBA4444
+parameter tex_linear texture RGBA4444
+texture RGB565 kind 2d format 7 RGB565 size 24 24 1 mipmaps 0 images 1 8640 1152
+instance RGB565 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 2.5 2.5 0
+parameter tex_srgb texture RGB565
+parameter tex_linear texture RGB565
+texture RF kind 2d format 8 RF size 24 24 1 mipmaps 0 images 1 9792 2304
+instance RF shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 3.5 2.5 0
+parameter tex_srgb texture RF
+parameter tex_linear texture RF
+texture RGF kind 2d format 9 RGF size 24 24 1 mipmaps 0 images 1 12096 4608
+instance RGF shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 4.5 2.5 0
+parameter tex_srgb texture RGF
+parameter tex_linear texture RGF
+texture RGBF kind 2d format 10 RGBF size 24 24 1 mipmaps 0 images 1 16704 6912
+instance RGBF shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -4.5 1.5 0
+parameter tex_srgb texture RGBF
+parameter tex_linear texture RGBF
+texture RGBAF kind 2d format 11 RGBAF size 24 24 1 mipmaps 0 images 1 23616 9216
+instance RGBAF shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -3.5 1.5 0
+parameter tex_srgb texture RGBAF
+parameter tex_linear texture RGBAF
+texture RH kind 2d format 12 RH size 24 24 1 mipmaps 0 images 1 32832 1152
+instance RH shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -2.5 1.5 0
+parameter tex_srgb texture RH
+parameter tex_linear texture RH
+texture RGH kind 2d format 13 RGH size 24 24 1 mipmaps 0 images 1 33984 2304
+instance RGH shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -1.5 1.5 0
+parameter tex_srgb texture RGH
+parameter tex_linear texture RGH
+texture RGBH kind 2d format 14 RGBH size 24 24 1 mipmaps 0 images 1 36288 3456
+instance RGBH shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -0.5 1.5 0
+parameter tex_srgb texture RGBH
+parameter tex_linear texture RGBH
+texture RGBAH kind 2d format 15 RGBAH size 24 24 1 mipmaps 0 images 1 39744 4608
+instance RGBAH shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 0.5 1.5 0
+parameter tex_srgb texture RGBAH
+parameter tex_linear texture RGBAH
+texture RGBE9995 kind 2d format 16 RGBE9995 size 24 24 1 mipmaps 0 images 1 44352 2304
+instance RGBE9995 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 1.5 1.5 0
+parameter tex_srgb texture RGBE9995
+parameter tex_linear texture RGBE9995
+texture DXT1 kind 2d format 17 DXT1 size 24 24 1 mipmaps 0 images 1 46656 288
+instance DXT1 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 2.5 1.5 0
+parameter tex_srgb texture DXT1
+parameter tex_linear texture DXT1
+texture DXT3 kind 2d format 18 DXT3 size 24 24 1 mipmaps 0 images 1 46944 576
+instance DXT3 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 3.5 1.5 0
+parameter tex_srgb texture DXT3
+parameter tex_linear texture DXT3
+texture DXT5 kind 2d format 19 DXT5 size 24 24 1 mipmaps 0 images 1 47520 576
+instance DXT5 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 4.5 1.5 0
+parameter tex_srgb texture DXT5
+parameter tex_linear texture DXT5
+texture RGTC_R kind 2d format 20 RGTC_R size 24 24 1 mipmaps 0 images 1 48096 288
+instance RGTC_R shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -4.5 0.5 0
+parameter tex_srgb texture RGTC_R
+parameter tex_linear texture RGTC_R
+texture RGTC_RG kind 2d format 21 RGTC_RG size 24 24 1 mipmaps 0 images 1 48384 576
+instance RGTC_RG shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -3.5 0.5 0
+parameter tex_srgb texture RGTC_RG
+parameter tex_linear texture RGTC_RG
+texture BPTC_RGBA kind 2d format 22 BPTC_RGBA size 24 24 1 mipmaps 0 images 1 48960 576
+instance BPTC_RGBA shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -2.5 0.5 0
+parameter tex_srgb texture BPTC_RGBA
+parameter tex_linear texture BPTC_RGBA
+texture BPTC_RGBF kind 2d format 23 BPTC_RGBF size 24 24 1 mipmaps 0 images 1 49536 576
+instance BPTC_RGBF shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -1.5 0.5 0
+parameter tex_srgb texture BPTC_RGBF
+parameter tex_linear texture BPTC_RGBF
+texture BPTC_RGBFU kind 2d format 24 BPTC_RGBFU size 24 24 1 mipmaps 0 images 1 50112 576
+instance BPTC_RGBFU shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -0.5 0.5 0
+parameter tex_srgb texture BPTC_RGBFU
+parameter tex_linear texture BPTC_RGBFU
+texture ETC kind 2d format 25 ETC size 24 24 1 mipmaps 0 images 1 50688 288
+instance ETC shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 0.5 0.5 0
+parameter tex_srgb texture ETC
+parameter tex_linear texture ETC
+texture ETC2_R11 kind 2d format 26 ETC2_R11 size 24 24 1 mipmaps 0 images 1 50976 288
+instance ETC2_R11 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 1.5 0.5 0
+parameter tex_srgb texture ETC2_R11
+parameter tex_linear texture ETC2_R11
+texture ETC2_R11S kind 2d format 27 ETC2_R11S size 24 24 1 mipmaps 0 images 1 51264 288
+instance ETC2_R11S shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 2.5 0.5 0
+parameter tex_srgb texture ETC2_R11S
+parameter tex_linear texture ETC2_R11S
+texture ETC2_RG11 kind 2d format 28 ETC2_RG11 size 24 24 1 mipmaps 0 images 1 51552 576
+instance ETC2_RG11 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 3.5 0.5 0
+parameter tex_srgb texture ETC2_RG11
+parameter tex_linear texture ETC2_RG11
+texture ETC2_RG11S kind 2d format 29 ETC2_RG11S size 24 24 1 mipmaps 0 images 1 52128 576
+instance ETC2_RG11S shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 4.5 0.5 0
+parameter tex_srgb texture ETC2_RG11S
+parameter tex_linear texture ETC2_RG11S
+texture ETC2_RGB8 kind 2d format 30 ETC2_RGB8 size 24 24 1 mipmaps 0 images 1 52704 288
+instance ETC2_RGB8 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -4.5 -0.5 0
+parameter tex_srgb texture ETC2_RGB8
+parameter tex_linear texture ETC2_RGB8
+texture ETC2_RGBA8 kind 2d format 31 ETC2_RGBA8 size 24 24 1 mipmaps 0 images 1 52992 576
+instance ETC2_RGBA8 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -3.5 -0.5 0
+parameter tex_srgb texture ETC2_RGBA8
+parameter tex_linear texture ETC2_RGBA8
+texture ETC2_RGB8A1 kind 2d format 32 ETC2_RGB8A1 size 24 24 1 mipmaps 0 images 1 53568 288
+instance ETC2_RGB8A1 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -2.5 -0.5 0
+parameter tex_srgb texture ETC2_RGB8A1
+parameter tex_linear texture ETC2_RGB8A1
+texture ETC2_RA_AS_RG kind 2d format 33 ETC2_RA_AS_RG size 24 24 1 mipmaps 0 images 1 53856 576
+instance ETC2_RA_AS_RG shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -1.5 -0.5 0
+parameter tex_srgb texture ETC2_RA_AS_RG
+parameter tex_linear texture ETC2_RA_AS_RG
+texture DXT5_RA_AS_RG kind 2d format 34 DXT5_RA_AS_RG size 24 24 1 mipmaps 0 images 1 54432 576
+instance DXT5_RA_AS_RG shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -0.5 -0.5 0
+parameter tex_srgb texture DXT5_RA_AS_RG
+parameter tex_linear texture DXT5_RA_AS_RG
+texture ASTC_4x4 kind 2d format 35 ASTC_4x4 size 24 24 1 mipmaps 0 images 1 55008 576
+instance ASTC_4x4 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 0.5 -0.5 0
+parameter tex_srgb texture ASTC_4x4
+parameter tex_linear texture ASTC_4x4
+texture ASTC_4x4_HDR kind 2d format 36 ASTC_4x4_HDR size 24 24 1 mipmaps 0 images 1 55584 576
+instance ASTC_4x4_HDR shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 1.5 -0.5 0
+parameter tex_srgb texture ASTC_4x4_HDR
+parameter tex_linear texture ASTC_4x4_HDR
+texture ASTC_8x8 kind 2d format 37 ASTC_8x8 size 24 24 1 mipmaps 0 images 1 56160 144
+instance ASTC_8x8 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 2.5 -0.5 0
+parameter tex_srgb texture ASTC_8x8
+parameter tex_linear texture ASTC_8x8
+texture ASTC_8x8_HDR kind 2d format 38 ASTC_8x8_HDR size 24 24 1 mipmaps 0 images 1 56304 144
+instance ASTC_8x8_HDR shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 3.5 -0.5 0
+parameter tex_srgb texture ASTC_8x8_HDR
+parameter tex_linear texture ASTC_8x8_HDR
+texture R16 kind 2d format 39 R16 size 24 24 1 mipmaps 0 images 1 56448 1152
+instance R16 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 4.5 -0.5 0
+parameter tex_srgb texture R16
+parameter tex_linear texture R16
+texture RG16 kind 2d format 40 RG16 size 24 24 1 mipmaps 0 images 1 57600 2304
+instance RG16 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -4.5 -1.5 0
+parameter tex_srgb texture RG16
+parameter tex_linear texture RG16
+texture RGB16 kind 2d format 41 RGB16 size 24 24 1 mipmaps 0 images 1 59904 3456
+instance RGB16 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -3.5 -1.5 0
+parameter tex_srgb texture RGB16
+parameter tex_linear texture RGB16
+texture RGBA16 kind 2d format 42 RGBA16 size 24 24 1 mipmaps 0 images 1 63360 4608
+instance RGBA16 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 -2.5 -1.5 0
+parameter tex_srgb texture RGBA16
+parameter tex_linear texture RGBA16
+texture R16I kind 2d format 43 R16I size 24 24 1 mipmaps 0 images 1 67968 1152
+instance R16I shader show_int.gdshader transform 1 0 0 0 1 0 0 0 1 -1.5 -1.5 0
+parameter tex_int texture R16I
+texture RG16I kind 2d format 44 RG16I size 24 24 1 mipmaps 0 images 1 69120 2304
+instance RG16I shader show_int.gdshader transform 1 0 0 0 1 0 0 0 1 -0.5 -1.5 0
+parameter tex_int texture RG16I
+texture RGB16I kind 2d format 45 RGB16I size 24 24 1 mipmaps 0 images 1 71424 3456
+instance RGB16I shader show_int.gdshader transform 1 0 0 0 1 0 0 0 1 0.5 -1.5 0
+parameter tex_int texture RGB16I
+texture RGBA16I kind 2d format 46 RGBA16I size 24 24 1 mipmaps 0 images 1 74880 4608
+instance RGBA16I shader show_int.gdshader transform 1 0 0 0 1 0 0 0 1 1.5 -1.5 0
+parameter tex_int texture RGBA16I
+texture ASTC_6x6 kind 2d format 47 ASTC_6x6 size 24 24 1 mipmaps 0 images 1 79488 256
+instance ASTC_6x6 shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 2.5 -1.5 0
+parameter tex_srgb texture ASTC_6x6
+parameter tex_linear texture ASTC_6x6
+texture ASTC_6x6_HDR kind 2d format 48 ASTC_6x6_HDR size 24 24 1 mipmaps 0 images 1 79744 256
+instance ASTC_6x6_HDR shader show_color.gdshader transform 1 0 0 0 1 0 0 0 1 3.5 -1.5 0
+parameter tex_srgb texture ASTC_6x6_HDR
+parameter tex_linear texture ASTC_6x6_HDR
+texture mipmaps kind 2d format 5 RGBA8 size 64 64 1 mipmaps 1 images 1 80000 21844
+instance mipmaps shader show_mipmaps.gdshader transform 1 0 0 0 1 0 0 0 1 4.5 -1.5 0
+parameter tex texture mipmaps
+parameter scale_base float 1.221562966378283
+texture array kind array format 5 RGBA8 size 16 16 3 mipmaps 0 images 3 101844 1024 102868 1024 103892 1024
+instance array shader show_array.gdshader transform 1 0 0 0 1 0 0 0 1 -4.5 -2.5 0
+parameter tex texture array
+texture cube kind cube format 5 RGBA8 size 8 8 6 mipmaps 0 images 6 104916 256 105172 256 105428 256 105684 256 105940 256 106196 256
+instance cube shader show_cube.gdshader transform 1 0 0 0 1 0 0 0 1 -3.5 -2.5 0
+parameter tex texture cube
+texture cube_array kind cube_array format 5 RGBA8 size 8 8 12 mipmaps 0 images 12 106452 256 106708 256 106964 256 107220 256 107476 256 107732 256 107988 256 108244 256 108500 256 108756 256 109012 256 109268 256
+instance cube_array shader show_cube_array.gdshader transform 1 0 0 0 1 0 0 0 1 -2.5 -2.5 0
+parameter tex texture cube_array
+texture volume kind 3d format 5 RGBA8 size 8 8 4 mipmaps 0 images 4 109524 256 109780 256 110036 256 110292 256
+instance volume shader show_3d.gdshader transform 1 0 0 0 1 0 0 0 1 -1.5 -2.5 0
+parameter tex texture volume
+camera perspective fov 30 near 0.05000000074505806 far 100 transform 1 0 0 0 1 0 0 0 1 0 0 11.600000381469727

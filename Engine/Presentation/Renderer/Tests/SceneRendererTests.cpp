@@ -5,6 +5,9 @@
 
 #include "Color.hpp"
 #include "GpuTestSupport.hpp"
+#include "Image.hpp"
+#include "Log.hpp"
+#include "ReferenceScene.hpp"
 #include "RenderDevice.hpp"
 #include "SceneRenderer.hpp"
 
@@ -18,8 +21,10 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace Runic;
@@ -28,37 +33,37 @@ using namespace Runic::Renderer::Testing;
 
 namespace {
 
-const std::filesystem::path kSceneDir =
-    std::filesystem::path(RUNIC_RENDERER_TEST_REFERENCES_DIR) / "first_lit_scene";
+const std::filesystem::path kSceneDir = ReferenceDir("first_lit_scene");
 
-constexpr double kRequiredMatch = 0.99;   // the owner's tolerance: 99% of the pixels...
-constexpr int kChannelTolerance = 8;      // ...within 8/255 on every channel
-constexpr std::size_t kRgba = 4;
-constexpr std::size_t kAlpha = 3; // the alpha's byte in an RGBA8 pixel
+// The lines logged while it lives (installed as the log's sink; the renderer's workers may log too).
+class CapturedLog {
+  public:
+    CapturedLog() { Core::SetLogSink(&CapturedLog::Sink, this); }
+    ~CapturedLog() { Core::SetLogSink(nullptr, nullptr); }
+    CapturedLog(const CapturedLog &) = delete;
+    CapturedLog &operator=(const CapturedLog &) = delete;
 
-std::string ReadText(const std::filesystem::path &path) {
-    std::ifstream file(path, std::ios::binary);
-    std::stringstream text;
-    text << file.rdbuf();
-    return text.str();
-}
+    bool Contains(std::string_view text) {
+        std::scoped_lock lock(m_Mutex);
+        return std::any_of(m_Lines.begin(), m_Lines.end(),
+                           [&](const std::string &line) { return line.find(text) != std::string::npos; });
+    }
 
-std::vector<std::byte> ReadBytes(const std::filesystem::path &path) {
-    const std::string text = ReadText(path);
-    std::vector<std::byte> bytes(text.size());
-    std::memcpy(bytes.data(), text.data(), text.size());
-    return bytes;
-}
+  private:
+    static void Sink(const Core::LogRecord &record, void *user) {
+        auto &log = *static_cast<CapturedLog *>(user);
+        std::scoped_lock lock(log.m_Mutex);
+        log.m_Lines.emplace_back(record.message);
+    }
+    std::mutex m_Mutex;
+    std::vector<std::string> m_Lines;
+};
 
 // scene.txt, as render.gd writes it: one record per line, a keyword, then named fields.
 struct SceneFile {
-    struct Mesh {
+    struct Mesh : ReferenceMesh {
         std::string material;
         Math::Mat4 transform{1.0f};
-        std::vector<Math::Vec3> positions, normals;
-        std::vector<Math::Vec4> tangents;
-        std::vector<Math::Vec2> uvs;
-        std::vector<std::uint32_t> indices;
     };
     struct Material {
         Color albedo{1.0f, 1.0f, 1.0f, 1.0f}; // a source_color uniform takes Godot's Color
@@ -76,30 +81,6 @@ struct SceneFile {
     CameraSpec camera;
 };
 
-template <class T> T Read(std::istringstream &in) {
-    T value{};
-    in >> value;
-    return value;
-}
-
-Math::Vec3 ReadVec3(std::istringstream &in) {
-    const float x = Read<float>(in), y = Read<float>(in), z = Read<float>(in);
-    return {x, y, z};
-}
-
-// Godot's Transform3D as render.gd writes it: the basis columns, then the origin.
-Math::Mat4 ReadTransform(std::istringstream &in) {
-    Math::Mat4 m(1.0f);
-    for (int column = 0; column < 4; column++) {
-        m[column] = Math::Vec4(ReadVec3(in), column == 3 ? 1.0f : 0.0f);
-    }
-    return m;
-}
-
-void Expect(std::istringstream &in, const char *word) {
-    EXPECT_EQ(Read<std::string>(in), word);
-}
-
 SceneFile LoadScene() {
     SceneFile scene;
     std::istringstream lines(ReadText(kSceneDir / "scene.txt"));
@@ -111,18 +92,7 @@ SceneFile LoadScene() {
         if (kind == "viewport") {
             scene.viewport = {Read<std::uint32_t>(in), Read<std::uint32_t>(in)};
         } else if (kind == "environment") {
-            Expect(in, "background");
-            scene.environment.backgroundColor = ReadVec3(in);
-            Expect(in, "ambient");
-            scene.environment.ambientColor = ReadVec3(in);
-            Expect(in, "ambient_energy");
-            scene.environment.ambientEnergy = Read<float>(in);
-            Expect(in, "tonemap");
-            EXPECT_EQ(Read<std::string>(in), "linear");
-            Expect(in, "exposure");
-            scene.environment.exposure = Read<float>(in);
-            Expect(in, "white");
-            scene.environment.white = Read<float>(in);
+            scene.environment = ReadEnvironment(in);
         } else if (kind == "texture") {
             Read<std::string>(in);
             scene.checkerSize = {Read<std::uint32_t>(in), Read<std::uint32_t>(in)};
@@ -147,27 +117,8 @@ SceneFile LoadScene() {
             mesh->material = Read<std::string>(in);
             Expect(in, "transform");
             mesh->transform = ReadTransform(in);
-        } else if (kind == "positions" || kind == "normals") {
-            auto &values = kind == "positions" ? mesh->positions : mesh->normals;
-            values.resize(Read<std::size_t>(in));
-            for (Math::Vec3 &v : values) {
-                v = ReadVec3(in);
-            }
-        } else if (kind == "tangents") {
-            mesh->tangents.resize(Read<std::size_t>(in));
-            for (Math::Vec4 &v : mesh->tangents) {
-                v = Math::Vec4{ReadVec3(in), Read<float>(in)}; // braces: read in order
-            }
-        } else if (kind == "uvs") {
-            mesh->uvs.resize(Read<std::size_t>(in));
-            for (Math::Vec2 &v : mesh->uvs) {
-                v = {Read<float>(in), Read<float>(in)};
-            }
-        } else if (kind == "indices") {
-            mesh->indices.resize(Read<std::size_t>(in));
-            for (std::uint32_t &i : mesh->indices) {
-                i = Read<std::uint32_t>(in);
-            }
+        } else if (mesh != nullptr && ReadMeshArray(kind, in, *mesh)) {
+            // one of the last mesh's arrays
         } else if (kind == "light") {
             Expect(in, "directional");
             Expect(in, "color");
@@ -190,15 +141,7 @@ SceneFile LoadScene() {
             Expect(in, "transform");
             scene.lightTransform = ReadTransform(in);
         } else if (kind == "camera") {
-            Expect(in, "perspective");
-            Expect(in, "fov");
-            scene.camera.fovDegrees = Read<float>(in);
-            Expect(in, "near");
-            scene.camera.zNear = Read<float>(in);
-            Expect(in, "far");
-            scene.camera.zFar = Read<float>(in);
-            Expect(in, "transform");
-            scene.camera.transform = ReadTransform(in);
+            scene.camera = ReadCamera(in);
         }
     }
     return scene;
@@ -231,8 +174,7 @@ BuiltScene Build(SceneRenderer &renderer, const SceneFile &scene) {
         materials[name] = material;
     }
     for (const SceneFile::Mesh &mesh : scene.meshes) {
-        const MeshSurfaceData surface{mesh.positions, mesh.normals, mesh.tangents,
-                                      mesh.uvs,       mesh.indices, materials.at(mesh.material)};
+        const MeshSurfaceData surface = mesh.Surface(materials.at(mesh.material));
         const MeshId id = renderer.CreateMesh({&surface, 1});
         EXPECT_TRUE(id);
         built.instances.push_back(renderer.CreateInstance(id, mesh.transform));
@@ -241,43 +183,6 @@ BuiltScene Build(SceneRenderer &renderer, const SceneFile &scene) {
     renderer.SetEnvironment(scene.environment);
     built.target = renderer.CreateRenderTarget(scene.viewport);
     return built;
-}
-
-// The share of pixels within the tolerance, and the image of the differences for a failure.
-double MatchShare(const std::vector<std::byte> &image, const std::vector<std::byte> &reference,
-                  int &largestDifference) {
-    std::size_t matching = 0;
-    largestDifference = 0;
-    const std::size_t pixels = reference.size() / kRgba;
-    for (std::size_t p = 0; p < pixels; p++) {
-        int difference = 0;
-        for (std::size_t c = 0; c < kRgba; c++) {
-            difference = std::max(difference, std::abs(std::to_integer<int>(image[p * kRgba + c]) -
-                                                       std::to_integer<int>(reference[p * kRgba + c])));
-        }
-        largestDifference = std::max(largestDifference, difference);
-        matching += difference <= kChannelTolerance ? 1 : 0;
-    }
-    return static_cast<double>(matching) / static_cast<double>(pixels);
-}
-
-// The target's pixels as Godot's capture reads them: texture_2d_get converts the image of a viewport that is not
-// transparent to its RGB8 format, dropping the alpha its color buffer holds (the opaque pass clears it to 0 behind the
-// scene, as Godot's does), and render.gd converts the image back to RGBA8, with an opaque alpha.
-std::vector<std::byte> AsGodotsViewportImage(std::vector<std::byte> pixels) {
-    for (std::size_t p = 0; p < pixels.size() / kRgba; p++) {
-        pixels[p * kRgba + kAlpha] = std::byte{0xFF};
-    }
-    return pixels;
-}
-
-// Writes the rendered image beside the test binary as a PPM, so a failure can be looked at.
-void SaveForInspection(const std::vector<std::byte> &image, Extent size) {
-    std::ofstream file("first_lit_scene_runic.ppm", std::ios::binary);
-    file << "P6\n" << size.width << " " << size.height << "\n255\n";
-    for (std::size_t p = 0; p < image.size() / kRgba; p++) {
-        file.write(reinterpret_cast<const char *>(&image[p * kRgba]), 3);
-    }
 }
 
 } // namespace
@@ -296,21 +201,7 @@ TEST(SceneRenderer, MatchesGodotsImageOfTheFirstLitScene) {
     renderer.Value()->Render(built.target, scene.camera);
     const std::vector<std::byte> image =
         AsGodotsViewportImage(TextureBytes(*test.device, renderer.Value()->GetRenderTargetTexture(built.target)));
-    const std::vector<std::byte> reference = ReadBytes(kSceneDir / "reference.rgba");
-    ASSERT_EQ(image.size(), reference.size());
-
-    int largest = 0;
-    const double share = MatchShare(image, reference, largest);
-    // The measurement (REN-14 on): the share within the tolerance and the largest difference, in the test's output.
-    RecordProperty("share_within_tolerance", std::to_string(share));
-    RecordProperty("largest_difference", largest);
-    std::printf("RUNIC: first lit scene against Godot's image: %.3f%% of the pixels within %d/255, largest %d/255\n",
-                share * 100.0, kChannelTolerance, largest);
-    if (share < kRequiredMatch) {
-        SaveForInspection(image, scene.viewport);
-    }
-    EXPECT_GE(share, kRequiredMatch) << "largest difference " << largest << "/255; the image is in "
-                                     << "first_lit_scene_runic.ppm";
+    ExpectMatchesGodot("first_lit_scene", image, scene.viewport);
 
     const RenderStats &stats = renderer.Value()->LastRenderStats();
     EXPECT_EQ(stats.visibleInstances, 2u);
@@ -496,4 +387,29 @@ TEST(SceneRenderer, TheTonemapperScalesTheSceneByTheExposure) {
     EXPECT_NEAR(std::to_integer<int>(pixels[1]), exposed(0.25f), 1);
     EXPECT_NEAR(std::to_integer<int>(pixels[2]), 255, 1);
     ExpectValidationClean(*test.device);
+}
+
+TEST(SceneRenderer, ATextureTheStorageRefusesLeavesNoRidBehind) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    constexpr std::uint32_t kSide = 4;
+    Core::Result<Core::Image> face = Core::Image::FromData(kSide, kSide, false, Core::ImageFormat::Rgba8,
+                                                           std::vector<std::uint8_t>(kSide * kSide * kRgba, 0x80));
+    ASSERT_TRUE(face);
+    const std::vector<Core::Image> fiveFaces(5, face.Value());
+    CapturedLog log;
+    {
+        auto renderer = SceneRenderer::Create(*test.device);
+        ASSERT_TRUE(renderer) << renderer.GetError().message;
+        // Godot's texture storage wants a cube map's six faces and each slice of a 3D texture: it refuses both, and
+        // the RIDs it was given stay uninitialized, which the facade gives a placeholder to free them.
+        EXPECT_FALSE(renderer.Value()->CreateTextureLayered(fiveFaces, TextureLayeredType::Cubemap));
+        EXPECT_FALSE(
+            renderer.Value()->CreateTexture3D(Core::ImageFormat::Rgba8, kSide, kSide, 2, false, {&face.Value(), 1}));
+        // What it accepts is made, and freed with the renderer.
+        EXPECT_TRUE(renderer.Value()->CreateTextureLayered({fiveFaces.data(), 1}, TextureLayeredType::Array2D));
+        ExpectValidationClean(*test.device);
+    }
+    // The renderer is gone, its texture storage with it, and no RID was left allocated.
+    EXPECT_FALSE(log.Contains("leaked at exit"));
 }

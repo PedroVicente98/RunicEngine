@@ -152,6 +152,32 @@ std::uint64_t CapsuleKey(Math::Vec3 size) {
            std::bit_cast<std::uint32_t>(size.y);
 }
 
+// Whether the storage made the texture its initializer was given. When it refused (an image it could not convert or
+// decompress, data of the wrong size), the RID stays allocated and uninitialized, which the RID owner can neither free
+// nor reuse: Godot's RenderingServer leaves it so, and reports it leaked at exit. A placeholder of the same type takes
+// the RID here, so that it can be freed.
+template <class Placeholder>
+bool MadeOrFreed(Detail::TextureStorage &textures, Core::Rid texture, Placeholder placeholder) {
+    if (textures.TextureGetRdTexture(texture)) {
+        return true;
+    }
+    placeholder();
+    textures.TextureFree(texture);
+    return false;
+}
+
+RSE::TextureLayeredType ToLayeredType(TextureLayeredType type) {
+    switch (type) {
+    case TextureLayeredType::Array2D:
+        return RSE::TEXTURE_LAYERED_2D_ARRAY;
+    case TextureLayeredType::Cubemap:
+        return RSE::TEXTURE_LAYERED_CUBEMAP;
+    case TextureLayeredType::CubemapArray:
+        return RSE::TEXTURE_LAYERED_CUBEMAP_ARRAY;
+    }
+    return RSE::TEXTURE_LAYERED_2D_ARRAY;
+}
+
 } // namespace
 
 struct SceneRenderer::Impl {
@@ -231,8 +257,10 @@ struct SceneRenderer::Impl {
                 viewport.Free(viewportRid);
                 cameras.Free(camera);
             }
-            for (const Core::Rid &texture : textures2d) {
-                storage.Free(texture);
+            for (const auto *textures : {&textures2d, &texturesLayered, &textures3d}) {
+                for (const Core::Rid &texture : *textures) {
+                    storage.Free(texture);
+                }
             }
         }
         UserResources(const UserResources &) = delete;
@@ -242,6 +270,8 @@ struct SceneRenderer::Impl {
         Detail::RendererViewport &viewport;
         CameraOwner &cameras;
         std::unordered_set<Core::Rid, Core::RidHash> textures2d;
+        std::unordered_set<Core::Rid, Core::RidHash> texturesLayered;
+        std::unordered_set<Core::Rid, Core::RidHash> textures3d;
         std::unordered_map<Core::Rid, Core::Rid, Core::RidHash> viewports; // each with its camera
     };
 
@@ -663,14 +693,42 @@ Texture2DId SceneRenderer::CreateTexture2D(const ImageData &image) {
 }
 
 Texture2DId SceneRenderer::CreateTexture2D(const Core::Image &image) {
+    Impl &d = *m_Impl;
     // Godot's RenderingServer texture_2d_create: allocate, then initialize; none when the storage refused the image.
-    const Core::Rid texture = m_Impl->textures.TextureAllocate();
-    m_Impl->textures.Texture2dInitialize(texture, image);
-    if (!m_Impl->textures.TextureGetRdTexture(texture)) {
+    const Core::Rid texture = d.textures.TextureAllocate();
+    d.textures.Texture2dInitialize(texture, image);
+    if (!MadeOrFreed(d.textures, texture, [&] { d.textures.Texture2dPlaceholderInitialize(texture); })) {
         return {};
     }
-    m_Impl->userResources.textures2d.insert(texture);
+    d.userResources.textures2d.insert(texture);
     return Texture2DId{texture.GetId()};
+}
+
+TextureLayeredId SceneRenderer::CreateTextureLayered(std::span<const Core::Image> layers, TextureLayeredType type) {
+    Impl &d = *m_Impl;
+    // Godot's RenderingServer texture_2d_layered_create: allocate, then initialize.
+    const RSE::TextureLayeredType layeredType = ToLayeredType(type);
+    const Core::Rid texture = d.textures.TextureAllocate();
+    d.textures.Texture2dLayeredInitialize(texture, layers, layeredType);
+    if (!MadeOrFreed(d.textures, texture,
+                     [&] { d.textures.Texture2dLayeredPlaceholderInitialize(texture, layeredType); })) {
+        return {};
+    }
+    d.userResources.texturesLayered.insert(texture);
+    return TextureLayeredId{texture.GetId()};
+}
+
+Texture3DId SceneRenderer::CreateTexture3D(Core::ImageFormat format, int width, int height, int depth, bool mipmaps,
+                                           std::span<const Core::Image> data) {
+    Impl &d = *m_Impl;
+    // Godot's RenderingServer texture_3d_create: allocate, then initialize.
+    const Core::Rid texture = d.textures.TextureAllocate();
+    d.textures.Texture3dInitialize(texture, format, width, height, depth, mipmaps, data);
+    if (!MadeOrFreed(d.textures, texture, [&] { d.textures.Texture3dPlaceholderInitialize(texture); })) {
+        return {};
+    }
+    d.userResources.textures3d.insert(texture);
+    return Texture3DId{texture.GetId()};
 }
 
 MeshId SceneRenderer::CreateMesh(std::span<const MeshSurfaceData> surfaces) {
@@ -1066,6 +1124,18 @@ void SceneRenderer::Free(MaterialId id) {
 void SceneRenderer::Free(Texture2DId id) {
     const Core::Rid texture = Core::Rid::FromUint64(id.value);
     if (m_Impl->userResources.textures2d.erase(texture) != 0) {
+        m_Impl->textures.Free(texture);
+    }
+}
+void SceneRenderer::Free(TextureLayeredId id) {
+    const Core::Rid texture = Core::Rid::FromUint64(id.value);
+    if (m_Impl->userResources.texturesLayered.erase(texture) != 0) {
+        m_Impl->textures.Free(texture);
+    }
+}
+void SceneRenderer::Free(Texture3DId id) {
+    const Core::Rid texture = Core::Rid::FromUint64(id.value);
+    if (m_Impl->userResources.textures3d.erase(texture) != 0) {
         m_Impl->textures.Free(texture);
     }
 }

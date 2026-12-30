@@ -94,7 +94,8 @@ RenderingServer and its RSG globals (the renderer context):
   since REN-6 step 5, part 5; a broken one, or one of another `shader_type`, fails with `path:line: message`),
   `CreateMaterial`, `SetMaterialParameter` (a `ShaderValue` of the uniform's property type: a `source_color` uniform
   takes a `Color`, a sampler a texture).
-- `CreateTexture2D` (RGBA8 images, or any Core `Image` since REN-6 step 5, part 3), `CreateMesh` (surfaces from
+- `CreateTexture2D` (RGBA8 images, or any Core `Image` since REN-6 step 5, part 3), `CreateTextureLayered` and
+  `CreateTexture3D` (REN-6 checkpoint 1, step 7), `CreateMesh` (surfaces from
   Godot's arrays, packed as Godot packs them), `GetMeshAABB`.
 - The scene: `CreateInstance` (a mesh and a transform), `SetInstanceTransform`, `SetInstanceMaterialOverride`,
   `CreateDirectionalLight` (orthogonal shadow), `SetLightTransform`, `SetEnvironment` (background color, ambient color,
@@ -253,9 +254,10 @@ images into textures, parameters into the material), and a material keeps its sh
   the view modes working; with no Vulkan GPU it logs why and runs on (`programs.runic_client_draws`).
 - The development overlay (DEV-1, Runic::DevOverlay) bakes its shader with `runic_renderer_bake_shader` (REN-2), draws
   through the RenderDevice, and toggles the debug layers and view modes through `SceneRenderer`.
-- REN-3's reference scenes (`Tests/References/`): a Godot project per scene that the official Godot 4.8 binary
-  renders (`render_reference.sh`, on lavapipe under an X server such as Xvfb), writing the reference image, its raw
-  pixels and `scene.txt`, every number the Runic test builds the same scene from. The match is 99% of the pixels
+- REN-3's and REN-6's reference scenes (`Tests/References/`): a Godot project per scene that the official Godot 4.8
+  binary renders (`render_reference.sh`, on lavapipe under an X server such as Xvfb), writing the reference image, its
+  raw pixels and `scene.txt`, every number the Runic test builds the same scene from (`Tests/ReferenceScene.hpp` reads
+  them and compares the images). The match is 99% of the pixels
   within 8/255 on every channel (the owner's tolerance, 2026-12-11).
 - REN-4 draws debug geometry through the scene renderer; REN-5 feeds it the presenter's change lists: a client
   program reads the newest RenderFrame (Core's `RenderFrameExchange`), calls `PresentShapes(frame.shapes)` and
@@ -1193,6 +1195,40 @@ Part 6, Godot's material resources (`Scene/Material`, from `scene/resources/mate
   ShaderMaterial's grouped property list, values and revert values against Godot's; the shared shaders, the dirty list,
   the 2D materials, the stencil passes, the next pass's loop, the Shader resource's mode, includes and default textures,
   ShaderMaterial's parameters, and `Set` and `Get` by name. The debug layer's tests pass on its new materials.
+## The checkpoint's reference scenes (REN-6 checkpoint 1, step 7)
+
+Step 7 goes in three parts (provisional, D145): the texture scene, the material scene, then the parity rows and the
+issue; the meshes with LODs go to checkpoint 2's scenes, where RunicDocs' port map checks the LOD selection. Each scene
+is a Godot project in `Tests/References/` that the official Godot 4.8 binary renders on lavapipe, and a test that builds
+the same scene through the facade from what Godot wrote of it and compares the images within the owner's tolerance (99%
+of the pixels within 8/255 on every channel).
+
+### Part 1, the texture scene
+
+- **The scene** (`Tests/References/textures`): each of Godot's 49 image formats and its other texture types on a quad,
+  unshaded. A format's quad shows its color and its alpha, read through its sRGB view and through its linear view (the
+  integer formats through an unsigned sampler, over 65535); the mipmaps' quad has the sampler pick levels 0 to 3; the 2D
+  array's three layers, the cube map's six faces, the cube map array's two cubes and the 3D texture's four slices. The
+  compressed formats are Godot's compressors' output (on the CPU); the formats no compressor writes take the blocks of
+  a format of the same block size (DXT3 is DXT1's color blocks with the alpha in 4 bits). `textures.bin` holds every
+  image's bytes as Godot holds them, which the test uploads unchanged, so the comparison checks the storage's format
+  table with its swizzles, sRGB views and conversions, the decompressors (ETC and ASTC are decompressed on lavapipe and
+  on the desktop GPUs) and the sampling of each type. Runic's image equals Godot's on lavapipe (largest difference
+  0/255) and is within 4/255 of it on NVIDIA.
+- **Godot's bug kept (P91):** Godot's etcpak decompressor knows neither ETC2_R11S, ETC2_RG11S nor ETC2_RGB8A1, so on a
+  device that cannot sample them the storage refuses their images (Godot's own run logs the same errors) and their
+  quads draw the default white texture; the test expects exactly those three refused on such a device.
+- **The facade's layered and 3D textures (D146):** `CreateTextureLayered` (Godot's `texture_2d_layered_create`: a 2D
+  array, a cube map or an array of cube maps) and `CreateTexture3D` (`texture_3d_create`), with `TextureLayeredId` and
+  `Texture3DId`, which a `ShaderValue` takes as their RIDs, and their `Free`.
+- **A refused texture leaves no RID (P92):** when the storage refuses an image, the RID it was given stays allocated and
+  uninitialized, which the RID owner can neither free nor reuse (Godot's RenderingServer leaves it so, and reports it
+  leaked at exit); the facade gives it a placeholder of the same type and frees it. `CreateTexture2D` had the leak
+  since step 5, part 3.
+- **Tests:** `ReferenceScenes.TexturesMatchGodotsImage`; `SceneRenderer.ATextureTheStorageRefusesLeavesNoRidBehind`.
+  The reference scenes' common parts (reading what render.gd writes, the lines every scene file shares, the comparison)
+  are `Tests/ReferenceScene.hpp`, which the first lit scene's test uses too.
+
 ## The 4.7.2 to 4.8 changes (REN-14)
 
 REN-14 took Godot 4.8's changes to every file the Renderer derives from (RunicDocs › Godot port map): the diff of each
@@ -1232,7 +1268,7 @@ The reference image was rendered again by the official Godot 4.8 binary.
 | REN-4 | Debug drawing on the Runic renderer: Core's DebugGeometry (CORE-3) drawn batched with depth-tested and overlay materials; toggled layers; the basic view modes (wireframe, overdraw, unshaded) and the draw counters | Every debug shape and text draws batched in one frame; layers and view modes toggle; the counters show objects, primitives and draw calls | **Implemented** (Phase A, slice 5): `DebugLayerTest.*` (11 tests since slice 11) (shapes and text batched, depth and overlay, opacity, text, cached meshes, a hidden layer, the physics geometry as its own layer (slice 11, for EDT-3), the three view modes, the render info), the render info of the first lit scene in `SceneRenderer.*`, `DeviceResources.DrawsOnlyInsideTheScissor` and `AWireframePipelineDrawsEdges`, `OffscreenScreen.ShowsASceneRendererTarget`; 81 tests in `RunicRendererTests` pass with validation (synchronization included) clean on Intel (Mesa), NVIDIA and lavapipe |
 | REN-5 | Presenter into the renderer: the presenter's change lists go straight into storage by RenderInstanceId; instances keep 64-bit positions per cell, with one camera-relative offset per visible cell each frame; no rebase | 50,000 static instances cost nothing per frame unless they change; a 20 km walk shows no jitter and no hitch; the cost per changed instance is measured and recorded | **Implemented** (Phase A, slice 8): `CellOffsets.*` (3) and `Presenter.*` (10) in `Tests/PresenterTests.cpp` pass with validation clean (slice 12 added a mesh instance in its cell 8,600 km out and mirrored, drawing as at the origin); RunicClient's `programs.runic_client_moving` draws the moving entities 20 km out from the RenderFrame alone, and `programs.runic_client_cooked` draws cooked meshes in their cells. Measurements below |
 | REN-14 | Godot 4.8: the 4.7.2 to 4.8 changes of every file the Renderer derives from | Each change in the code Runic took is ported or named with its slice; the first lit scene matches Godot 4.8's image within the tolerance | **Implemented** (Phase B, slice 14a): the table above; 7 new tests; the first lit scene against Godot 4.8's image: 100% of the pixels within 8/255 on lavapipe (largest difference 1/255), 99.997% on NVIDIA |
-| REN-6 | Godot 4.8's rendering whole, in seven checkpoints (RunicDocs › Godot port map › REN-6) | Each checkpoint's Godot files are ported whole and its reference scenes match Godot 4.8 within the tolerance | **In progress** (Phase B, slice 14b): checkpoint 1, steps 1 to 4 (the device's common types, the driver interface and the Vulkan driver, the device and the graph, ShaderRD and the shader editor's side, whole) and step 5 (the storage: its foundations, Godot's Image in Core with its decompressors, the texture storage's textures and render targets, the material storage, the mesh storage with the surface packing and the utilities, the render scene buffers and data) done; step 6, the scene renderer, in six parts: parts 1 to 4 (the scene shader, the interface and data, the forward renderer's instances, pipelines, lists and shadow passes, the frame) done; the steps are in RunicEngine's `phase-b/README.md` |
+| REN-6 | Godot 4.8's rendering whole, in seven checkpoints (RunicDocs › Godot port map › REN-6) | Each checkpoint's Godot files are ported whole and its reference scenes match Godot 4.8 within the tolerance | **In progress** (Phase B, slice 14b): checkpoint 1, steps 1 to 4 (the device's common types, the driver interface and the Vulkan driver, the device and the graph, ShaderRD and the shader editor's side, whole) and step 5 (the storage: its foundations, Godot's Image in Core with its decompressors, the texture storage's textures and render targets, the material storage, the mesh storage with the surface packing and the utilities, the render scene buffers and data) done; step 6 (the scene renderer, in six parts: the scene shader, the interface and data, the forward renderer's instances, pipelines, lists and shadow passes, the frame, the compositor and the viewports, Godot's material resources) done; step 7, the checkpoint's reference scenes, in three parts: part 1 (the texture scene) done; the steps are in RunicEngine's `phase-b/README.md` |
 
 ## Measurements (REN-5)
 

@@ -172,6 +172,8 @@ class ShaderValue {
     ShaderValue(Core::Rid value) : m_Value(value) {}
     // A texture of the scene renderer, by its RID (Godot's RenderingServer takes a texture's RID).
     ShaderValue(Texture2DId value) : m_Value(Core::Rid::FromUint64(value.value)) {}
+    ShaderValue(TextureLayeredId value) : m_Value(Core::Rid::FromUint64(value.value)) {}
+    ShaderValue(Texture3DId value) : m_Value(Core::Rid::FromUint64(value.value)) {}
     ShaderValue(Array value) : m_Value(std::move(value)) {}
     ShaderValue(std::vector<std::uint8_t> value) : m_Value(std::move(value)) {}
     ShaderValue(std::vector<std::int32_t> value) : m_Value(std::move(value)) {}

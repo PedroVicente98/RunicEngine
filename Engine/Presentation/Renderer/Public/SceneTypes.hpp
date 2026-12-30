@@ -35,6 +35,8 @@ template <class Tag> struct SceneHandle {
 using MaterialShaderId = SceneHandle<struct MaterialShaderTag>;
 using MaterialId = SceneHandle<struct MaterialTag>;
 using Texture2DId = SceneHandle<struct Texture2DTag>;
+using TextureLayeredId = SceneHandle<struct TextureLayeredTag>;
+using Texture3DId = SceneHandle<struct Texture3DTag>;
 using MeshId = SceneHandle<struct MeshTag>;
 using InstanceId = SceneHandle<struct InstanceTag>;
 using LightId = SceneHandle<struct LightTag>;
@@ -53,6 +55,10 @@ struct ImageData {
     Extent size;
     std::span<const std::byte> pixels; // size.width * size.height * 4 bytes
 };
+
+// What a layered texture's layers are (Godot's RenderingServer::TextureLayeredType): a 2D array's layers, a cube
+// map's six faces (+X, -X, +Y, -Y, +Z, -Z), or the faces of an array of cube maps, six to a cube.
+enum class TextureLayeredType : std::uint8_t { Array2D, Cubemap, CubemapArray };
 
 // One surface of a mesh (Godot's surface arrays: ARRAY_VERTEX, ARRAY_NORMAL, ARRAY_TANGENT,
 // ARRAY_TEX_UV, ARRAY_INDEX), triangles. Normals and tangents may be empty; uvs too. The storage
