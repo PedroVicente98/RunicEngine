@@ -1,5 +1,6 @@
-// The occlusion culling's private state its tests read (OcclusionCullTests, RendererViewportTests): the buffer's mips
-// and frame, the jitter, a scenario's commit, instances and scenes, Embree's device and the build quality.
+// The occlusion culling's private state its tests read (OcclusionCullTests, RendererViewportTests, SceneCullTests): the
+// buffer's mips and frame, the jitter, a scenario's commit, instances, instance transforms and scenes, Embree's device
+// and the build quality.
 #pragma once
 
 #include "Scene/RaycastOcclusionCull.hpp"
@@ -39,6 +40,11 @@ struct OcclusionCullTestAccess {
     }
     static bool HasScenario(const RaycastOcclusionCull &cull, Core::Rid scenario) {
         return cull.m_Scenarios.contains(scenario);
+    }
+    // The transform an occluder instance was given (SceneCullTests: the occluders' one float space, D161).
+    static const Math::Mat4 &InstanceTransform(const RaycastOcclusionCull &cull, Core::Rid scenario,
+                                               Core::Rid instance) {
+        return cull.m_Scenarios.at(scenario).instances.at(instance).xform;
     }
     static bool HasDevice(const RaycastOcclusionCull &cull) { return cull.m_EbrDevice != nullptr; }
     static std::uint32_t EmbreeThreads(const RaycastOcclusionCull &cull) { return cull.m_EmbreeThreads; }
