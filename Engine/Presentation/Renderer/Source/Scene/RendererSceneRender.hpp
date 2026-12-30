@@ -35,6 +35,9 @@
 // instances and lights, the shadows and the GI regions), the material and heightfield passes and its settings; with
 // the environment and compositor storages it holds, whose calls it forwards (D126). The RD scene renderer and the
 // forward renderer implement it (step 6, part 4); the scene cull (checkpoint 2) and the viewport (part 5) drive it.
+// The functions whose whole implementation is a later checkpoint's module (GI, the sky and the fog, checkpoint 4; the
+// screen-space and copy effects, checkpoint 5; the particles storage, checkpoint 6) join the interface with it, each
+// named in place (D131).
 // Godot's set_multiview_camera, which only XR's stereo views call, is not ported: XR is excluded (the parity table's
 // XR row). Godot's RenderingServerTypes::RenderInfo, what render_scene counts, comes with it under its name. The
 // storages, which Godot reaches through their singletons, are reached through the scene renderer here (D58). A Godot
@@ -42,12 +45,10 @@
 // std::shared_ptr and its Ref<Image> a Core::Image (D96), its PagedArray, TypedArray and LocalVector std::vectors, its
 // PackedByteArray a std::vector of bytes. Contract: ARCHITECTURE.md.
 
-#include "AABB.hpp"
 #include "Basis.hpp"
 #include "Color.hpp"
 #include "Image.hpp"
 #include "Math.hpp"
-#include "Rect.hpp"
 #include "Rect2i.hpp"
 #include "RenderingServerEnums.hpp"
 #include "Rid.hpp"
@@ -105,23 +106,13 @@ class RendererSceneRender {
 
     /* SDFGI UPDATE */
 
-    virtual void SdfgiUpdate(const std::shared_ptr<RenderSceneBuffers> &renderBuffers, Core::Rid environment,
-                             const Math::Vec3 &worldPosition) = 0;
-    virtual int SdfgiGetPendingRegionCount(const std::shared_ptr<RenderSceneBuffers> &renderBuffers) const = 0;
-    virtual Math::AABB SdfgiGetPendingRegionBounds(const std::shared_ptr<RenderSceneBuffers> &renderBuffers,
-                                                   int region) const = 0;
-    virtual std::uint32_t SdfgiGetPendingRegionCascade(const std::shared_ptr<RenderSceneBuffers> &renderBuffers,
-                                                       int region) const = 0;
+    // sdfgi_update, sdfgi_get_pending_region_count, sdfgi_get_pending_region_bounds and
+    // sdfgi_get_pending_region_cascade come with GI (checkpoint 4, D131).
 
     /* SKY API */
 
-    virtual Core::Rid SkyAllocate() = 0;
-    virtual void SkyInitialize(Core::Rid rid) = 0;
-
-    virtual void SkySetRadianceSize(Core::Rid sky, int radianceSize) = 0;
-    virtual void SkySetMode(Core::Rid sky, RSE::SkyMode samples) = 0;
-    virtual void SkySetMaterial(Core::Rid sky, Core::Rid material) = 0;
-    virtual Core::Image SkyBakePanorama(Core::Rid sky, float energy, bool bakeIrradiance, const Math::IVec2 &size) = 0;
+    // sky_allocate, sky_initialize, sky_set_radiance_size, sky_set_mode, sky_set_material and sky_bake_panorama come
+    // with the sky (checkpoint 4, D131).
 
     /* COMPOSITOR EFFECT API */
 
@@ -259,7 +250,7 @@ class RendererSceneRender {
     float EnvironmentGetSsrFadeIn(Core::Rid env) const;
     float EnvironmentGetSsrFadeOut(Core::Rid env) const;
     float EnvironmentGetSsrDepthTolerance(Core::Rid env) const;
-    virtual void EnvironmentSetSsrHalfSize(bool halfSize) = 0;
+    // environment_set_ssr_half_size comes with the screen-space effects (checkpoint 5, D131).
     virtual void EnvironmentSetSsrRoughnessQuality(RSE::EnvironmentSSRRoughnessQuality quality) = 0;
 
     // SSAO
@@ -274,8 +265,7 @@ class RendererSceneRender {
     float EnvironmentGetSsaoSharpness(Core::Rid env) const;
     float EnvironmentGetSsaoDirectLightAffect(Core::Rid env) const;
     float EnvironmentGetSsaoAoChannelAffect(Core::Rid env) const;
-    virtual void EnvironmentSetSsaoQuality(RSE::EnvironmentSSAOQuality quality, bool halfSize, float adaptiveTarget,
-                                           int blurPasses, float fadeoutFrom, float fadeoutTo) = 0;
+    // environment_set_ssao_quality comes with the screen-space effects (checkpoint 5, D131).
 
     // SSIL
     void EnvironmentSetSsil(Core::Rid env, bool enable, float radius, float intensity, float sharpness,
@@ -285,8 +275,7 @@ class RendererSceneRender {
     float EnvironmentGetSsilIntensity(Core::Rid env) const;
     float EnvironmentGetSsilSharpness(Core::Rid env) const;
     float EnvironmentGetSsilNormalRejection(Core::Rid env) const;
-    virtual void EnvironmentSetSsilQuality(RSE::EnvironmentSSILQuality quality, bool halfSize, float adaptiveTarget,
-                                           int blurPasses, float fadeoutFrom, float fadeoutTo) = 0;
+    // environment_set_ssil_quality comes with the screen-space effects (checkpoint 5, D131).
 
     // SDFGI
     void EnvironmentSetSdfgi(Core::Rid env, bool enable, int cascades, float minCellSize,
@@ -302,9 +291,8 @@ class RendererSceneRender {
     float EnvironmentGetSdfgiNormalBias(Core::Rid env) const;
     float EnvironmentGetSdfgiProbeBias(Core::Rid env) const;
     RSE::EnvironmentSDFGIYScale EnvironmentGetSdfgiYScale(Core::Rid env) const;
-    virtual void EnvironmentSetSdfgiRayCount(RSE::EnvironmentSDFGIRayCount rayCount) = 0;
-    virtual void EnvironmentSetSdfgiFramesToConverge(RSE::EnvironmentSDFGIFramesToConverge frames) = 0;
-    virtual void EnvironmentSetSdfgiFramesToUpdateLight(RSE::EnvironmentSDFGIFramesToUpdateLight update) = 0;
+    // environment_set_sdfgi_ray_count, environment_set_sdfgi_frames_to_converge and
+    // environment_set_sdfgi_frames_to_update_light come with GI (checkpoint 4, D131).
 
     // Adjustment
     void EnvironmentSetAdjustment(Core::Rid env, bool enable, float brightness, float contrast, float saturation,
@@ -320,19 +308,11 @@ class RendererSceneRender {
     virtual void PositionalSoftShadowFilterSetQuality(RSE::ShadowQuality quality) = 0;
     virtual void DirectionalSoftShadowFilterSetQuality(RSE::ShadowQuality quality) = 0;
 
-    virtual Core::Rid FogVolumeInstanceCreate(Core::Rid fogVolume) = 0;
-    virtual void FogVolumeInstanceSetTransform(Core::Rid fogVolumeInstance, const Math::Mat4 &transform) = 0;
-    virtual void FogVolumeInstanceSetActive(Core::Rid fogVolumeInstance, bool active) = 0;
-    virtual Core::Rid FogVolumeInstanceGetVolume(Core::Rid fogVolumeInstance) const = 0;
-    virtual Math::Vec3 FogVolumeInstanceGetPosition(Core::Rid fogVolumeInstance) const = 0;
+    // fog_volume_instance_create, fog_volume_instance_set_transform, fog_volume_instance_set_active,
+    // fog_volume_instance_get_volume and fog_volume_instance_get_position come with the fog (checkpoint 4, D131).
 
-    virtual Core::Rid VoxelGiInstanceCreate(Core::Rid voxelGi) = 0;
-    virtual void VoxelGiInstanceSetTransformToData(Core::Rid probe, const Math::Mat4 &xform) = 0;
-    virtual bool VoxelGiNeedsUpdate(Core::Rid probe) const = 0;
-    virtual void VoxelGiUpdate(Core::Rid probe, bool updateLightInstances, const std::vector<Core::Rid> &lightInstances,
-                               const std::vector<RenderGeometryInstance *> &dynamicObjects) = 0;
-
-    virtual void VoxelGiSetQuality(RSE::VoxelGIQuality quality) = 0;
+    // voxel_gi_instance_create, voxel_gi_instance_set_transform_to_data, voxel_gi_needs_update, voxel_gi_update and
+    // voxel_gi_set_quality come with GI (checkpoint 4, D131).
 
     struct RenderShadowData {
         Core::Rid light;
@@ -397,33 +377,29 @@ class RendererSceneRender {
     virtual void RenderMaterial(const Math::Mat4 &camTransform, const Math::Mat4 &camProjection, bool camOrthogonal,
                                 const std::vector<RenderGeometryInstance *> &instances, Core::Rid framebuffer,
                                 const Math::Rect2i &region) = 0;
-    virtual void RenderParticleColliderHeightfield(Core::Rid collider, const Math::Mat4 &transform,
-                                                   const std::vector<RenderGeometryInstance *> &instances) = 0;
+    // render_particle_collider_heightfield comes with the particles storage (checkpoint 6, D131).
 
     virtual void SetScenePass(std::uint64_t pass) = 0;
     virtual void SetTime(double time, double step) = 0;
     virtual void SetDebugDrawMode(RSE::ViewportDebugDraw debugDraw) = 0;
 
     virtual std::shared_ptr<RenderSceneBuffers> RenderBuffersCreate() = 0;
-    virtual void GiSetUseHalfResolution(bool enable) = 0;
+    // gi_set_use_half_resolution comes with GI (checkpoint 4, D131).
 
     virtual void ScreenSpaceRoughnessLimiterSetActive(bool enable, float amount, float limit) = 0;
     virtual bool ScreenSpaceRoughnessLimiterIsActive() const = 0;
 
-    virtual void SubSurfaceScatteringSetQuality(RSE::SubSurfaceScatteringQuality quality) = 0;
-    virtual void SubSurfaceScatteringSetScale(float scale, float depthScale) = 0;
+    // sub_surface_scattering_set_quality and sub_surface_scattering_set_scale come with the screen-space effects
+    // (checkpoint 5, D131).
 
     virtual std::vector<Core::Image> BakeRenderUv2(Core::Rid base, const std::vector<Core::Rid> &materialOverrides,
                                                    const Math::IVec2 &imageSize) = 0;
 
-    virtual std::vector<std::uint8_t>
-    BakeRenderAreaLightAtlas(const std::vector<Core::Rid> &areaLightTextures,
-                             const std::vector<Math::Rect> &areaLightAtlasTextureRects, const Math::IVec2 &size,
-                             int mipmaps) = 0;
+    // bake_render_area_light_atlas comes with the copy effects (checkpoint 5, D131).
 
     virtual bool Free(Core::Rid rid) = 0;
 
-    virtual void SdfgiSetDebugProbeSelect(const Math::Vec3 &position, const Math::Vec3 &dir) = 0;
+    // sdfgi_set_debug_probe_select comes with GI (checkpoint 4, D131).
 
     virtual void DecalsSetFilter(RSE::DecalFilter filter) = 0;
     virtual void LightProjectorsSetFilter(RSE::LightProjectorFilter filter) = 0;

@@ -26,10 +26,11 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
    compositor effects the scene renderer holds; then `Source/Scene/`: `RendererSceneRender.hpp` (the interface a scene
    renderer implements, the camera data) and `RenderGeometryInstance.hpp` (an instance as the cull drives it),
    `SceneCull.cpp` (what is visible, the sun's shadow camera), `SceneShaderForwardClustered.cpp` (the scene shader, its
-   variants and pipelines, on `Source/Shaders/PipelineHashMapRd.hpp`) and `RenderForwardClustered.cpp` (the geometry
-   instances and their surface caches, the pipelines compiled ahead, the render lists on `Source/Storage/SortArray.hpp`,
-   the shadow passes, then the frame in the order it records its passes); `Source/Shaders/Scene/` is the GLSL they
-   compile.
+   variants and pipelines, on `Source/Shaders/PipelineHashMapRd.hpp`), `RendererSceneRenderRd.cpp` (the RD scene
+   renderers' base: `render_scene`, the render buffers, the post-process and tonemap through `Source/Effects/`) and
+   `RenderForwardClustered.cpp` (the geometry instances and their surface caches, the pipelines compiled ahead, the
+   render lists on `Source/Storage/SortArray.hpp`, the shadow passes, then `_render_scene` in the order it records its
+   passes); `Source/Shaders/Scene/` is the GLSL they compile.
 9. `Source/Scene/DebugLayerRenderer.cpp` (Core's debug geometry as alpha elements) and `ScreenBlit.cpp` (a target on
    a screen) — REN-4.
 10. `Source/Scene/CellOffsets.cpp` (one camera-relative offset per cell), `ShapeMeshes.cpp` (the presenter's meshes)
@@ -46,14 +47,15 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
 | [`Source/Shaders/`](Source/Shaders/README.md) | Godot's shading language (preprocessor, parser, GLSL compiler), GLSL templates, ShaderRD, glslang, reflection; Godot's Variant as a typed shader value and its property info. | REN-2, REN-6 |
 | [`Source/Shaders/BuiltIn/`](Source/Shaders/BuiltIn/README.md) | The built-in GLSL, baked at build time. | REN-2, REN-3 |
 | [`Source/Shaders/Scene/`](Source/Shaders/Scene/README.md) | Godot's scene shader and its includes, embedded as text and compiled with each material at run time. | REN-3 |
-| [`Source/Storage/`](Source/Storage/README.md) | Textures and render targets, shaders and materials with the samplers and the global and instance shader uniforms, meshes: Godot's storage on the device; the dependency tracker and the uniform set, framebuffer and pipeline caches. | REN-3, REN-6 |
+| [`Source/Storage/`](Source/Storage/README.md) | Textures and render targets, shaders and materials with the samplers and the global and instance shader uniforms, meshes: Godot's storage on the device; the dependency tracker and the uniform set, framebuffer and pipeline caches; the render buffers and scene data; Godot's LTC tables (`Ltc/`). | REN-3, REN-6 |
 | [`Source/ImageCodecs/`](Source/ImageCodecs/README.md) | Godot's image decompressors (its bcdec, etcpak and astcenc modules), the decompress entries of Core's `ImageCodecs` the texture storage passes to `Image::Decompress`. | REN-6 |
-| [`Source/Scene/`](Source/Scene/README.md) | The scene renderer: its handles, culling, the scene shader and the Forward+ passes; the debug layer, the view modes and the blit to a screen. | REN-3, REN-4 |
-| [`Bake/`](Bake/README.md) | `runic-shader-bake`, the build-time tool behind `runic_renderer_bake_shader`; `EmbedSources.cmake`, behind `runic_renderer_embed_sources`. | REN-2, REN-3 |
-| `Tests/` | `RunicRendererTests`: the graph on a recording driver; the device on a GPU (a triangle, dependent dispatches, frames, a screen that is resized); the shader code (GLSL, templates, the preprocessor with Godot's own tests, the parser and compiler, the editor's code completion, materials drawn on a GPU, baked shaders and their layouts, the pipeline cache); the storage's dependency tracker and its framebuffer and pipeline caches, Godot's image decompressors, the texture storage and render targets, the material storage (the global and instance shader uniforms, samplers, shaders and materials, a drawable texture's blit) (REN-6); the device's REN-3 additions (views, samplers, arrays, indexed and multi-buffer draws, depth, specialization constants) and the scene renderer against Godot's image; the debug layer, the view modes, the render info, the scissor, wireframe pipelines and a target shown on a screen (REN-4). `Tests/Shaders/` holds the GLSL the tests bake and the material tests' template. | REN-1 to REN-4 |
+| [`Source/Scene/`](Source/Scene/README.md) | The scene renderer: its handles, culling, the scene shader, Godot's RD scene renderer and the Forward+ frame; the debug layer, the view modes and the blit to a screen. | REN-3, REN-4, REN-6 |
+| [`Source/Effects/`](Source/Effects/README.md) | Godot's effects: the tonemapper. | REN-6 |
+| [`Bake/`](Bake/README.md) | `runic-shader-bake`, the build-time tool behind `runic_renderer_bake_shader`; `EmbedSources.cmake`, behind `runic_renderer_embed_sources`; `MakeLtcLut.cmake`, which writes the LTC tables' header. | REN-2, REN-3, REN-6 |
+| `Tests/` | `RunicRendererTests`: the graph on a recording driver; the device on a GPU (a triangle, dependent dispatches, frames, a screen that is resized); the shader code (GLSL, templates, the preprocessor with Godot's own tests, the parser and compiler, the editor's code completion, materials drawn on a GPU, baked shaders and their layouts, the pipeline cache); the storage's dependency tracker and its framebuffer and pipeline caches, Godot's image decompressors, the texture storage and render targets, the material storage (the global and instance shader uniforms, samplers, shaders and materials, a drawable texture's blit) (REN-6); the device's REN-3 additions (views, samplers, arrays, indexed and multi-buffer draws, depth, specialization constants) and the scene renderer against Godot's image; the debug layer, the view modes, the render info, the scissor, wireframe pipelines and a target shown on a screen (REN-4); the forward renderer's lookup textures and base set, soft shadow filters, render buffer data, UV2 bake, panorama bake, scene UBO and the tonemapper's exposure (REN-6, step 6, part 4). `Tests/Shaders/` holds the GLSL the tests bake and the material tests' template. | REN-1 to REN-4 |
 | [`Tests/References/`](Tests/References/README.md) | Reference scenes: Godot projects the official Godot 4.8 binary renders (`render_reference.sh`), with the image, its raw pixels and the scene's numbers. | REN-3 |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The module contract. | REN-1 |
-| [`CMakeLists.txt`](CMakeLists.txt) | One `runic_add_module(...)` call; Vulkan, glslang and SPIRV-Reflect private; the bake tool and `runic_renderer_bake_shader`; the built-in and test bakes; the scene shader's embedded sources; the tests see `Source/`, the window and SDL. | REN-1, REN-2, REN-3 |
+| [`CMakeLists.txt`](CMakeLists.txt) | One `runic_add_module(...)` call; Vulkan, glslang and SPIRV-Reflect private; the bake tool and `runic_renderer_bake_shader`; the built-in and test bakes; the scene shader's embedded sources; the LTC tables' header; the tests see `Source/`, the window, SDL and the LTC tables. | REN-1, REN-2, REN-3, REN-6 |
 
 ## Origin
 
@@ -104,13 +106,16 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Shaders/BuiltIn/blit.glsl` | `servers/rendering/renderer_rd/shaders/blit.glsl` (unchanged) |
 | `Source/Shaders/BuiltIn/tonemap.glsl` | `servers/rendering/renderer_rd/shaders/effects/tonemap.glsl` (unchanged) |
 | `Source/Shaders/BuiltIn/integrate_dfg.glsl` | `servers/rendering/renderer_rd/shaders/forward_clustered/integrate_dfg.glsl` (unchanged) |
+| `Source/Shaders/BuiltIn/best_fit_normal.glsl` | `servers/rendering/renderer_rd/shaders/forward_clustered/best_fit_normal.glsl` (unchanged; since REN-6 checkpoint 1, step 6, part 4) |
+| `Source/Storage/Ltc/ltc_lut1.dds`, `ltc_lut2.dds` | `servers/rendering/storage/ltc/ltc_lut1.dds`, `ltc_lut2.dds` (unchanged data; their README is the line of origin) |
+| `Source/Effects/ToneMapper.hpp`, `.cpp` | `servers/rendering/renderer_rd/effects/tone_mapper.h`, `.cpp` (since REN-6 checkpoint 1, step 6, part 4, D132) |
 | `Source/Shaders/Scene/` | `servers/rendering/renderer_rd/shaders/` (the files the scene shader includes, and the texture blit's shader, unchanged; see its README) |
 | `Source/Storage/TextureStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/texture_storage.h`, `.cpp` (the textures since REN-6 checkpoint 1, step 5, part 3; the render targets since part 4; the texture blit shader, the drawable textures' blit and the canvas texture info since part 5) |
 | `Source/Storage/RenderSceneBuffersRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h`, `.cpp` (the MSAA helpers since REN-6 checkpoint 1, step 5, part 4; whole since part 7) |
 | `Source/Storage/RenderSceneBuffers.hpp` | `servers/rendering/storage/render_scene_buffers.h` (with `RenderSceneBuffersConfiguration`) |
 | `Source/Storage/RenderBufferCustomDataRd.hpp` | `servers/rendering/renderer_rd/storage_rd/render_buffer_custom_data_rd.h` |
 | `Source/Storage/RenderSceneData.hpp` | `servers/rendering/storage/render_scene_data.h` |
-| `Source/Storage/RenderSceneDataRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/render_scene_data_rd.h`, `.cpp` (since REN-6 checkpoint 1, step 5, part 7; `update_ubo` comes with the scene renderer's frame, step 6, part 4) |
+| `Source/Storage/RenderSceneDataRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/render_scene_data_rd.h`, `.cpp` (since REN-6 checkpoint 1, step 5, part 7; `update_ubo` since step 6, part 4) |
 | `Source/Storage/MaterialStorage.hpp`, `.cpp` | `servers/rendering/renderer_rd/storage_rd/material_storage.h`, `.cpp`, `servers/rendering/rendering_server.cpp` (`global_shader_uniform_type_get_shader_datatype`) (since REN-6 checkpoint 1, step 5, part 5) |
 | `Source/Storage/RendererMaterialStorage.hpp` | `servers/rendering/storage/material_storage.h` |
 | `Source/Storage/InstanceUniforms.hpp`, `.cpp` | `servers/rendering/instance_uniforms.h`, `.cpp` |
@@ -131,8 +136,10 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Scene/SceneMath.hpp` | `core/math/projection.cpp`, `core/math/vector3.cpp` (the octahedral decoders too), `core/math/basis.cpp` (the axis and angle), `core/math/transform_3d.h` (`xform(AABB)`), `core/math/math_funcs.h` (`lerp`), `core/math/color.h` (`srgb_to_linear`), `servers/rendering/renderer_rd/storage_rd/material_storage.h` |
 | `Source/Scene/SceneCull.hpp`, `.cpp` | `servers/rendering/renderer_scene_cull.cpp`, `servers/rendering/renderer_rd/storage_rd/light_storage.cpp` |
 | `Source/Scene/SceneShaderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h`, `.cpp` (whole since REN-6 checkpoint 1, step 6, part 1) |
-| `Source/Scene/RendererSceneRender.hpp`, `.cpp` | `servers/rendering/renderer_scene_render.h`, `.cpp` (whole but `set_multiview_camera`, XR's, excluded: desktop only), `servers/rendering/rendering_server_types.h` (`RenderInfo`) |
+| `Source/Scene/RendererSceneRender.hpp`, `.cpp` | `servers/rendering/renderer_scene_render.h`, `.cpp` (but `set_multiview_camera`, XR's, excluded: desktop only, and the 32 calls whose whole body is a later module's, D131), `servers/rendering/rendering_server_types.h` (`RenderInfo`) |
+| `Source/Scene/RendererSceneRenderRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/renderer_scene_render_rd.h`, `.cpp` (since REN-6 checkpoint 1, step 6, part 4) |
 | `Source/Scene/RenderGeometryInstance.hpp`, `.cpp` | `servers/rendering/renderer_geometry_instance.h`, `.cpp`, `core/math/basis.cpp` (`get_scale_abs`) |
 | `Source/Scene/DebugLayerRenderer.hpp`, `.cpp` | `scene/resources/material.cpp` (the code BaseMaterial3D writes for the gizmo and label materials), `scene/resources/immediate_mesh.cpp` (`surface_end`'s packing of a stream); the streams from Core's DebugGeometry are Runic's |
 | `Source/Scene/ScreenBlit.hpp`, `.cpp` | `servers/rendering/renderer_rd/renderer_compositor_rd.cpp` |
-| `Source/Scene/RenderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h`, `.cpp` (the geometry instances, pipelines, lists and shadow passes since REN-6 checkpoint 1, step 6, part 3), `storage_rd/render_scene_data_rd.cpp`, `storage_rd/light_storage.cpp`, `effects/tone_mapper.cpp`, `renderer_scene_render_rd.cpp` (`render_buffers_create`) (under `servers/rendering/renderer_rd/`), `servers/rendering/renderer_viewport.cpp` (`_configure_3d_render_buffers`) |
+| `Source/Scene/RenderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h`, `.cpp` (the geometry instances, pipelines, lists and shadow passes since REN-6 checkpoint 1, step 6, part 3; the frame since part 4), `servers/rendering/renderer_rd/storage_rd/light_storage.cpp` (the directional shadow atlas and light buffers it stands in for until checkpoint 3) |
+| `Source/Scene/SceneRenderer.cpp` | `servers/rendering/renderer_viewport.cpp` (`_configure_3d_render_buffers`, `_draw_3d`'s mesh LOD threshold), `servers/rendering/renderer_scene_cull.cpp` (`render_camera`'s camera data); the rest is Runic's own |

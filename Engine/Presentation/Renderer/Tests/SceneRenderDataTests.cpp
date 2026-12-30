@@ -422,44 +422,13 @@ class InterfaceOnly final : public RendererSceneRender {
     std::uint32_t GetMaxLightsPerMesh() override { return 0; }
     void MeshGeneratePipelines(Core::Rid, bool) override {}
     std::uint32_t GetPipelineCompilations(RSE::PipelineSource) override { return 0; }
-    void SdfgiUpdate(const std::shared_ptr<RenderSceneBuffers> &, Core::Rid, const Math::Vec3 &) override {}
-    int SdfgiGetPendingRegionCount(const std::shared_ptr<RenderSceneBuffers> &) const override { return 0; }
-    Math::AABB SdfgiGetPendingRegionBounds(const std::shared_ptr<RenderSceneBuffers> &, int) const override {
-        return {};
-    }
-    std::uint32_t SdfgiGetPendingRegionCascade(const std::shared_ptr<RenderSceneBuffers> &, int) const override {
-        return 0;
-    }
-    Core::Rid SkyAllocate() override { return {}; }
-    void SkyInitialize(Core::Rid) override {}
-    void SkySetRadianceSize(Core::Rid, int) override {}
-    void SkySetMode(Core::Rid, RSE::SkyMode) override {}
-    void SkySetMaterial(Core::Rid, Core::Rid) override {}
-    Core::Image SkyBakePanorama(Core::Rid, float, bool, const Math::IVec2 &) override { return {}; }
     void EnvironmentSetVolumetricFogVolumeSize(int, int) override {}
     void EnvironmentSetVolumetricFogFilterActive(bool) override {}
     void EnvironmentGlowSetUseBicubicUpscale(bool) override {}
-    void EnvironmentSetSsrHalfSize(bool) override {}
     void EnvironmentSetSsrRoughnessQuality(RSE::EnvironmentSSRRoughnessQuality) override {}
-    void EnvironmentSetSsaoQuality(RSE::EnvironmentSSAOQuality, bool, float, int, float, float) override {}
-    void EnvironmentSetSsilQuality(RSE::EnvironmentSSILQuality, bool, float, int, float, float) override {}
-    void EnvironmentSetSdfgiRayCount(RSE::EnvironmentSDFGIRayCount) override {}
-    void EnvironmentSetSdfgiFramesToConverge(RSE::EnvironmentSDFGIFramesToConverge) override {}
-    void EnvironmentSetSdfgiFramesToUpdateLight(RSE::EnvironmentSDFGIFramesToUpdateLight) override {}
     Core::Image EnvironmentBakePanorama(Core::Rid, bool, const Math::IVec2 &) override { return {}; }
     void PositionalSoftShadowFilterSetQuality(RSE::ShadowQuality) override {}
     void DirectionalSoftShadowFilterSetQuality(RSE::ShadowQuality) override {}
-    Core::Rid FogVolumeInstanceCreate(Core::Rid) override { return {}; }
-    void FogVolumeInstanceSetTransform(Core::Rid, const Math::Mat4 &) override {}
-    void FogVolumeInstanceSetActive(Core::Rid, bool) override {}
-    Core::Rid FogVolumeInstanceGetVolume(Core::Rid) const override { return {}; }
-    Math::Vec3 FogVolumeInstanceGetPosition(Core::Rid) const override { return Math::Vec3(0.0f); }
-    Core::Rid VoxelGiInstanceCreate(Core::Rid) override { return {}; }
-    void VoxelGiInstanceSetTransformToData(Core::Rid, const Math::Mat4 &) override {}
-    bool VoxelGiNeedsUpdate(Core::Rid) const override { return false; }
-    void VoxelGiUpdate(Core::Rid, bool, const std::vector<Core::Rid> &,
-                       const std::vector<RenderGeometryInstance *> &) override {}
-    void VoxelGiSetQuality(RSE::VoxelGIQuality) override {}
     void RenderScene(const std::shared_ptr<RenderSceneBuffers> &, const CameraData *, const CameraData *,
                      const std::vector<RenderGeometryInstance *> &, const std::vector<Core::Rid> &,
                      const std::vector<Core::Rid> &, const std::vector<Core::Rid> &, const std::vector<Core::Rid> &,
@@ -469,26 +438,16 @@ class InterfaceOnly final : public RendererSceneRender {
                      RenderingServerTypes::RenderInfo *) override {}
     void RenderMaterial(const Math::Mat4 &, const Math::Mat4 &, bool, const std::vector<RenderGeometryInstance *> &,
                         Core::Rid, const Math::Rect2i &) override {}
-    void RenderParticleColliderHeightfield(Core::Rid, const Math::Mat4 &,
-                                           const std::vector<RenderGeometryInstance *> &) override {}
     void SetScenePass(std::uint64_t) override {}
     void SetTime(double, double) override {}
     void SetDebugDrawMode(RSE::ViewportDebugDraw) override {}
     std::shared_ptr<RenderSceneBuffers> RenderBuffersCreate() override { return nullptr; }
-    void GiSetUseHalfResolution(bool) override {}
     void ScreenSpaceRoughnessLimiterSetActive(bool, float, float) override {}
     bool ScreenSpaceRoughnessLimiterIsActive() const override { return false; }
-    void SubSurfaceScatteringSetQuality(RSE::SubSurfaceScatteringQuality) override {}
-    void SubSurfaceScatteringSetScale(float, float) override {}
     std::vector<Core::Image> BakeRenderUv2(Core::Rid, const std::vector<Core::Rid> &, const Math::IVec2 &) override {
         return {};
     }
-    std::vector<std::uint8_t> BakeRenderAreaLightAtlas(const std::vector<Core::Rid> &, const std::vector<Math::Rect> &,
-                                                       const Math::IVec2 &, int) override {
-        return {};
-    }
     bool Free(Core::Rid) override { return false; }
-    void SdfgiSetDebugProbeSelect(const Math::Vec3 &, const Math::Vec3 &) override {}
     void DecalsSetFilter(RSE::DecalFilter) override {}
     void LightProjectorsSetFilter(RSE::LightProjectorFilter) override {}
     void LightmapsSetBicubicFilter(bool) override {}

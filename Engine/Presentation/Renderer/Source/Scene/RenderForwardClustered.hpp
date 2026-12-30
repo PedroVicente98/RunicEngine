@@ -29,22 +29,23 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 // Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h, servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp; rewritten in Runic types.
-// Godot's RenderForwardClustered (Forward+), ported in six parts (D125). Part 3 brings what the frame draws with:
-// the geometry instances (Godot's GeometryInstanceForwardClustered, made from the scene cull's instances), their
-// surface caches with the flags and sort keys of each surface and material pass, the render lists and their sorts,
-// the instance data and the repeats that draw equal surfaces as one instanced call, the render list template that
-// binds and draws each element (with the ubershader fallback), the pipelines compiled ahead for each surface and mesh,
-// the dependency callbacks that mark an instance dirty when its mesh or material changes, and the shadow passes
-// (_render_shadow_begin, _append, _process and _end). The frame (_render_scene, _setup_environment, the uniform sets),
-// the render buffers' data, the effects and the constructor come with parts 4 to 6; until part 4, Render is Phase A's
-// frame drawn through Godot's lists (D129). _setup_environment and _setup_render_pass_uniform_set are Godot's, with
-// Godot's defaults for the bindings whose storages come later; the scene data's update_ubo is still Phase A's stand-in
-// (D117). Godot's singleton becomes a back pointer in each geometry instance, the rasterizer's
-// frame number a source this renderer is given and the redraw request a sink (D127). A Godot Transform3D and
-// Projection are Math::Mat4s (SceneMath.hpp), its Rect2 a Math::Rect, its Rect2i a Math::Rect2i, its LocalVector,
-// Vector and PagedArray std::vectors, its PagedAllocator Core::PagedAllocator, its Pair a std::pair. Godot names the
-// bits of a packed word in anonymous structs, which -Wpedantic refuses: each is named here (D38). Contract:
-// ARCHITECTURE.md.
+// Godot's RenderForwardClustered (Forward+), ported in six parts (D125): the geometry instances (Godot's
+// GeometryInstanceForwardClustered, made from the scene cull's instances), their surface caches with the flags and sort
+// keys of each surface and material pass, the render lists and their sorts, the instance data and the repeats that draw
+// equal surfaces as one instanced call, the render list template that binds and draws each element (with the
+// ubershader fallback), the pipelines compiled ahead for each surface and mesh, the dependency callbacks that mark an
+// instance dirty when its mesh or material changes and the shadow passes (part 3); the frame (_render_scene and
+// _pre_opaque_render), the render buffers' data, the base and pass uniform sets, the material, UV2, SDFGI and
+// heightfield passes and the constructor (part 4). What they read of the light storage and the cluster builder
+// (checkpoint 3), the sky, GI and the fog (checkpoint 4), the effects (checkpoint 5) and the decals (checkpoint 6) is
+// named in place (D97): until checkpoint 3, Phase A's directional lights and their shadow atlas stand for the light
+// storage's, and an empty cluster buffer for the cluster builder's. The scene shader is the scene renderer's, given
+// here (Godot's constructor gives its init the defines SceneShaderDefines builds). Godot's singleton becomes a back
+// pointer in each geometry instance, the rasterizer's frame number a source this renderer is given and the redraw
+// request a sink (D127). A Godot Transform3D and Projection are Math::Mat4s (SceneMath.hpp), its Rect2 a Math::Rect,
+// its Rect2i a Math::Rect2i, its LocalVector, Vector and PagedArray std::vectors, its PagedAllocator
+// Core::PagedAllocator, its Pair a std::pair, its Ref a std::shared_ptr. Godot names the bits of a packed word in
+// anonymous structs, which -Wpedantic refuses: each is named here (D38). Contract: ARCHITECTURE.md.
 
 #include "Color.hpp"
 #include "Device/MultiUmaBuffer.hpp"
@@ -58,12 +59,15 @@
 #include "Rid.hpp"
 #include "Scene/RenderGeometryInstance.hpp"
 #include "Scene/RendererSceneRender.hpp"
+#include "Scene/RendererSceneRenderRd.hpp"
 #include "Scene/SceneCull.hpp"
 #include "Scene/SceneMath.hpp"
 #include "Scene/SceneShaderForwardClustered.hpp"
 #include "SceneTypes.hpp"
 #include "Storage/MaterialStorage.hpp"
 #include "Storage/MeshStorage.hpp"
+#include "Storage/RenderBufferCustomDataRd.hpp"
+#include "Storage/RenderSceneBuffersRd.hpp"
 #include "Storage/RendererUtilities.hpp"
 #include "Storage/SelfList.hpp"
 #include "Storage/SortArray.hpp"
@@ -77,15 +81,27 @@
 #include <span>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace Runic::Renderer::Detail {
 
+class FramebufferCacheRd;
 class RenderDataRd;
+class RendererCameraAttributes;
 class RenderingDevice;
 
-class RenderForwardClustered {
+// The render buffers' scope of this renderer's data and its textures (Godot's RB_SCOPE_FORWARD_CLUSTERED and RB_TEX_*).
+inline constexpr const char *kRbScopeForwardClustered = "forward_clustered";
+inline constexpr const char *kRbTexSpecular = "specular";
+inline constexpr const char *kRbTexSpecularMsaa = "specular_msaa";
+inline constexpr const char *kRbTexNormalRoughness = "normal_roughness";
+inline constexpr const char *kRbTexNormalRoughnessMsaa = "normal_roughness_msaa";
+inline constexpr const char *kRbTexVoxelGi = "voxel_gi";
+inline constexpr const char *kRbTexVoxelGiMsaa = "voxel_gi_msaa";
+
+class RenderForwardClustered : public RendererSceneRenderRd {
     friend class SceneShaderForwardClustered;
     // The tests' view of Godot's private state (Tests/RenderForwardClusteredTests.cpp, D130).
     friend struct RenderForwardClusteredTestAccess;
@@ -115,22 +131,103 @@ class RenderForwardClustered {
 
     /* Scene Shader */
 
-    // Godot's scene_shader member: the scene renderer holds it until part 4 ports the constructor (m_SceneShader).
+    // Godot's scene_shader member: the scene renderer's, given to the constructor (m_SceneShader), whose init it calls
+    // with SceneShaderDefines before Initialize.
 
   public:
+    // Godot's constructor builds the scene shader's defines and calls its init, then makes its GPU state; here the
+    // scene shader is given, already initialized, and Initialize makes the GPU state. The storages, the camera
+    // attributes and the framebuffer cache Godot reaches through singletons are given (D58).
     RenderForwardClustered(RenderDevice &device, TextureStorage &textures, MaterialStorage &materials,
-                           MeshStorage &meshes, Utilities &utilities, SceneShaderForwardClustered &sceneShader);
-    ~RenderForwardClustered();
+                           MeshStorage &meshes, Utilities &utilities, RendererCameraAttributes &cameraAttributes,
+                           FramebufferCacheRd &framebufferCache, SceneShaderForwardClustered &sceneShader);
+    ~RenderForwardClustered() override;
     RenderForwardClustered(const RenderForwardClustered &) = delete;
     RenderForwardClustered &operator=(const RenderForwardClustered &) = delete;
 
     /* Framebuffer */
 
-    // Godot's RenderBufferDataForwardClustered: its static format functions come with part 3, as the pipelines
-    // compiled for each surface name the framebuffer formats (D128); the render buffers' textures and framebuffers
-    // come with part 4.
-    class RenderBufferDataForwardClustered {
+    class RenderBufferDataForwardClustered : public RenderBufferCustomDataRd {
+      private:
+        RenderSceneBuffersRd *m_RenderBuffers = nullptr;
+        // fsr2_context comes with the FSR2 effect (checkpoint 5); mfx_temporal_context is Metal's
+        // (METAL_MFXTEMPORAL_ENABLED: the parity table's Metal row).
+
+        // The singletons Godot's functions reach (D58); the material storage's nearest sampler goes to the cluster
+        // builder (checkpoint 3).
+        RenderDevice &m_Device;
+        FramebufferCacheRd &m_FramebufferCache;
+
       public:
+        RenderBufferDataForwardClustered(RenderDevice &device, FramebufferCacheRd &framebufferCache);
+
+        // cluster_builder: the cluster builder comes with checkpoint 3. Until then its cluster buffer stands for it:
+        // Phase A's, empty (no positional light, decal or probe is clustered), sized as the builder sizes its own for
+        // the internal size.
+        BufferId clusterBuffer;
+
+        // ss_effects_data (the last frames' projections and transforms, and the SSIL, SSAO, SSR and SSCS buffers)
+        // comes with the screen-space effects (checkpoint 5).
+
+        enum DepthFrameBufferType { DEPTH_FB, DEPTH_FB_ROUGHNESS, DEPTH_FB_ROUGHNESS_VOXELGI };
+
+        UniformSetId renderSdfgiUniformSet;
+
+        void EnsureSpecular();
+        bool HasSpecular() const { return m_RenderBuffers->HasTexture(kRbScopeForwardClustered, kRbTexSpecular); }
+        TextureId GetSpecular() const { return m_RenderBuffers->GetTexture(kRbScopeForwardClustered, kRbTexSpecular); }
+        TextureId GetSpecular(std::uint32_t layer) {
+            return m_RenderBuffers->GetTextureSlice(kRbScopeForwardClustered, kRbTexSpecular, layer,
+                                                    RenderSceneBuffersRd::kBaseMipmap);
+        }
+        TextureId GetSpecularMsaa(std::uint32_t layer) {
+            return m_RenderBuffers->GetTextureSlice(kRbScopeForwardClustered, kRbTexSpecularMsaa, layer,
+                                                    RenderSceneBuffersRd::kBaseMipmap);
+        }
+
+        void EnsureNormalRoughnessTexture();
+        bool HasNormalRoughness() const {
+            return m_RenderBuffers->HasTexture(kRbScopeForwardClustered, kRbTexNormalRoughness);
+        }
+        TextureId GetNormalRoughness() const {
+            return m_RenderBuffers->GetTexture(kRbScopeForwardClustered, kRbTexNormalRoughness);
+        }
+        TextureId GetNormalRoughness(std::uint32_t layer) {
+            return m_RenderBuffers->GetTextureSlice(kRbScopeForwardClustered, kRbTexNormalRoughness, layer,
+                                                    RenderSceneBuffersRd::kBaseMipmap);
+        }
+        TextureId GetNormalRoughnessMsaa() const {
+            return m_RenderBuffers->GetTexture(kRbScopeForwardClustered, kRbTexNormalRoughnessMsaa);
+        }
+        TextureId GetNormalRoughnessMsaa(std::uint32_t layer) {
+            return m_RenderBuffers->GetTextureSlice(kRbScopeForwardClustered, kRbTexNormalRoughnessMsaa, layer,
+                                                    RenderSceneBuffersRd::kBaseMipmap);
+        }
+
+        void EnsureVoxelgi();
+        bool HasVoxelgi() const { return m_RenderBuffers->HasTexture(kRbScopeForwardClustered, kRbTexVoxelGi); }
+        TextureId GetVoxelgi() const { return m_RenderBuffers->GetTexture(kRbScopeForwardClustered, kRbTexVoxelGi); }
+        TextureId GetVoxelgi(std::uint32_t layer) {
+            return m_RenderBuffers->GetTextureSlice(kRbScopeForwardClustered, kRbTexVoxelGi, layer,
+                                                    RenderSceneBuffersRd::kBaseMipmap);
+        }
+        TextureId GetVoxelgiMsaa(std::uint32_t layer) {
+            return m_RenderBuffers->GetTextureSlice(kRbScopeForwardClustered, kRbTexVoxelGiMsaa, layer,
+                                                    RenderSceneBuffersRd::kBaseMipmap);
+        }
+
+        // ensure_fsr2 and get_fsr2_context come with the FSR2 effect (checkpoint 5); ensure_mfx_temporal and
+        // get_mfx_temporal_context are Metal's.
+
+        FramebufferId GetColorOnlyFb();
+        FramebufferId GetColorPassFb(std::uint32_t colorPassFlags);
+        FramebufferId GetDepthFb(DepthFrameBufferType type = DEPTH_FB);
+        FramebufferId GetSpecularOnlyFb();
+        FramebufferId GetVelocityOnlyFb();
+
+        void Configure(RenderSceneBuffersRd *renderBuffers) override;
+        void FreeData() override;
+
         static DataFormat GetSpecularFormat();
         static std::uint32_t GetSpecularUsageBits(bool resolve, bool msaa, bool storage);
         static DataFormat GetNormalRoughnessFormat();
@@ -139,32 +236,23 @@ class RenderForwardClustered {
         static std::uint32_t GetVoxelgiUsageBits(bool resolve, bool msaa, bool storage);
     };
 
-    // Phase A: the constructor's GPU state (the DFG lookup texture, the directional shadow atlas, the base uniform
-    // set, the tonemapper), until part 4 ports the constructor.
+    // The constructor's GPU state: the lightmap and capture buffers, the shadow sampler, the best fit normal and DFG
+    // lookup textures, then _update_shader_quality_settings and the pipeline requirements from the project. The
+    // effects it makes (TAA, FSR2, the screen-space effects) come with checkpoint 5; until checkpoint 3, the stand-ins
+    // for the light storage's directional shadow atlas and buffers and for GI's buffers are made here too.
     Core::Result<void> Initialize();
 
-    // Phase A's frame through Godot's lists (D129), until part 4 ports _render_scene: the culled instances into the
-    // opaque, motion and alpha lists, the directional shadows into their atlas (_render_shadow_*), the depth prepass,
-    // the opaque pass, the alpha pass and the tonemapper into the texture storage's render target (its framebuffer, as
-    // Godot's tonemapper writes render_target_get_rd_framebuffer), in the debug draw mode (the lights are the caller's
-    // to empty for unshaded and overdraw, as Godot's render_scene does). Counts Godot's render info into stats.
-    void Render(const CulledScene &data, Core::Rid renderTarget, RenderStats &stats);
-
-    // Drops the render buffers made for a render target (it is going away).
-    void ForgetRenderTarget(Core::Rid renderTarget);
+    // The light storage's directional lights (light_storage->update_light_buffers and the directional shadows its
+    // light instances give _pre_opaque_render) until checkpoint 3: Phase A's lights with their shadow cameras, from
+    // the scene cull. The scene renderer sets them before each render_scene; nullptr, or empty, for none.
+    void SetDirectionalLightsStandIn(const std::vector<RenderLight> *lights) { m_DirectionalLightsStandIn = lights; }
 
     // _indices_to_primitives: the primitives a surface's indices (or vertices) draw.
     static std::uint32_t IndicesToPrimitives(RSE::PrimitiveType primitive, std::uint32_t indices);
 
     // The defines Godot's constructor gives the scene shader's init (every variant gets them), with the project
-    // settings at their defaults. Until part 4 ports the constructor whole and this renderer owns its scene shader, the
-    // scene renderer passes them on.
+    // settings at their defaults: the scene renderer, which holds the scene shader, passes them on.
     static std::string SceneShaderDefines();
-
-    // RendererSceneRenderRD's debug draw mode (set_debug_draw_mode and get_debug_draw_mode; the rest of it comes with
-    // part 4): the viewport's, which the lists and the passes read.
-    void SetDebugDrawMode(RSE::ViewportDebugDraw debugDraw) { m_DebugDraw = debugDraw; }
-    RSE::ViewportDebugDraw GetDebugDrawMode() const { return m_DebugDraw; }
 
     // RSG::rasterizer->get_frame_number(), which the geometry instances and the lists read to tell a moved instance
     // from a still one; the compositor gives it (part 5). Until then the frame number is kInitialFrameNumber (D127).
@@ -177,30 +265,118 @@ class RenderForwardClustered {
 
     /* GEOMETRY INSTANCE */
 
-    RenderGeometryInstance *GeometryInstanceCreate(Core::Rid base);
-    void GeometryInstanceFree(RenderGeometryInstance *geometryInstance);
+    RenderGeometryInstance *GeometryInstanceCreate(Core::Rid base) override;
+    void GeometryInstanceFree(RenderGeometryInstance *geometryInstance) override;
 
-    std::uint32_t GeometryInstanceGetPairMask();
+    std::uint32_t GeometryInstanceGetPairMask() override;
 
     // These are not used in the Forward+ path, it has different light clustering tech.
-    std::uint32_t GetMaxLightsTotal() { return 0; }
-    std::uint32_t GetMaxLightsPerMesh() { return 0; }
+    std::uint32_t GetMaxLightsTotal() override { return 0; }
+    std::uint32_t GetMaxLightsPerMesh() override { return 0; }
 
     /* PIPELINES */
 
-    void MeshGeneratePipelines(Core::Rid mesh, bool backgroundCompilation);
-    std::uint32_t GetPipelineCompilations(RSE::PipelineSource source);
+    void MeshGeneratePipelines(Core::Rid mesh, bool backgroundCompilation) override;
+    std::uint32_t GetPipelineCompilations(RSE::PipelineSource source) override;
 
     /* SHADER LIBRARY */
 
-    void EnableFeatures(RenderingShaderLibrary::FeatureBits featureBits);
-    std::string GetName() const;
+    void EnableFeatures(RenderingShaderLibrary::FeatureBits featureBits) override;
+    std::string GetName() const override;
 
-    // Godot's update: RendererSceneRenderRD::update (the skies, part 4), then the pipeline requirements from the
-    // project and the light storage. Godot's free forwards to RendererSceneRenderRD::free and comes with it (part 4).
-    void Update();
+    bool Free(Core::Rid rid) override;
+
+    // RendererSceneRenderRD::update (its dirty skies: the sky, checkpoint 4), then the pipeline requirements from the
+    // project and the light storage.
+    void Update() override;
+
+    // get_singleton: not kept (D58). get_cluster_builder_shared comes with the cluster builder (checkpoint 3) and
+    // get_ss_effects with the screen-space effects (checkpoint 5).
+
+    /* callback from updating our lighting UBOs, used to populate cluster builder */
+
+    // setup_added_reflection_probe, setup_added_light and setup_added_decal add to the cluster builder: they come with
+    // it (checkpoint 3); the base's empty ones stand until then.
+
+    void BaseUniformsChanged() override;
+
+    /* SDFGI UPDATE */
+
+    // sdfgi_update, sdfgi_get_pending_region_count, sdfgi_get_pending_region_bounds and
+    // sdfgi_get_pending_region_cascade come with GI (checkpoint 4, D131). sdfgi_get_ubo is GI's uniform buffer
+    // (checkpoint 4): a zeroed one of its size stands for it until then.
+    BufferId SdfgiGetUbo() const;
+
+  protected:
+    /* setup */
+
+    TextureId RenderBuffersGetNormalTexture(const std::shared_ptr<RenderSceneBuffersRd> &renderBuffers) override;
+    TextureId RenderBuffersGetVelocityTexture(const std::shared_ptr<RenderSceneBuffersRd> &renderBuffers) override;
+
+    // environment_set_ssao_quality, environment_set_ssil_quality and environment_set_ssr_half_size set the screen-space
+    // effects' settings: they come with them (checkpoint 5, D131).
+    void EnvironmentSetSsrRoughnessQuality(RSE::EnvironmentSSRRoughnessQuality quality) override;
+
+    // sub_surface_scattering_set_quality and sub_surface_scattering_set_scale come with the screen-space effects
+    // (checkpoint 5, D131).
+
+    /* Rendering */
+
+    void RenderSceneInternal(RenderDataRd *renderData, const Color &defaultBgColor) override;
+    // _render_buffers_debug_draw draws the SSAO, SSIL and GI buffers with the copy effects after the base's debug
+    // draw: it comes with them (checkpoint 5).
+
+    void RenderMaterialInternal(const Math::Mat4 &camTransform, const Math::Mat4 &camProjection, bool camOrthogonal,
+                                const std::vector<RenderGeometryInstance *> &instances, FramebufferId framebuffer,
+                                const Math::Rect2i &region, float exposureNormalization) override;
+    void RenderUv2(const std::vector<RenderGeometryInstance *> &instances, FramebufferId framebuffer,
+                   const Math::Rect2i &region) override;
+    void RenderSdfgi(const std::shared_ptr<RenderSceneBuffersRd> &renderBuffers, const Math::IVec3 &from,
+                     const Math::IVec3 &size, const Math::AABB &bounds,
+                     const std::vector<RenderGeometryInstance *> &instances, TextureId albedoTexture,
+                     TextureId emissionTexture, TextureId emissionAnisoTexture, TextureId geomFacingTexture,
+                     float exposureNormalization) override;
+    void RenderParticleColliderHeightfieldInternal(FramebufferId framebuffer, const Math::Mat4 &camTransform,
+                                                   const Math::Mat4 &camProjection,
+                                                   const std::vector<RenderGeometryInstance *> &instances) override;
 
   private:
+    void SetupRenderBufferData(const std::shared_ptr<RenderSceneBuffersRd> &renderBuffers) override;
+
+    UniformSetId m_RenderBaseUniformSet;
+
+    // lightmap_texture_array_version: the light storage's lightmap array version (checkpoint 3) when the base set was
+    // made; Godot's starts at 0xFFFFFFFF, which no version is, so the first frame makes the set.
+    static constexpr std::uint64_t kNoLightmapTextureArrayVersion = 0xFFFFFFFF;
+    std::uint64_t m_LightmapTextureArrayVersion = kNoLightmapTextureArrayVersion;
+
+    void UpdateRenderBaseUniformSet();
+    UniformSetId SetupSdfgiRenderPassUniformSet(TextureId albedoTexture, TextureId emissionTexture,
+                                                TextureId emissionAnisoTexture, TextureId geomFacingTexture,
+                                                const MaterialStorage::Samplers &samplers,
+                                                std::uint32_t uniformBufferIndex);
+    // _setup_render_pass_uniform_set is declared with the scene state below.
+
+    // Godot's BestFitNormalShaderRD and its version: the shader is baked (Source/Shaders/BuiltIn), one variant.
+    struct BestFitNormal {
+        ShaderId shader;
+        ComputePipelineId pipeline;
+        TextureId texture;
+    } m_BestFitNormal;
+
+    // Godot's IntegrateDfgShaderRD and its version: the shader is baked, one variant.
+    struct IntegrateDfg {
+        ShaderId shader;
+        ComputePipelineId pipeline;
+        TextureId texture;
+    } m_DfgLut;
+
+    // The texture storage's textures of the lookup tables of the area lights (linearly transformed cosines).
+    struct Ltc {
+        Core::Rid lut1Texture;
+        Core::Rid lut2Texture;
+    } m_Ltc;
+
     enum PassMode {
         PASS_MODE_COLOR,
         PASS_MODE_SHADOW,
@@ -425,13 +601,12 @@ class RenderForwardClustered {
         bool lightmapHasSh[MAX_LIGHTMAPS];
         bool lightmapHasSpecular[MAX_LIGHTMAPS];
         std::uint32_t lightmapsUsed = 0;
-        std::uint32_t maxLightmaps = 0; // Godot's constructor sets it (part 4)
+        std::uint32_t maxLightmaps = 0;
         BufferId lightmapBuffer;
 
         InstanceBuffer instanceBuffer[RENDER_LIST_MAX];
         InstanceData *currGpuPtr[RENDER_LIST_MAX] = {};
 
-        // Godot's constructor makes the captures and their buffer (part 4); none until then.
         LightmapCaptureData *lightmapCaptures = nullptr;
         std::uint32_t maxLightmapCaptures = 0;
         BufferId lightmapCaptureBuffer;
@@ -471,15 +646,20 @@ class RenderForwardClustered {
         explicit SceneState(RenderingDevice &device);
     } m_SceneState;
 
-    // _setup_environment for one pass: Phase A's stand-in (update_ubo, D117, with the environment Phase A's frame
-    // gives; none for a shadow pass) until part 4; it takes the next of SceneState's uniform buffers, as Godot's does.
-    std::uint32_t SetupEnvironment(const RenderDataRd *renderData, const EnvironmentSpec *environment, bool noFog,
-                                   const Math::IVec2 &screenSize, const Math::Vec2 &viewportSize,
-                                   const Color &defaultBgColor, bool opaqueRenderBuffers = false,
-                                   bool applyAlphaMultiplier = false, bool pancakeShadows = false);
+    // RenderForwardClustered's singleton: not kept (D58).
+
+    // _setup_environment for one pass: the scene data's update_ubo, then the implementation's data; it takes the next
+    // of SceneState's uniform buffers, as Godot's does.
+    std::uint32_t SetupEnvironment(const RenderDataRd *renderData, bool noFog, const Math::IVec2 &screenSize,
+                                   const Math::Vec2 &viewportSize, const Color &defaultBgColor,
+                                   bool opaqueRenderBuffers = false, bool applyAlphaMultiplier = false,
+                                   bool pancakeShadows = false);
+    void SetupVoxelgis(const std::vector<Core::Rid> &voxelgis);
+    void SetupLightmaps(const RenderDataRd *renderData, const std::vector<Core::Rid> &lightmaps,
+                        const Math::Mat4 &camTransform);
 
     // _setup_render_pass_uniform_set, through the uniform set cache: the bindings of the storages and effects that come
-    // later take Godot's defaults, and the cluster buffer and directional shadow atlas are Phase A's, until they come.
+    // later take Godot's defaults, and the directional shadow atlas is Phase A's, until they come.
     UniformSetId SetupRenderPassUniformSet(RenderListType renderList, const RenderDataRd *renderData, bool isMultiview,
                                            Core::Rid radianceTexture, const MaterialStorage::Samplers &samplers,
                                            std::uint32_t uniformBufferIndex, bool useDirectionalShadowAtlas = false);
@@ -834,16 +1014,33 @@ class RenderForwardClustered {
 
     RenderList m_RenderList[RENDER_LIST_MAX];
 
-    // _update_shader_quality_settings: the scene shader's default specialization from the project's settings.
-    void UpdateShaderQualitySettings();
+    // _update_shader_quality_settings: the scene shader's default specialization from the scene renderer's settings.
+    void UpdateShaderQualitySettings() override;
+
+    /* Effects */
+
+    // taa, fsr2_effect, ss_effects and motion_vectors_store come with checkpoint 5; mfx_temporal_effect is Metal's.
+
+    /* Cluster builder */
+
+    // cluster_builder_shared and current_cluster_builder come with checkpoint 3.
+
+    /* SDFGI */
+    void UpdateSdfgi(RenderDataRd *renderData);
+
+    /* Volumetric fog */
+    SamplerId m_ShadowSampler;
+
+    // _update_volumetric_fog comes with the fog (checkpoint 4).
 
     /* Render shadows */
 
     // Godot's Size2i(1, 1): the viewport size of a shadow pass given none.
     static constexpr int kUnitViewportExtent = 1;
 
-    // _render_shadow_pass, which reads the light storage's light instances, comes with it (checkpoint 3); Phase A's
-    // frame appends its directional shadows with the scene cull's shadow cameras.
+    // _render_shadow_pass, which reads the light storage's light instances and shadow atlases, comes with it
+    // (checkpoint 3); until then _pre_opaque_render appends Phase A's directional shadows with the scene cull's shadow
+    // cameras.
     void RenderShadowBegin();
     void RenderShadowAppend(FramebufferId framebuffer, const std::vector<RenderGeometryInstance *> &instances,
                             const Math::Mat4 &projection, const Math::Mat4 &transform, float zfar, float bias,
@@ -856,30 +1053,48 @@ class RenderForwardClustered {
     void RenderShadowProcess();
     void RenderShadowEnd();
 
-    // Phase A's state until part 4 ports the frame (Impl holds the rest).
-    struct RenderBuffers;
-    RenderBuffers *BuffersFor(Core::Rid renderTarget, Extent size);
-    bool UpdateLights(const CulledScene &data);
-    // tonemap.pipelines[mode].get_render_pipeline: the tonemapper's pipeline for the target's framebuffer format.
-    RenderPipelineId TonemapPipeline(FramebufferFormatId format);
-    // _copy_effects' raster flags: Forward+'s render buffers can be storage, so RendererSceneRenderRD's constructor
-    // gives the copy effects none (CopyEffects comes with checkpoint 4); the octahedral maps are made with compute.
-    bool OctmapUseStorage() const;
+    /* Render Scene */
 
-    RenderDevice &m_Device;
+    // _process_ssao, _process_ssil, _process_ssr, _process_sscs, _copy_framebuffer_to_ss_effects and _process_sss
+    // run the screen-space effects: they come with them (checkpoint 5).
+    void PreOpaqueRender(RenderDataRd *renderData, bool useSsao, bool useSsil, bool useSsr, bool useSscs, bool useGi,
+                         const TextureId *normalRoughnessSlices, const TextureId *voxelGiBufferSlices);
+    // RD::texture_resolve_multisample, its error printed.
+    void ResolveMultisample(TextureId fromTexture, TextureId toTexture);
+
+    /* Debug */
+
+    // _debug_draw_cluster draws the cluster builder's debug view: it comes with it (checkpoint 3).
+
+    // sdfgi_framebuffer_size_cache: the empty framebuffers of the SDFGI pass, by size.
+    struct SizeHash {
+        std::size_t operator()(const Math::IVec2 &size) const;
+    };
+    std::unordered_map<Math::IVec2, FramebufferId, SizeHash> m_SdfgiFramebufferSizeCache;
+
+    // _copy_effects' raster flags: RendererSceneRenderRD's constructor gives the copy effects RASTER_EFFECT_OCTMAP when
+    // the render buffers cannot be storage (CopyEffects comes with checkpoint 5); otherwise the octahedral maps are
+    // made with compute.
+    bool OctmapUseStorage();
+
+    // The storages Godot reaches through singletons (D58); the device is the base's.
     TextureStorage &m_Textures;
     MaterialStorage &m_Materials;
     MeshStorage &m_Meshes;
     Utilities &m_Utilities;
     SceneShaderForwardClustered &m_SceneShader;
 
-    RSE::ViewportDebugDraw m_DebugDraw = RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
     std::function<std::uint64_t()> m_FrameNumber;
     std::function<void()> m_RedrawRequest;
-    // RendererSceneRenderRD's time and time_step: part 4's frame sets them; zero until then, as Phase A's frames had.
-    float m_Time = 0.0f;
-    float m_TimeStep = 0.0f;
 
+    // The light storage's directional lights until checkpoint 3 (SetDirectionalLightsStandIn): their buffer is
+    // filled as update_light_buffers fills the light storage's.
+    const std::vector<RenderLight> *m_DirectionalLightsStandIn = nullptr;
+    bool UpdateLights(const std::vector<RenderLight> &lights, const Math::Mat4 &camTransform,
+                      std::uint32_t &directionalLightCount);
+
+    // The stand-ins of the later checkpoints' storages: the light storage's directional shadow atlas, its light,
+    // probe and decal buffers, and GI's uniform buffers (checkpoints 3, 4 and 6).
     struct Impl;
     std::unique_ptr<Impl> m_Impl;
 };

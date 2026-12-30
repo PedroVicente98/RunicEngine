@@ -147,6 +147,16 @@ inline Core::Error ErrBug() { return Core::Fail("Bug"); }
         }                                                                                                              \
     } while (false)
 
+#define RUNIC_ERR_FAIL_INDEX_MSG(index, size, message)                                                                 \
+    do {                                                                                                               \
+        if (static_cast<long long>(index) < 0 || static_cast<long long>(index) >= static_cast<long long>(size))        \
+            [[unlikely]] {                                                                                             \
+            ::Runic::Renderer::Detail::PrintIndexError(kErrorArea, __func__, static_cast<long long>(index),            \
+                                                       static_cast<long long>(size), #index, #size, message);          \
+            return;                                                                                                    \
+        }                                                                                                              \
+    } while (false)
+
 #define RUNIC_ERR_FAIL_INDEX_V(index, size, retval)                                                                    \
     do {                                                                                                               \
         if (static_cast<long long>(index) < 0 || static_cast<long long>(index) >= static_cast<long long>(size))        \

@@ -3,6 +3,7 @@
 // Tests/References/first_lit_scene/scene.txt and the reference pixels from reference.rgba, both
 // written by Godot (render.gd); the material is the same lit.gdshader file on both sides.
 
+#include "Color.hpp"
 #include "GpuTestSupport.hpp"
 #include "RenderDevice.hpp"
 #include "SceneRenderer.hpp"
@@ -10,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -32,6 +34,7 @@ const std::filesystem::path kSceneDir =
 constexpr double kRequiredMatch = 0.99;   // the owner's tolerance: 99% of the pixels...
 constexpr int kChannelTolerance = 8;      // ...within 8/255 on every channel
 constexpr std::size_t kRgba = 4;
+constexpr std::size_t kAlpha = 3; // the alpha's byte in an RGBA8 pixel
 
 std::string ReadText(const std::filesystem::path &path) {
     std::ifstream file(path, std::ios::binary);
@@ -258,6 +261,16 @@ double MatchShare(const std::vector<std::byte> &image, const std::vector<std::by
     return static_cast<double>(matching) / static_cast<double>(pixels);
 }
 
+// The target's pixels as Godot's capture reads them: texture_2d_get converts the image of a viewport that is not
+// transparent to its RGB8 format, dropping the alpha its color buffer holds (the opaque pass clears it to 0 behind the
+// scene, as Godot's does), and render.gd converts the image back to RGBA8, with an opaque alpha.
+std::vector<std::byte> AsGodotsViewportImage(std::vector<std::byte> pixels) {
+    for (std::size_t p = 0; p < pixels.size() / kRgba; p++) {
+        pixels[p * kRgba + kAlpha] = std::byte{0xFF};
+    }
+    return pixels;
+}
+
 // Writes the rendered image beside the test binary as a PPM, so a failure can be looked at.
 void SaveForInspection(const std::vector<std::byte> &image, Extent size) {
     std::ofstream file("first_lit_scene_runic.ppm", std::ios::binary);
@@ -282,7 +295,7 @@ TEST(SceneRenderer, MatchesGodotsImageOfTheFirstLitScene) {
 
     renderer.Value()->Render(built.target, scene.camera);
     const std::vector<std::byte> image =
-        TextureBytes(*test.device, renderer.Value()->GetRenderTargetTexture(built.target));
+        AsGodotsViewportImage(TextureBytes(*test.device, renderer.Value()->GetRenderTargetTexture(built.target)));
     const std::vector<std::byte> reference = ReadBytes(kSceneDir / "reference.rgba");
     ASSERT_EQ(image.size(), reference.size());
 
@@ -454,6 +467,33 @@ TEST(SceneRenderer, ARenderTargetHasItsSize) {
     ASSERT_EQ(pixels.size(), 64u * 32u * kRgba);
     EXPECT_NEAR(std::to_integer<int>(pixels[0]), 128, 1);
     EXPECT_NEAR(std::to_integer<int>(pixels[1]), 64, 1);
+    EXPECT_NEAR(std::to_integer<int>(pixels[2]), 255, 1);
+    ExpectValidationClean(*test.device);
+}
+
+TEST(SceneRenderer, TheTonemapperScalesTheSceneByTheExposure) {
+    TestDevice test = MakeTestDevice();
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    auto renderer = SceneRenderer::Create(*test.device);
+    ASSERT_TRUE(renderer) << renderer.GetError().message;
+    const RenderTargetId target = renderer.Value()->CreateRenderTarget({64, 32});
+    ASSERT_TRUE(target);
+    // ToneMapper's linear tonemapper: the linear color times the exposure, converted to sRGB for the 8-bit target
+    // (clamped there).
+    EnvironmentSpec environment;
+    environment.backgroundColor = {0.5f, 0.25f, 1.0f};
+    environment.exposure = 2.0f;
+    renderer.Value()->SetEnvironment(environment);
+    renderer.Value()->Render(target, CameraSpec{});
+    const std::vector<std::byte> pixels = TextureBytes(*test.device, renderer.Value()->GetRenderTargetTexture(target));
+    ASSERT_EQ(pixels.size(), 64u * 32u * kRgba);
+    const auto exposed = [](float srgb) {
+        const float linear = Color::SrgbToLinear(srgb) * 2.0f;
+        const float out = linear < 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
+        return int(std::lround(std::clamp(out, 0.0f, 1.0f) * 255.0f));
+    };
+    EXPECT_NEAR(std::to_integer<int>(pixels[0]), exposed(0.5f), 1);
+    EXPECT_NEAR(std::to_integer<int>(pixels[1]), exposed(0.25f), 1);
     EXPECT_NEAR(std::to_integer<int>(pixels[2]), 255, 1);
     ExpectValidationClean(*test.device);
 }

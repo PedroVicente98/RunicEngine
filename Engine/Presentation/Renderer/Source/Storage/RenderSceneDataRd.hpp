@@ -34,16 +34,20 @@
 // Godot's RenderSceneDataRD: the data of one frame of a viewport (the camera and its previous frame, the views, the
 // planes, the shadow and reflection atlases' pixel sizes, the time) that update_ubo loads into the uniform buffer the
 // scene shader and the effects read (set 1, binding 0), with Godot's UBO layout and its flags. update_ubo reads the
-// scene renderer (its shadow kernels and roughness limiter), the environment, the sky, the reflection probes and the
-// camera attributes: it comes with the scene renderer in step 6, and its branches that read checkpoints 3 to 5 are
-// named in place there (D117); until then the forward renderer fills the buffer as Phase A did. A Transform3D and a
+// scene renderer (its shadow kernels, roughness limiter and environments), the camera attributes, the sky and the
+// reflection probes: it is given the scene renderer, which holds the camera attributes, instead of Godot's singletons
+// (D58), and what it reads of the sky (checkpoint 4) and the light storage (checkpoint 3) is named in place (D117). A
+// Transform3D and a
 // Projection are Math::Mat4s; Godot's RendererSceneRender::MAX_RENDER_VIEWS is kMaxRenderViews here; Runic
 // builds Godot's single-precision math, so the REAL_T_IS_DOUBLE fields are not taken. The fields Godot leaves
 // uninitialized (camera_visible_layers, the radiance sizes, the time and its step) start at zero. Contract:
 // ARCHITECTURE.md.
 
+#include "Color.hpp"
 #include "Math.hpp"
 #include "RenderDevice.hpp"
+#include "RenderingServerEnums.hpp"
+#include "Rid.hpp"
 #include "Scene/RendererSceneRender.hpp"
 #include "Storage/RenderSceneData.hpp"
 
@@ -53,6 +57,7 @@
 namespace Runic::Renderer::Detail {
 
 class RenderingDevice;
+class RendererSceneRenderRd;
 
 // This is a container for data related to rendering a single frame of a viewport where we load this data into a UBO
 // that can be used by the main scene shader but also by various effects.
@@ -115,12 +120,19 @@ class RenderSceneDataRd : public RenderSceneData {
 
     // Godot's create_uniform_buffer reads the device's singleton; here it is given the device.
     BufferId CreateUniformBuffer(RenderingDevice &device);
-    // update_ubo comes with the scene renderer in step 6 (D117).
+    // update_ubo: Godot's reads the scene renderer's and the device's singletons; here they are given.
+    void UpdateUbo(RendererSceneRenderRd &renderSceneRender, RenderingDevice &device, BufferId uniformBuffer,
+                   RSE::ViewportDebugDraw debugMode, Core::Rid env, Core::Rid reflectionProbeInstance,
+                   Core::Rid cameraAttributes, bool pancakeShadows, const Math::IVec2 &screenSize,
+                   const Math::Vec2 &viewportSize, const Color &defaultBgColor, float luminanceMultiplier,
+                   bool opaqueRenderBuffers, bool applyAlphaMultiplier);
     BufferId GetUniformBuffer() const override;
 
     static constexpr std::uint32_t GetUniformBufferSizeBytes() { return sizeof(UboData); }
 
   private:
+    friend struct RenderSceneDataRdTestAccess; // the tests read the UBO's layout
+
     BufferId m_UniformBuffer; // loaded into this uniform buffer (supplied externally)
 
     enum SceneDataFlags {

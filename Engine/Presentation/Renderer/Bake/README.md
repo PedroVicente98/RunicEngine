@@ -26,3 +26,8 @@ It compiles the module's shader sources itself (`Source/Shaders/GlslCompiler.cpp
 `EmbedSources.cmake` (REN-3) is the build-time half of `runic_renderer_embed_sources`: run as `cmake -P`, it writes a
 header holding text files as byte arrays with their paths, so the scene shader's GLSL (`Source/Shaders/Scene/`) is in
 the program and the renderer compiles it with each material at run time, as Godot keeps its `.glsl` files as strings.
+
+`MakeLtcLut.cmake` (REN-6, checkpoint 1, step 6, part 4) does what Godot's `servers/rendering/storage/make_ltc_lut.py`
+does: run as `cmake -P` by the module's `CMakeLists.txt`, it reads Godot's two LTC tables (`Source/Storage/Ltc/`, each
+a 148-byte DDS header and 64 x 64 RGBA 32-bit floats) and writes `RendererLtcLut.hpp` (build tree) with
+`kLtcLutDimensions` and the two tables' bytes, as `ltc_lut.gen.h` holds them.

@@ -110,9 +110,28 @@ runic_renderer_bake_shader(runic_renderer NAME blit SOURCE "${_runic_builtin_dir
     HEADER RendererBuiltInShaders.hpp NAMESPACE Runic::Renderer::Detail
     VARIANTS NONE USE_LAYER "USE_LAYER,APPLY_LENS_DISTORTION")
 runic_renderer_bake_shader(runic_renderer NAME tonemap SOURCE "${_runic_builtin_dir}/tonemap.glsl"
-    HEADER RendererTonemapShaders.hpp NAMESPACE Runic::Renderer::Detail)
+    HEADER RendererTonemapShaders.hpp NAMESPACE Runic::Renderer::Detail
+    VARIANTS NONE USE_GLOW_FILTER_BICUBIC USE_1D_LUT "USE_GLOW_FILTER_BICUBIC,USE_1D_LUT")
 runic_renderer_bake_shader(runic_renderer NAME integrate_dfg SOURCE "${_runic_builtin_dir}/integrate_dfg.glsl"
     HEADER RendererDfgShaders.hpp NAMESPACE Runic::Renderer::Detail)
+runic_renderer_bake_shader(runic_renderer NAME best_fit_normal SOURCE "${_runic_builtin_dir}/best_fit_normal.glsl"
+    HEADER RendererBestFitNormalShaders.hpp NAMESPACE Runic::Renderer::Detail)
+
+# The area lights' lookup tables (Source/Storage/Ltc/README.md): Godot's LTC data, written as a header when the module
+# builds (Bake/MakeLtcLut.cmake, as Godot's make_ltc_lut.py writes ltc_lut.gen.h).
+set(_runic_ltc_dir "${CMAKE_CURRENT_SOURCE_DIR}/Source/Storage/Ltc")
+set(_runic_ltc_out "${CMAKE_CURRENT_BINARY_DIR}/BakedData/runic_renderer")
+set(_runic_ltc_header "${_runic_ltc_out}/RendererLtcLut.hpp")
+set(_runic_ltc_script "${CMAKE_CURRENT_SOURCE_DIR}/Bake/MakeLtcLut.cmake")
+add_custom_command(OUTPUT "${_runic_ltc_header}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${_runic_ltc_out}"
+    COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${_runic_ltc_header}" "-DNAMESPACE=Runic::Renderer::Detail"
+        "-DLUT1=${_runic_ltc_dir}/ltc_lut1.dds" "-DLUT2=${_runic_ltc_dir}/ltc_lut2.dds" -P "${_runic_ltc_script}"
+    DEPENDS "${_runic_ltc_dir}/ltc_lut1.dds" "${_runic_ltc_dir}/ltc_lut2.dds" "${_runic_ltc_script}"
+    COMMENT "Writing the LTC lookup tables (RendererLtcLut.hpp)"
+    VERBATIM)
+target_sources(runic_renderer PRIVATE "${_runic_ltc_header}")
+target_include_directories(runic_renderer PRIVATE "${_runic_ltc_out}")
 
 # The scene shader (REN-3): Godot's scene_forward_clustered.glsl and its includes, kept as text and compiled with each
 # material at run time (Source/Shaders/Scene/README.md).
@@ -122,11 +141,12 @@ runic_renderer_embed_sources(runic_renderer SYMBOL kSceneShaderSources HEADER Re
     NAMESPACE Runic::Renderer::Detail BASE_DIR "${_runic_scene_dir}" FILES ${_runic_scene_sources})
 
 # The graph's tests drive the private graph with a recording driver; the screen test resizes an SDL window. The
-# shader tests read private headers and bake their own shaders; the material tests read their template at run time.
+# shader tests read private headers and bake their own shaders; the material tests read their template at run time;
+# the forward renderer's tests read the LTC tables it uploads.
 if(TARGET RunicRendererTests)
     target_link_libraries(RunicRendererTests PRIVATE Runic::Window SDL3::SDL3-static)
     target_include_directories(RunicRendererTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source"
-        "${CMAKE_CURRENT_BINARY_DIR}/BakedShaders/runic_renderer"
+        "${CMAKE_CURRENT_BINARY_DIR}/BakedShaders/runic_renderer" "${_runic_ltc_out}"
         "${CMAKE_CURRENT_BINARY_DIR}/EmbeddedSources/runic_renderer")
     target_compile_definitions(RunicRendererTests PRIVATE
         RUNIC_RENDERER_TEST_SHADERS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests/Shaders")
