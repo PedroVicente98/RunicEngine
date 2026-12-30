@@ -99,9 +99,11 @@ RenderingServer and its RSG globals (the renderer context):
 - The scene: `CreateInstance` (a mesh and a transform), `SetInstanceTransform`, `SetInstanceMaterialOverride`,
   `CreateDirectionalLight` (orthogonal shadow), `SetLightTransform`, `SetEnvironment` (background color, ambient color,
   the linear tonemapper).
-- `CreateRenderTarget` (Godot's render target, made and sized for one view as Godot's viewports do, since REN-6 step 5,
-  part 4), `GetRenderTargetTexture` (its viewport texture, whose alpha reads as one, since step 6, part 4),
-  `Render(target, CameraSpec)` (recorded into the device's frame),
+- `CreateRenderTarget` (a Godot viewport with its render target and camera, since REN-6 step 6, part 5),
+  `GetRenderTargetTexture` (its viewport texture, whose alpha reads as one, since step 6, part 4),
+  `Render(target, CameraSpec)` (the viewport drawn once through `draw_viewports`, recorded into the device's frame; a
+  target of a pixel is not drawn), `BeginFrame(frameStep)` and `EndFrame(present)` (the rendering server's frame on the
+  compositor: its clock, the timestamps' frame begin, the swap; since part 5),
   `LastRenderStats` (visible and culled instances, shadow casters, Godot's render info), `Free`. What a user made and
   did not free (textures, render targets) is freed with the renderer.
 - REN-4: `SetDebugGeometry` (Core's `DebugGeometry`, with the `DebugMeshLibrary` its mesh instances name; copied,
@@ -1075,6 +1077,66 @@ Part 4, the frame (`Scene/RendererSceneRenderRd`, from `renderer_scene_render_rd
   `SceneRenderer.TheTonemapperScalesTheSceneByTheExposure`; the interface's test drops the 32 calls. The first lit
   scene on Godot's frame: 99.997% of the pixels within 8/255, the largest difference 100/255, as before; the Renderer's
   debug tests take 304 s for 266 tests.
+
+Part 5, the compositor and the viewports (`Scene/RendererCompositor` and `Scene/RendererCompositorRd`, from
+`renderer_compositor.h`, `.cpp`, `renderer_rd/renderer_compositor_rd.h`, `.cpp` and `rendering_server_types.h`;
+`Scene/RendererViewport`, from `renderer_viewport.h` and `.cpp`):
+
+- **Godot's compositor** (`RendererCompositorRd`): its constructor makes and owns the uniform set and framebuffer
+  caches, the shader cache's settings, the texture, material and mesh storages, the utilities, the texture blit shader
+  and the scene renderer (Forward+, with its scene shader); `initialize` makes the blit's shaders (one per mode, baked),
+  quad and sampler. The frame: `begin_frame` counts the frames from 1 and keeps the step and the time, rolled over each
+  hour and given to the scene renderer; `end_frame` swaps the screens. `blit_render_targets_to_screen` draws each
+  target's rect with its lens distortion, the screen's rotation, the target's sRGB and debanding, and the HDR reference
+  multiplier and output range; `set_boot_image_with_stretch` draws the boot image with its stretch
+  (`get_splash_stretched_screen_rect`) on the screen cleared to its color, presents it and frees what it made;
+  `finalize` frees the storages, the scene renderer and the blit. Runic's differences: `Create` and `Initialize` report
+  what the device refused (Godot prints it and goes on); the shader cache's folder is the device spec's
+  `shaderCachePath` (empty: no cache), as Runic has no `user://` or `res://`; `BlitRenderTargetsToScreenList` blits into
+  a list the caller opened and ends, so the debug overlay draws after it (Runic's own); GL's `create`, `make_current`
+  and `is_viable` are excluded. The canvas, light storage, particles and fog it makes come with their modules.
+- **Godot's viewports** (`RendererViewport`), whole but for what waits: each viewport's render target, size, update and
+  clear modes, scaling, MSAA, screen-space AA, TAA, debanding, forced motion vectors, mesh LOD threshold, debug draw,
+  transparency, HDR 2D, the SDF and VRS settings (passed to the render target), the 3D render buffers made at its first
+  3D draw and configured with Godot's fallbacks (no scaling at a spatial scale of 1, Mobile's and Compatibility's
+  limits, MetalFX's features and limits, no upscaler for downsampling or when none is available, TAA given up for a
+  temporal upscaler) and jitter phases, the count of viewports that need motion vectors (the mesh storage reads it,
+  D115), the previous camera (the first of each frame), the parents and the draw order (children first), the screens
+  they are attached to, the environment's inheritance, the occlusion culling's settings, the render info and the
+  measured times; `draw_viewports` decides what each pass draws (update modes, the screens' rects, the parents drawn,
+  more than a pixel), clears each viewport (Godot's default clear color, transparent, or not), draws its camera through
+  the scene cull's calls, and blits the screens' viewports when it swaps. Godot's `WARN_PRINT_ONCE` statics are flags
+  per viewport object. What waits is named in place: the canvases and their 2D lights, SDF and layers (REN-7: until
+  then Godot's path without a canvas, which only marks the SDF off), the occlusion culling's buffers (checkpoint 2; its
+  settings are kept), the shadow atlas (checkpoint 3; its size is kept); the Compatibility renderer's window and XR are
+  excluded. `viewport_set_use_xr` and the canvas calls are left out; `viewport_set_vflip` and
+  `_resize_occlusion_culling_buffer` are declared by Godot and never defined.
+- **The scene cull's calls (D136):** the viewports reach `RSG::scene` (a camera, a scenario, its environment, the
+  scenario's visibility mask, `render_empty_scene`, `render_camera`) through `RenderingMethodCalls`, which the server
+  gives; one not given is the cull's "nothing there". Until checkpoint 2 the facade gives them: a camera per viewport,
+  one scenario holding its environment, and `render_camera` with Phase A's cull.
+- **The facade on them (D136, replacing D135):** `SceneRenderer::Create` makes the server's parts in `_init`'s order
+  (the camera attributes, the compositor made and initialized, the viewports) and sets Main's default clear color; a
+  render target is a viewport with its camera in the scenario; `Render` draws it once (`VIEWPORT_UPDATE_ONCE`, then
+  `draw_viewports` without a swap), so a target of a pixel is not drawn, as in Godot; `BeginFrame` and `EndFrame` are
+  `_draw`'s `begin_frame` (with the timestamps' frame begin) and `end_frame`. RunicClient calls both; the RunicEditor
+  calls `BeginFrame` (EditorUI swaps). The facade frees its viewports, then the viewports, then the compositor (Godot
+  finalizes the compositor first; Runic's viewports free their render targets in the texture storage the compositor
+  owns). Phase A's `ScreenBlit` is gone: Godot's blit draws the targets, and drops its uniform sets through the
+  dependency cascade.
+- **Godot's render timestamps** (a gap of part 3, fixed here): the forward renderer captures 44 of Godot's 50 and the RD
+  scene renderer its `Tonemap`; the other six (the omni lights' cube shadows, the depth for SSAO and SSIL, and
+  `_process_ssao`, `_ssil`, `_ssr`, `_sscs`) and the scene renderer's other four (depth of field, auto exposure, glow,
+  SMAA) sit in the code they time, which comes with checkpoints 3 and 5. `RUNIC_RENDER_TIMESTAMP` takes any text.
+- **A memory-safety fix:** the texture storage's default clear color was left unset until Main set it; it starts as
+  Godot's `Color()`, opaque black.
+- **Tests:** `RendererCompositorRd.*` (the frame's clock and its roll-over, the reference multiplier),
+  `RenderingServerTypes.TheSplashRectFollowsTheStretchMode`, `RendererViewport.*` (12: the render target, the render
+  buffers' fallbacks and jitter, the motion vectors' count, the previous camera, the draw order, the update modes, the
+  clears, the screens' viewports, the environment's inheritance, the occlusion settings, the scene cull's calls with the
+  render info, the measured times), `CompositorScreen.*` (a screen's viewport blitted by the pass, the boot image) and
+  `OffscreenScreen.TheSceneRenderersFrameBeginsAndEndsOnTheCompositor`. The first lit scene through the viewport:
+  99.997% of the pixels within 8/255, the largest difference 100/255, as before.
 
 ## The 4.7.2 to 4.8 changes (REN-14)
 

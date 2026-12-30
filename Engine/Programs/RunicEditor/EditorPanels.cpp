@@ -184,6 +184,9 @@ void ViewportPanel::Draw() {
     Renderer::CameraSpec camera;
     camera.transform = LookFrom(CameraEye(m_Orbit), kTarget);
     DrawServerView(camera);
+    // Godot's RenderingServer::draw: the compositor's frame, by ImGui's frame step; the editor's UI layer ends it when
+    // it swaps the device's buffers (the compositor's end_frame does only that).
+    m_Scene->BeginFrame(static_cast<double>(ImGui::GetIO().DeltaTime));
     m_Scene->Render(m_Target, camera);
     const ImVec2 corner = ImGui::GetCursorScreenPos();
     ImGui::Image(ImTextureRef(static_cast<ImTextureID>(m_Shown)), area);

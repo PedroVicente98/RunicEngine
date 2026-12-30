@@ -271,6 +271,9 @@ constexpr std::string_view kDebugVoxelGisLabel = "Debug VoxelGIs";
 constexpr std::string_view kDrawSkyLabel = "Draw Sky";
 constexpr std::string_view kResolveMsaaPostTransparentLabel = "Resolve MSAA (Post-Transparent)";
 constexpr std::string_view kCopyFramebufferForSsLabel = "Copy Framebuffer for SSIL/SSR";
+constexpr std::string_view kProcessSssLabel = "Process Sub-Surface Scattering";
+constexpr std::string_view kFsr2Label = "FSR2";
+constexpr std::string_view kTaaLabel = "TAA";
 // The secondary passes' labels.
 constexpr std::string_view kRenderColliderHeightfieldLabel = "Render Collider Heightfield";
 constexpr std::string_view kRender3dMaterialLabel = "Render 3D Material";
@@ -620,10 +623,10 @@ RenderForwardClustered::RenderForwardClustered(RenderDevice &device, TextureStor
                                                RendererCameraAttributes &cameraAttributes,
                                                FramebufferCacheRd &framebufferCache,
                                                SceneShaderForwardClustered &sceneShader)
-    : RendererSceneRenderRd(device, textures, materials, meshes, cameraAttributes, framebufferCache,
+    : RendererSceneRenderRd(device, textures, materials, meshes, utilities, cameraAttributes, framebufferCache,
                             std::string(kRenderingMethodForwardPlus)),
       m_SceneState(device.GetRenderingDevice()), m_Textures(textures), m_Materials(materials), m_Meshes(meshes),
-      m_Utilities(utilities), m_SceneShader(sceneShader), m_Impl(std::make_unique<Impl>()) {}
+      m_SceneShader(sceneShader), m_Impl(std::make_unique<Impl>()) {}
 
 RenderForwardClustered::~RenderForwardClustered() {
     // ss_effects, taa and fsr2_effect come with checkpoint 5; mfx_temporal_effect and motion_vectors_store are Metal's.
@@ -2006,7 +2009,8 @@ void RenderForwardClustered::UpdateSdfgi(RenderDataRd *renderData) {
     }
 
     if (rb && rb->HasCustomData(kRbScopeSdfgi)) {
-        // "Render SDFGI": the SDFGI data's render_region for each of the frame's SDFGI regions and its
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Render SDFGI");
+        // The SDFGI data's render_region for each of the frame's SDFGI regions and its
         // render_static_lights, with the camera attributes' exposure normalization, come with GI (checkpoint 4), which
         // makes the data.
     }
@@ -3978,6 +3982,8 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
     // first of all, make a new render pass
     // fill up ubo
 
+    RUNIC_RENDER_TIMESTAMP(m_Utilities, "Prepare 3D Scene");
+
     // get info about our rendering effects
     bool ceNeedsMotionVectors = CompositorEffectsHasFlag(renderData, RSE::COMPOSITOR_EFFECT_FLAG_NEEDS_MOTION_VECTORS);
     bool ceNeedsNormalRoughness = CompositorEffectsHasFlag(renderData, RSE::COMPOSITOR_EFFECT_FLAG_NEEDS_ROUGHNESS);
@@ -4020,6 +4026,8 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
     renderData->clusterMaxElements = rb->GetMaxClusterElements();
 
     // _update_vrs: VRS comes with checkpoint 5.
+
+    RUNIC_RENDER_TIMESTAMP(m_Utilities, "Setup 3D Scene");
 
     bool usingDebugMvs = GetDebugDrawMode() == RSE::VIEWPORT_DEBUG_DRAW_MOTION_VECTORS;
     bool usingTaa = rb->GetUseTaa();
@@ -4317,6 +4325,7 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
             (reflectionSource == RSE::ENV_REFLECTION_SOURCE_BG && bgMode == RSE::ENV_BG_SKY) ||
             reflectionSource == RSE::ENV_REFLECTION_SOURCE_SKY ||
             EnvironmentGetAmbientSource(renderData->environment) == RSE::ENV_AMBIENT_SOURCE_SKY) {
+            RUNIC_RENDER_TIMESTAMP(m_Utilities, kSetupSkyLabel);
             m_Device.DrawCommandBeginLabel(kSetupSkyLabel);
 
             // Setup our sky render information for this frame/viewport: sky.setup_sky (checkpoint 4).
@@ -4383,6 +4392,11 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
     if (depthPrePass) { // depth pre pass
         bool needsPreResolve = NeedsPostPrepassRender(renderData, usingSdfgi || usingVoxelgi);
         if (needsPreResolve) {
+            RUNIC_RENDER_TIMESTAMP(m_Utilities, "GI + Render Depth Pre-Pass (Parallel)");
+        } else {
+            RUNIC_RENDER_TIMESTAMP(m_Utilities, kDepthPrePassLabel);
+        }
+        if (needsPreResolve) {
             // pre clear the depth framebuffer, as AMD (and maybe others?) use compute for it, and barrier other compute
             // shaders.
             m_Device.DrawListBegin(depthFramebuffer, DrawFlags::ClearAll, depthPassClear, kReversedZFar);
@@ -4412,6 +4426,7 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
         m_Device.DrawCommandEndLabel();
 
         if (useMsaa) {
+            RUNIC_RENDER_TIMESTAMP(m_Utilities, kResolveDepthPrePassLabel);
             m_Device.DrawCommandBeginLabel(kResolveDepthPrePassLabel);
             if (depthPassMode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS ||
                 depthPassMode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS_VOXEL_GI) {
@@ -4437,6 +4452,7 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
             RUNIC_WARN_PRINT("Pre opaque rendering effects can't access resolved depth buffers.");
         }
 
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Process Pre Opaque Compositor Effects");
         ProcessCompositorEffects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_OPAQUE, renderData);
     }
 
@@ -4460,6 +4476,8 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
 
     // current_cluster_builder->get_cluster_count_by_type(ELEMENT_TYPE_AREA_LIGHT) sets cluster_has_area_light: the
     // stand-in's cluster buffer holds no area light (checkpoint 3), so the default specialization's stands.
+
+    RUNIC_RENDER_TIMESTAMP(m_Utilities, kOpaquePassLabel);
 
     m_Device.DrawCommandBeginLabel(kOpaquePassLabel);
 
@@ -4524,6 +4542,8 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
         if (renderMotionPass) {
             m_Device.DrawCommandBeginLabel(kMotionPassLabel);
 
+            RUNIC_RENDER_TIMESTAMP(m_Utilities, kMotionPassLabel);
+
             rpUniformSet = SetupRenderPassUniformSet(RENDER_LIST_MOTION, renderData, isMultiview, radianceTexture,
                                                      samplers, opaquePassUniformBufferIndex, true);
 
@@ -4551,6 +4571,7 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
             // resolve_effects->resolve_depth for each view (checkpoint 5).
         }
 
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Process Post Opaque Compositor Effects");
         ProcessCompositorEffects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_OPAQUE, renderData);
     }
 
@@ -4571,6 +4592,8 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
     }
 
     if (drawSky || drawSkyFogOnly) {
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Render Sky");
+
         m_Device.DrawCommandBeginLabel(kDrawSkyLabel);
         DrawListId drawList = m_Device.DrawListBegin(colorOnlyFramebuffer, DrawFlags::DefaultAll, {}, kSkyClearDepth,
                                                      kDefaultClearStencil, renderData->renderRegion.ToRect());
@@ -4583,6 +4606,8 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
     }
 
     if (useMsaa) {
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Resolve MSAA");
+
         if (m_SceneState.usedScreenTexture || usingSeparateSpecular || cePreTransparentResolvedColor) {
             for (std::uint32_t v = 0; v < rb->GetViewCount(); v++) {
                 ResolveMultisample(rb->GetColorMsaa(v), rb->GetInternalTexture(v));
@@ -4601,17 +4626,23 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
     }
 
     {
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Process Post Sky Compositor Effects");
         // Don't need to check for depth or color resolve here, we've already triggered it.
         ProcessCompositorEffects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_SKY, renderData);
     }
 
     if (usingSeparateSpecular) {
         if (usingSss) {
-            // "Process Sub-Surface Scattering": _process_sss runs the screen-space effects (checkpoint 5).
+            RUNIC_RENDER_TIMESTAMP(m_Utilities, "Sub-Surface Scattering");
+            m_Device.DrawCommandBeginLabel(kProcessSssLabel);
+            // _process_sss runs the screen-space effects (checkpoint 5).
+            m_Device.DrawCommandEndLabel();
         }
 
         {
-            // just mix specular back: copy_effects->merge_specular (checkpoint 5).
+            // just mix specular back
+            RUNIC_RENDER_TIMESTAMP(m_Utilities, "Merge Specular");
+            // copy_effects->merge_specular (checkpoint 5).
         }
     }
 
@@ -4620,6 +4651,7 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
         // Canvas background mode does not clear the color buffer, but copies over it. If screen-space specular effects
         // are enabled and the background is blank, this results in ghosting due to the separate specular buffer copy.
         // Need to explicitly clear the specular buffer once we're done with it to fix it.
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Clear Separate Specular (Canvas Background Mode)");
         std::vector<ClearColor> blankClearColor;
         blankClearColor.push_back(kOpaqueBlack);
         m_Device.DrawListBegin(rbData->GetSpecularOnlyFb(), DrawFlags::ClearAll, blankClearColor);
@@ -4633,6 +4665,8 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
     }
 
     if (m_SceneState.usedScreenTexture || m_GlobalSurfaceData.screenTextureUsed) {
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Copy Screen Texture");
+
         RenderBuffersEnsureScreenTexture(renderData);
 
         if (m_SceneState.usedScreenTexture) {
@@ -4642,6 +4676,8 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
     }
 
     if (m_SceneState.usedDepthTexture || m_GlobalSurfaceData.depthTextureUsed) {
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Copy Depth Texture");
+
         RenderBuffersEnsureDepthTexture(renderData);
 
         if (m_SceneState.usedDepthTexture) {
@@ -4667,8 +4703,11 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
             }
         }
 
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Process Pre Transparent Compositor Effects");
         ProcessCompositorEffects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT, renderData);
     }
+
+    RUNIC_RENDER_TIMESTAMP(m_Utilities, kTransparentPassLabel);
 
     m_Device.DrawCommandBeginLabel(kTransparentPassLabel);
 
@@ -4700,6 +4739,7 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
     m_Device.DrawCommandEndLabel();
 
     if (rbData && useMsaa) {
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "> Resolve MSAA (Post-Transparent)");
         m_Device.DrawCommandBeginLabel(kResolveMsaaPostTransparentLabel);
 
         bool compositorNeedsResolvedDepth = CompositorEffectsHasFlag(
@@ -4710,44 +4750,58 @@ void RenderForwardClustered::RenderSceneInternal(RenderDataRd *renderData, const
         bool resolveVelocityBuffer =
             (usingTaa || usingUpscaling || ceNeedsMotionVectors) && rb->HasVelocityBuffer(true);
 
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Resolve Color");
         for (std::uint32_t v = 0; v < rb->GetViewCount(); v++) {
             ResolveMultisample(rb->GetColorMsaa(v), rb->GetInternalTexture(v));
         }
         if (resolveTransparentDepth) {
+            RUNIC_RENDER_TIMESTAMP(m_Utilities, "Resolve Depth");
             // resolve_effects->resolve_depth for each view (checkpoint 5).
         }
         if (resolveVelocityBuffer) {
+            RUNIC_RENDER_TIMESTAMP(m_Utilities, "Resolve Velocity Buffer");
             for (std::uint32_t v = 0; v < rb->GetViewCount(); v++) {
                 ResolveMultisample(rb->GetVelocityBuffer(true, v), rb->GetVelocityBuffer(false, v));
             }
         }
 
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "< Resolve MSAA (Post-Transparent)");
         m_Device.DrawCommandEndLabel();
     }
 
     m_Device.DrawCommandBeginLabel(kCopyFramebufferForSsLabel);
     if (usingSsil || usingSsr) {
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Copy Final Framebuffer (SSIL/SSR)");
         // _copy_framebuffer_to_ss_effects (the screen-space effects, checkpoint 5).
     }
     m_Device.DrawCommandEndLabel();
 
     {
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Process Post Transparent Compositor Effects");
         ProcessCompositorEffects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_TRANSPARENT, renderData);
     }
 
     if (rbData && (usingUpscaling || usingTaa)) {
         if (scaleType == SCALE_FSR2) {
-            // FSR2 (rb_data->ensure_fsr2, the luminance's exposure, fsr2_effect->upscale for each view with the
-            // reprojection of the previous frame's camera) comes with the effects (checkpoint 5).
+            // rb_data->ensure_fsr2 and the luminance's exposure come with the effects (checkpoint 5).
+            m_Device.DrawCommandBeginLabel(kFsr2Label);
+            RUNIC_RENDER_TIMESTAMP(m_Utilities, kFsr2Label);
+            // fsr2_effect->upscale for each view, with the reprojection of the previous frame's camera (checkpoint 5).
+            m_Device.DrawCommandEndLabel();
         } else if (scaleType == SCALE_MFX) {
             // MetalFX temporal is Metal's.
         } else if (usingTaa) {
+            m_Device.DrawCommandBeginLabel(kTaaLabel);
+            RUNIC_RENDER_TIMESTAMP(m_Utilities, kTaaLabel);
             // taa->process (checkpoint 5).
+            m_Device.DrawCommandEndLabel();
         }
     }
 
     if (rbData) {
         // _debug_draw_cluster draws the cluster builder's debug view (checkpoint 3).
+
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Tonemap");
 
         RenderBuffersPostProcessAndTonemap(renderData);
     }
@@ -4790,6 +4844,8 @@ void RenderForwardClustered::PreOpaqueRender(RenderDataRd *renderData, bool /*us
             std::static_pointer_cast<RenderBufferDataForwardClustered>(rb->GetCustomData(kRbScopeForwardClustered));
     }
 
+    RUNIC_RENDER_TIMESTAMP(m_Utilities, "Setup Shadows");
+
     if (rb && useGi && rb->HasCustomData(kRbScopeSdfgi)) {
         // The SDFGI data's store_probes comes with GI (checkpoint 4), which makes the data.
     }
@@ -4830,6 +4886,14 @@ void RenderForwardClustered::PreOpaqueRender(RenderDataRd *renderData, bool /*us
     bool renderShadows = renderData->directionalShadows.size() || renderData->shadows.size();
     bool renderGi = rb && useGi;
 
+    if (renderShadows && renderGi) {
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Render GI + Render Directional/SpotLight Shadows (Parallel)");
+    } else if (renderShadows) {
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Render Directional/SpotLight Shadows");
+    } else if (renderGi) {
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Render GI");
+    }
+
     // prepare shadow rendering
     if (renderShadows) {
         RenderShadowBegin();
@@ -4860,6 +4924,8 @@ void RenderForwardClustered::PreOpaqueRender(RenderDataRd *renderData, bool /*us
     // With ss_effects (checkpoint 5): SSIL's and SSR's last frame buffers, the depth downsampled for SSAO and SSIL,
     // then _process_ssao, _process_ssil, _process_sscs and _process_ssr.
 
+    RUNIC_RENDER_TIMESTAMP(m_Utilities, "Pre Opaque Render");
+
     // current_cluster_builder->begin: the cluster builder (checkpoint 3).
 
     // using_shadows (a reflection probe's renders_shadows) and update_reflection_probe_buffer are the light storage's
@@ -4877,13 +4943,16 @@ void RenderForwardClustered::PreOpaqueRender(RenderDataRd *renderData, bool /*us
     // current_cluster_builder->bake_cluster: the cluster builder (checkpoint 3).
 
     if (rbData) {
-        // "Update Volumetric Fog": _update_volumetric_fog comes with the fog (checkpoint 4).
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, "Update Volumetric Fog");
+        // _update_volumetric_fog comes with the fog (checkpoint 4).
     }
 }
 
 void RenderForwardClustered::RenderParticleColliderHeightfieldInternal(
     FramebufferId framebuffer, const Math::Mat4 &camTransform, const Math::Mat4 &camProjection,
     const std::vector<RenderGeometryInstance *> &instances) {
+    RUNIC_RENDER_TIMESTAMP(m_Utilities, "Setup GPUParticlesCollisionHeightField3D");
+
     m_Device.DrawCommandBeginLabel(kRenderColliderHeightfieldLabel);
 
     RenderSceneDataRd sceneData;
@@ -4921,6 +4990,8 @@ void RenderForwardClustered::RenderParticleColliderHeightfieldInternal(
     UniformSetId rpUniformSet = SetupRenderPassUniformSet(RENDER_LIST_SECONDARY, nullptr, false, Core::Rid(),
                                                           m_Materials.SamplersRdGetDefault(), uniformBufferIndex);
 
+    RUNIC_RENDER_TIMESTAMP(m_Utilities, kRenderColliderHeightfieldLabel);
+
     {
         // regular forward for now
         RenderListParameters renderListParams(m_RenderList[RENDER_LIST_SECONDARY].elements.data(),
@@ -4937,6 +5008,8 @@ void RenderForwardClustered::RenderMaterialInternal(const Math::Mat4 &camTransfo
                                                     const std::vector<RenderGeometryInstance *> &instances,
                                                     FramebufferId framebuffer, const Math::Rect2i &region,
                                                     float exposureNormalization) {
+    RUNIC_RENDER_TIMESTAMP(m_Utilities, "Setup Rendering 3D Material");
+
     m_Device.DrawCommandBeginLabel(kRender3dMaterialLabel);
 
     RenderSceneDataRd sceneData;
@@ -4977,6 +5050,8 @@ void RenderForwardClustered::RenderMaterialInternal(const Math::Mat4 &camTransfo
     UniformSetId rpUniformSet = SetupRenderPassUniformSet(RENDER_LIST_SECONDARY, nullptr, false, Core::Rid(),
                                                           m_Materials.SamplersRdGetDefault(), uniformBufferIndex);
 
+    RUNIC_RENDER_TIMESTAMP(m_Utilities, kRender3dMaterialLabel);
+
     {
         RenderListParameters renderListParams(m_RenderList[RENDER_LIST_SECONDARY].elements.data(),
                                               m_RenderList[RENDER_LIST_SECONDARY].elementInfo.data(),
@@ -4997,6 +5072,8 @@ void RenderForwardClustered::RenderMaterialInternal(const Math::Mat4 &camTransfo
 
 void RenderForwardClustered::RenderUv2(const std::vector<RenderGeometryInstance *> &instances,
                                        FramebufferId framebuffer, const Math::Rect2i &region) {
+    RUNIC_RENDER_TIMESTAMP(m_Utilities, "Setup Rendering UV2");
+
     m_Device.DrawCommandBeginLabel(kRenderUv2Label);
 
     RenderSceneDataRd sceneData;
@@ -5030,6 +5107,8 @@ void RenderForwardClustered::RenderUv2(const std::vector<RenderGeometryInstance 
 
     UniformSetId rpUniformSet = SetupRenderPassUniformSet(RENDER_LIST_SECONDARY, nullptr, false, Core::Rid(),
                                                           m_Materials.SamplersRdGetDefault(), uniformBufferIndex);
+
+    RUNIC_RENDER_TIMESTAMP(m_Utilities, kRender3dMaterialLabel);
 
     {
         RenderListParameters renderListParams(m_RenderList[RENDER_LIST_SECONDARY].elements.data(),
@@ -5074,6 +5153,8 @@ void RenderForwardClustered::RenderSdfgi(const std::shared_ptr<RenderSceneBuffer
                                          TextureId albedoTexture, TextureId emissionTexture,
                                          TextureId emissionAnisoTexture, TextureId geomFacingTexture,
                                          float exposureNormalization) {
+    RUNIC_RENDER_TIMESTAMP(m_Utilities, "Render SDFGI");
+
     m_Device.DrawCommandBeginLabel(kRenderSdfgiVoxelLabel);
 
     RenderSceneDataRd sceneData;

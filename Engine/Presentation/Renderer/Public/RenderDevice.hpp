@@ -473,6 +473,10 @@ struct RenderDeviceSpec {
     // the rendering method and the device, as Godot does. Empty: no cache file. Only a device made for a window keeps
     // one (Godot's main instance).
     std::filesystem::path pipelineCachePath;
+    // The folder the compiled shaders are kept in between runs (Godot's Engine::get_shader_cache_path, user:// by
+    // default); the compositor gives it to ShaderRD, which keeps them in its shader_cache folder. Empty: no shader
+    // cache.
+    std::filesystem::path shaderCachePath;
     // Godot's OS::get_current_rendering_method.
     std::string renderingMethod = std::string(kRenderingMethodForwardPlus);
     // Godot's OS::get_current_rendering_driver_name, which ShaderRD defines in every shader (RENDER_DRIVER_VULKAN).

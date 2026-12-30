@@ -160,7 +160,7 @@ class RendererUtilities {
 #define RUNIC_RENDER_TIMESTAMP(m_utilities, m_text)                                                                    \
     {                                                                                                                  \
         if ((m_utilities).capturingTimestamps)                                                                         \
-            (m_utilities).CaptureTimestamp(m_text);                                                                    \
+            (m_utilities).CaptureTimestamp(std::string(m_text));                                                       \
     }
 
     virtual void CaptureTimestampsBegin() = 0;

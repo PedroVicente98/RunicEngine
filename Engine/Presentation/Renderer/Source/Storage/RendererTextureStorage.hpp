@@ -73,7 +73,7 @@ struct TextureInfo {
 
 class RendererTextureStorage {
   private:
-    Math::Vec4 m_DefaultClearColor;
+    Math::Vec4 m_DefaultClearColor{0.0f, 0.0f, 0.0f, 1.0f}; // Godot's Color(): opaque black
 
   public:
     void SetDefaultClearColor(const Math::Vec4 &color) { m_DefaultClearColor = color; }

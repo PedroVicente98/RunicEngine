@@ -81,6 +81,7 @@ class DebugSceneLayer final : public Runic::Application::Layer {
     // The frames this layer drew and swapped (the device's GetFramesDrawn is Godot's count, which also counts the
     // frames a swap chain's creation or resize flushes).
     std::uint64_t m_FramesDrawn = 0;
+    double m_FrameStep = 0.0; // seconds since the last frame (Godot's frame_step), from OnUpdate
     Runic::DevOverlay::DevOverlayLayer *m_Overlay = nullptr; // owned by the stack; development builds only
     Runic::Core::CpuTimeline m_Timeline;                     // the trace window's zones (DEV-4)
     std::optional<Runic::Core::CpuTimeline::ThreadScope> m_MainThread;

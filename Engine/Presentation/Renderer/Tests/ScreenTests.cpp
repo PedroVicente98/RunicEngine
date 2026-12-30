@@ -167,3 +167,32 @@ TEST_F(OffscreenScreen, ShowsASceneRendererTarget) {
     scene.Value().reset();
     ExpectValidationClean(device);
 }
+
+// The scene renderer's frame as RunicClient draws it (Godot's _draw): begun on the compositor's clock, the target drawn
+// and blitted into the screen's list, then ended on the compositor, which presents.
+TEST_F(OffscreenScreen, TheSceneRenderersFrameBeginsAndEndsOnTheCompositor) {
+    if (!window) {
+        GTEST_SKIP() << "no offscreen Vulkan window: " << skipReason;
+    }
+    RUNIC_REQUIRE_TEST_DEVICE(test);
+    RenderDevice &device = *test.device;
+    auto scene = SceneRenderer::Create(device);
+    ASSERT_TRUE(scene) << scene.GetError().message;
+    const RenderTargetId target = scene.Value()->CreateRenderTarget({320, 200});
+    ASSERT_TRUE(target);
+    const std::uint64_t framesBefore = device.GetFramesDrawn();
+    for (int i = 0; i < kFramesPerSize; ++i) {
+        scene.Value()->BeginFrame(1.0 / 60.0);
+        scene.Value()->Render(target, CameraSpec{});
+        ASSERT_TRUE(device.ScreenPrepareForDrawing(kMainWindowId));
+        const DrawListId list = device.DrawListBeginForScreen(kMainWindowId, {0.0f, 0.0f, 0.0f, 1.0f});
+        ASSERT_NE(list, kInvalidId);
+        scene.Value()->BlitRenderTargetToScreen(list, kMainWindowId, target);
+        device.DrawListEnd();
+        scene.Value()->EndFrame(kPresentScreens);
+    }
+    EXPECT_EQ(device.GetFramesDrawn() - framesBefore, static_cast<std::uint64_t>(kFramesPerSize + 1));
+    scene.Value()->Free(target);
+    scene.Value().reset();
+    ExpectValidationClean(device);
+}

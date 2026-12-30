@@ -1,11 +1,10 @@
 #pragma once
 
-// Runic::Renderer's scene renderer (REN-3, REN-4): Godot's storage (textures, materials, meshes, lights,
-// render targets) and its Forward+ scene renderer (culling, the depth prepass, the opaque pass, the
-// directional shadow, the tonemapper) in Runic types, on a RenderDevice. Godot reaches them through
-// the RenderingServer and its RSG globals; here one SceneRenderer object holds them (the renderer
-// context). REN-4 adds the debug layers, the view modes and the render info. Contract:
-// ARCHITECTURE.md.
+// Runic::Renderer's scene renderer (REN-3, REN-4): Godot's compositor, storage (textures, materials, meshes, lights,
+// render targets), viewports and Forward+ scene renderer (culling, the depth prepass, the opaque pass, the directional
+// shadow, the tonemapper) in Runic types, on a RenderDevice. Godot reaches them through the RenderingServer and its RSG
+// globals; here one SceneRenderer object holds them (the renderer context). REN-4 adds the debug layers, the view modes
+// and the render info. Contract: ARCHITECTURE.md.
 //
 // Threads: the device's thread owns it and calls every function. Godot's shaders are Godot's: a
 // material's code is in Godot's shading language and the scene shader is Godot's
@@ -28,9 +27,17 @@ namespace Runic::Renderer {
 
 class SceneRenderer {
   public:
-    // Builds the storage's defaults (default textures and samplers, the DFG lookup texture) and the
-    // scene shader's fixed state on device, which must outlive it.
+    // Builds the compositor (Godot's rasterizer: the storage's defaults, default textures and samplers, the DFG lookup
+    // texture, the scene shader's fixed state, the screen blit) on device, which must outlive it.
     static Core::Result<std::unique_ptr<SceneRenderer>> Create(RenderDevice &device);
+
+    // ---- the frame ---------------------------------------------------------------------------
+    // Godot's RenderingServer::draw is a frame: the compositor's begin_frame (the frame number, the time the shaders
+    // read, which goes back to 0 every hour, and the step since the last frame, in seconds), then the viewports drawn,
+    // then its end_frame, which swaps the device's buffers (present: the screens drawn this frame are shown). Render
+    // and BlitRenderTargetToScreen go between them.
+    void BeginFrame(double frameStep);
+    void EndFrame(bool present);
     ~SceneRenderer();
     SceneRenderer(const SceneRenderer &) = delete;
     SceneRenderer &operator=(const SceneRenderer &) = delete;
@@ -69,15 +76,17 @@ class SceneRenderer {
     void SetEnvironment(const EnvironmentSpec &environment);
 
     // ---- render targets ----------------------------------------------------------------------
-    // Godot's render target, made and sized for one view as Godot's viewports do; none for an empty size.
+    // Godot's viewport with its render target, made and sized for one view, drawn by Render; none for an empty size.
     RenderTargetId CreateRenderTarget(Extent size);
     // The target's viewport texture (R8G8B8A8, sRGB-encoded values; the RD texture of Godot's
     // render_target_get_texture): a view of its color whose alpha reads as one, the target not being transparent.
     // Sample it, or read it back (the bytes keep the color's alpha, 0 where nothing was drawn, as Godot's do).
     TextureId GetRenderTargetTexture(RenderTargetId target) const;
 
-    // Records the scene seen by camera into the target: cell offsets from camera.origin (REN-5), cull, shadows,
-    // depth prepass, opaque pass, background, tonemap. The device submits it with its frame (Flush or SwapBuffers).
+    // Draws the target's viewport (Godot's draw_viewports for it): the scene seen by camera into its render target,
+    // cleared to Godot's default clear color: cell offsets from camera.origin (REN-5), cull, shadows, depth prepass,
+    // opaque pass, background, tonemap. A target one pixel wide or high is not drawn, as Godot's are not. The device
+    // submits it with its frame (EndFrame, or the device's Flush or SwapBuffers).
     void Render(RenderTargetId target, const CameraSpec &camera);
     const RenderStats &LastRenderStats() const;
 
@@ -112,9 +121,9 @@ class SceneRenderer {
     void SetViewMode(ViewMode mode);
     ViewMode GetViewMode() const;
 
-    // Draws the target's color over the whole of a draw list opened on screen this frame
-    // (DrawListBeginForScreen), as Godot's blit_render_targets_to_screen does; the caller may draw
-    // more into the list (an overlay) before ending it.
+    // Draws the target's color over the whole of a draw list opened on screen this frame (DrawListBeginForScreen), with
+    // the compositor's blit (Godot's blit_render_targets_to_screen); the caller may draw more into the list (an
+    // overlay) before ending it.
     void BlitRenderTargetToScreen(DrawListId list, WindowId screen, RenderTargetId target);
 
     void Free(MaterialShaderId id);

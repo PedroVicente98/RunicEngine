@@ -1077,11 +1077,10 @@ class RenderForwardClustered : public RendererSceneRenderRd {
     // made with compute.
     bool OctmapUseStorage();
 
-    // The storages Godot reaches through singletons (D58); the device is the base's.
+    // The storages Godot reaches through singletons (D58); the device and the utilities are the base's.
     TextureStorage &m_Textures;
     MaterialStorage &m_Materials;
     MeshStorage &m_Meshes;
-    Utilities &m_Utilities;
     SceneShaderForwardClustered &m_SceneShader;
 
     std::function<std::uint64_t()> m_FrameNumber;

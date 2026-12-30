@@ -20,7 +20,9 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
    preprocessor, the parser and the compiler (`ShaderCompiler`) into `ShaderRd`'s variants (glslang); `Bake/` and
    `CMakeLists.txt` the build-time path.
 7. `Public/SceneRenderer.hpp` and `Public/SceneTypes.hpp`, then `Source/Scene/SceneRenderer.cpp` — the scene renderer
-   (REN-3): the handles and what a frame does with them; its debug layers and view modes (REN-4).
+   (REN-3): the handles and what a frame does with them; its debug layers and view modes (REN-4); then the rendering
+   server's parts it drives (REN-6): `Source/Scene/RendererCompositorRd.cpp` (the frame, the blits to the screens, the
+   boot image) and `RendererViewport.cpp` (the viewports and `draw_viewports`).
 8. `Source/Storage/` — textures, materials and meshes on the device (`MaterialStorage.cpp` keeps the shaders, materials,
    samplers and the global and instance shader uniforms, as Godot's does), and the environments, camera attributes and
    compositor effects the scene renderer holds; then `Source/Scene/`: `RendererSceneRender.hpp` (the interface a scene
@@ -31,8 +33,7 @@ The module follows RunicDocs › Godot-derived code › The boundary of every de
    `RenderForwardClustered.cpp` (the geometry instances and their surface caches, the pipelines compiled ahead, the
    render lists on `Source/Storage/SortArray.hpp`, the shadow passes, then `_render_scene` in the order it records its
    passes); `Source/Shaders/Scene/` is the GLSL they compile.
-9. `Source/Scene/DebugLayerRenderer.cpp` (Core's debug geometry as alpha elements) and `ScreenBlit.cpp` (a target on
-   a screen) — REN-4.
+9. `Source/Scene/DebugLayerRenderer.cpp` (Core's debug geometry as alpha elements) — REN-4.
 10. `Source/Scene/CellOffsets.cpp` (one camera-relative offset per cell), `ShapeMeshes.cpp` (the presenter's meshes)
     and the presenter in `SceneRenderer.cpp` (`PresentShapes`) — REN-5.
 
@@ -140,6 +141,8 @@ Every derived file carries Godot's MIT header and a line naming its origin. Godo
 | `Source/Scene/RendererSceneRenderRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/renderer_scene_render_rd.h`, `.cpp` (since REN-6 checkpoint 1, step 6, part 4) |
 | `Source/Scene/RenderGeometryInstance.hpp`, `.cpp` | `servers/rendering/renderer_geometry_instance.h`, `.cpp`, `core/math/basis.cpp` (`get_scale_abs`) |
 | `Source/Scene/DebugLayerRenderer.hpp`, `.cpp` | `scene/resources/material.cpp` (the code BaseMaterial3D writes for the gizmo and label materials), `scene/resources/immediate_mesh.cpp` (`surface_end`'s packing of a stream); the streams from Core's DebugGeometry are Runic's |
-| `Source/Scene/ScreenBlit.hpp`, `.cpp` | `servers/rendering/renderer_rd/renderer_compositor_rd.cpp` |
+| `Source/Scene/RendererCompositor.hpp`, `.cpp` | `servers/rendering/renderer_compositor.h`, `.cpp`, `servers/rendering/rendering_server_types.h` (`BlitToScreen`, `get_splash_stretched_screen_rect`) (since REN-6 checkpoint 1, step 6, part 5) |
+| `Source/Scene/RendererCompositorRd.hpp`, `.cpp` | `servers/rendering/renderer_rd/renderer_compositor_rd.h`, `.cpp` (since REN-6 checkpoint 1, step 6, part 5; GL's create, make_current and is_viable excluded) |
+| `Source/Scene/RendererViewport.hpp`, `.cpp` | `servers/rendering/renderer_viewport.h`, `.cpp` (since REN-6 checkpoint 1, step 6, part 5; the canvases with REN-7, XR excluded) |
 | `Source/Scene/RenderForwardClustered.hpp`, `.cpp` | `servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h`, `.cpp` (the geometry instances, pipelines, lists and shadow passes since REN-6 checkpoint 1, step 6, part 3; the frame since part 4), `servers/rendering/renderer_rd/storage_rd/light_storage.cpp` (the directional shadow atlas and light buffers it stands in for until checkpoint 3) |
-| `Source/Scene/SceneRenderer.cpp` | `servers/rendering/renderer_viewport.cpp` (`_configure_3d_render_buffers`, `_draw_3d`'s mesh LOD threshold), `servers/rendering/renderer_scene_cull.cpp` (`render_camera`'s camera data); the rest is Runic's own |
+| `Source/Scene/SceneRenderer.cpp` | `servers/rendering/renderer_scene_cull.cpp` (`render_camera`, `_render_scene` and `_render_get_environment`, for a camera per viewport and one scenario until checkpoint 2, D136), `servers/rendering/rendering_server_default.cpp` (`_init`'s order and `_draw`'s frame); the rest is Runic's own |

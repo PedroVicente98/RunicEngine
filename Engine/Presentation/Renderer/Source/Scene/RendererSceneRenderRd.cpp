@@ -45,6 +45,7 @@
 #include "Storage/RenderSceneDataRd.hpp"
 #include "Storage/RendererCameraAttributes.hpp"
 #include "Storage/TextureStorage.hpp"
+#include "Storage/Utilities.hpp"
 
 #include <cmath>
 #include <optional>
@@ -163,11 +164,11 @@ void GetVogelDisk(float *kernel, int sampleCount) {
 
 RendererSceneRenderRd::RendererSceneRenderRd(RenderDevice &device, TextureStorage &textureStorage,
                                              MaterialStorage &materialStorage, MeshStorage &meshStorage,
-                                             RendererCameraAttributes &cameraAttributes,
+                                             Utilities &utilities, RendererCameraAttributes &cameraAttributes,
                                              FramebufferCacheRd &framebufferCache, std::string renderingMethod)
     : RendererSceneRender(std::move(renderingMethod)), m_Device(device), m_TextureStorage(textureStorage),
-      m_MaterialStorage(materialStorage), m_MeshStorage(meshStorage), m_CameraAttributes(cameraAttributes),
-      m_FramebufferCache(framebufferCache) {}
+      m_MaterialStorage(materialStorage), m_MeshStorage(meshStorage), m_Utilities(utilities),
+      m_CameraAttributes(cameraAttributes), m_FramebufferCache(framebufferCache) {}
 
 // The sky API (sky_allocate to sky_bake_panorama) comes with the sky (checkpoint 4, D131).
 
@@ -483,6 +484,7 @@ void RendererSceneRenderRd::RenderBuffersPostProcessAndTonemap(const RenderDataR
     // (checkpoint 5).
 
     {
+        RUNIC_RENDER_TIMESTAMP(m_Utilities, kTonemapLabel);
         m_Device.DrawCommandBeginLabel(kTonemapLabel);
 
         ToneMapper::TonemapSettings tonemap;

@@ -645,6 +645,7 @@ void DebugSceneLayer::OnUpdate(const Runic::Application::FrameTime &time) {
     if (!m_Scene) {
         return;
     }
+    m_FrameStep = std::chrono::duration<double>(time.delta).count();
     if (m_Frames != nullptr) {
         return; // the frames bring their own debug geometry
     }
@@ -659,6 +660,8 @@ void DebugSceneLayer::OnRender() {
         return;
     }
     RUNIC_ZONE("Client.DebugScene.Render");
+    // Godot's RenderingServer::draw: the compositor's frame, by the step OnUpdate was given.
+    m_Scene->BeginFrame(m_FrameStep);
     // A minimized window has no area: skip drawing until it has one again.
     if (auto prepared = m_Device->ScreenPrepareForDrawing(m_Screen); prepared) {
         if (m_FramesDrawn == kNoFramesDrawn) {
@@ -683,7 +686,7 @@ void DebugSceneLayer::OnRender() {
         m_Device->DrawListEnd();
         m_Device->DrawCommandEndLabel();
     }
-    m_Device->SwapBuffers(kPresentScreens);
+    m_Scene->EndFrame(kPresentScreens);
     const std::uint64_t frames = ++m_FramesDrawn;
     if (frames % kReportEveryFrames == 0) {
         const RenderStats &stats = m_Scene->LastRenderStats();

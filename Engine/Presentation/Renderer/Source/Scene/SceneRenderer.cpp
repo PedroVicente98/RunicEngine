@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  renderer_viewport.cpp                                                 */
+/*  renderer_scene_cull.cpp                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -27,26 +27,34 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_viewport.cpp (_configure_3d_render_buffers and _draw_3d's mesh LOD threshold), servers/rendering/renderer_scene_cull.cpp (render_camera's camera data); the rest is Runic's own front of the RenderingServer; rewritten in Runic types.
-// Runic::Renderer's scene renderer (REN-3): the handles of the public SceneRenderer and the objects
-// behind them (Godot's RenderingServer front of its storage and scene). Contract: ARCHITECTURE.md.
+// Runic: derived from Godot Engine 4.8-stable (6b1d992), servers/rendering/renderer_scene_cull.cpp (render_camera, _render_scene and _render_get_environment, for a camera per viewport and one scenario until checkpoint 2), servers/rendering/rendering_server_default.cpp (_init's order and _draw's frame); the rest is Runic's own front of the RenderingServer; rewritten in Runic types.
+// Runic::Renderer's scene renderer (REN-3): the handles of the public SceneRenderer and the objects behind them
+// (Godot's RenderingServer front of its compositor, storage, viewports and scene). Godot's RenderingServerDefault makes
+// the camera attributes, the viewports and the rasterizer, and draws a frame between the rasterizer's begin_frame and
+// end_frame; here the facade does, its viewports drawn when Render asks. Until checkpoint 2 brings RendererSceneCull,
+// the facade stands for the scene cull's own calls the viewport makes (D136): a camera per viewport holding the
+// CameraSpec Render was given, one scenario holding the facade's environment, and render_camera with Phase A's cull
+// (cell offsets, the instances synced and culled, the debug layers, the directional lights' stand-in), whose camera
+// data it builds and whose previous camera data the viewport keeps. Contract: ARCHITECTURE.md.
 #include "SceneRenderer.hpp"
 
 #include "Assert.hpp"
+#include "Device/ErrorChecks.hpp"
 #include "Log.hpp"
+#include "RidOwner.hpp"
 #include "Scene/CellOffsets.hpp"
 #include "Scene/DebugLayerRenderer.hpp"
 #include "Scene/RenderForwardClustered.hpp"
+#include "Scene/RendererCompositorRd.hpp"
+#include "Scene/RendererViewport.hpp"
 #include "Scene/SceneCull.hpp"
 #include "Scene/SceneMath.hpp"
 #include "Scene/SceneShaderForwardClustered.hpp"
-#include "Scene/ScreenBlit.hpp"
 #include "Scene/ShapeMeshes.hpp"
 #include "Shaders/PropertyInfo.hpp"
 #include "Shaders/ShaderLanguage.hpp"
 #include "Shaders/ShaderPreprocessor.hpp"
 #include "Shaders/ShaderTypes.hpp"
-#include "Storage/FramebufferCacheRd.hpp"
 #include "Storage/HandlePool.hpp"
 #include "Storage/MaterialStorage.hpp"
 #include "Storage/MeshStorage.hpp"
@@ -54,7 +62,6 @@
 #include "Storage/RendererCameraAttributes.hpp"
 #include "Storage/SurfaceArrays.hpp"
 #include "Storage/TextureStorage.hpp"
-#include "Storage/UniformSetCacheRd.hpp"
 #include "Storage/Utilities.hpp"
 
 #include <algorithm>
@@ -76,6 +83,8 @@ using Detail::HandlePool;
 using Detail::SceneShaderForwardClustered;
 
 namespace {
+
+constexpr std::string_view kErrorArea = "scene renderer";
 
 // The presenter's material (REN-5): Godot's standard lit model with the shape's color, as RunicClient's scene uses.
 constexpr const char *kShapeShaderPath = "engine:presenter_shape.gdshader";
@@ -109,20 +118,14 @@ constexpr std::size_t kTangentFloats = 4;
 // A render cell's diagonal is shorter than two cells: what an instance near a cell's edge can reach past it.
 constexpr double kCellReachMarginM = 2.0 * RenderData::kRenderCellSizeM;
 
-// RendererViewport::_configure_3d_render_buffers with a viewport's defaults: its bilinear scaling at a scale of 1 is no
-// scaling, so the internal size is the target's; one view, no MSAA, screen-space antialiasing, TAA or debanding,
-// Godot's FSR sharpness, no mipmap bias, 4x anisotropy.
-constexpr std::uint32_t kViewportViewCount = 1;
-constexpr float kViewportFsrSharpness = 0.2f;
-constexpr float kViewportTextureMipmapBias = 0.0f;
-constexpr bool kViewportUseTaa = false;
-constexpr bool kViewportUseDebanding = false;
-// RendererViewport's mesh_lod_threshold default, in pixels (_draw_3d divides it by the viewport's width), and an SDR
-// window's output max value.
-constexpr float kViewportMeshLodThreshold = 1.0f;
-constexpr float kWindowOutputMaxValue = 1.0f;
+// A user's viewport (Godot's Viewport node): active from the start, drawn only when Render asks (its update mode), into
+// its render target; Render draws no screen (draw_viewports' swap), BlitRenderTargetToScreen does, with one blit.
+constexpr bool kViewportActive = true;
+constexpr bool kDrawNoScreens = false;
+constexpr int kOneBlit = 1;
 // RendererSceneCull::render_camera's camera data for a Camera3D: its cull mask (the 20 layers), its kept height
-// (vaspect is KEEP_WIDTH's), no TAA jitter or frame count; no reflection probe pass.
+// (vaspect is KEEP_WIDTH's), no TAA jitter or frame count (a viewport the facade makes has no TAA, so its jitter phase
+// count is 0); no reflection probe pass.
 constexpr std::uint32_t kCameraCullMask = (1u << 20) - 1;
 constexpr bool kCameraVaspect = false;
 const Math::Vec2 kNoTaaJitter{0.0f};
@@ -131,8 +134,8 @@ constexpr int kNoReflectionProbePass = 0;
 // The environment Phase A's EnvironmentSpec describes, as Godot's Environment resource gives it: the background color,
 // the ambient light's color (with the resource's sky contribution, 1) and the reflections of the background.
 constexpr float kAmbientSkyContribution = 1.0f;
-// No viewport or compositor effect that uses motion vectors: RendererViewport counts its viewports (step 6, part 5),
-// none until then; the compositor storage's count is read while it lives.
+// No viewport or compositor effect that uses motion vectors: what the mesh storage reads once the viewports and the
+// compositor storage are going.
 constexpr int kNoMotionVectorUsers = 0;
 int NoMotionVectorUsers() { return kNoMotionVectorUsers; }
 
@@ -177,41 +180,48 @@ struct SceneRenderer::Impl {
         Math::Mat4 transform{1.0f};
     };
 
-    explicit Impl(RenderDevice &device)
-        : device(device), framebufferCache(device.GetRenderingDevice()), uniformSetCache(device.GetRenderingDevice()),
-          textures(device.GetRenderingDevice(), framebufferCache), userResources(textures),
-          materials(device.GetRenderingDevice(), textures), meshes(device.GetRenderingDevice()), userMeshes(meshes),
-          utilities(device.GetRenderingDevice(), textures, materials, meshes), sceneShader(device),
-          userMaterials(materials), cameraAttributes(std::string(kRenderingMethodForwardPlus)),
-          forward(device, textures, materials, meshes, utilities, cameraAttributes, framebufferCache, sceneShader),
-          debugLayers(forward, materials, textures, meshes), physicsLayer(forward, materials, textures, meshes),
-          blit(device) {
+    // The compositor (Godot's rasterizer) made and initialized, with the camera attributes its scene renderer reads.
+    Impl(RenderDevice &device, std::unique_ptr<Detail::RendererCameraAttributes> madeCameraAttributes,
+         std::unique_ptr<Detail::RendererCompositorRd> madeCompositor)
+        : device(device), cameraAttributes(std::move(madeCameraAttributes)), compositor(std::move(madeCompositor)),
+          textures(compositor->GetTextureStorageRd()), materials(compositor->GetMaterialStorageRd()),
+          meshes(compositor->GetMeshStorageRd()), utilities(compositor->GetUtilitiesRd()),
+          forward(compositor->GetSceneRd()),
+          viewport(*compositor, textures, utilities, forward, device.GetRenderingDevice()),
+          userResources(textures, viewport, cameras), userMeshes(meshes), userMaterials(materials),
+          debugLayers(forward, materials, textures, meshes), physicsLayer(forward, materials, textures, meshes) {
         layersVisible.fill(kLayerVisible);
     }
     // The instances' geometry instances go before the forward renderer that made them and the meshes and materials they
-    // depend on (Godot's instances are freed before the scene renderer); RendererCompositorRD::finalize: the texture
-    // blit shader's material and shader go first.
+    // depend on (Godot's instances are freed before the scene renderer); the scenario before its owner. The members go
+    // after: the users' resources, then the viewports, then the compositor (its finalize, then its storages).
     ~Impl() {
         instances.ForEach([&](std::uint64_t, Instance &instance) { FreeGeometry(instance); });
-        // The compositor storage goes with the forward renderer, before the mesh storage that reads its count.
+        // The viewports and the compositor storage go before the mesh storage that reads their counts.
         meshes.SetMotionVectorsSources(NoMotionVectorUsers, NoMotionVectorUsers);
-        renderBuffers.clear();
+        if (scenarioRid.IsValid()) {
+            scenarios.Free(scenarioRid);
+        }
         if (environmentRid.IsValid()) {
             forward.Free(environmentRid);
         }
-        textures.TexBlitShaderFree();
     }
     Impl(const Impl &) = delete;
     Impl &operator=(const Impl &) = delete;
 
-    // The texture storage's textures and render targets the renderer's users made and have not freed (Godot's
-    // RenderingServer leaves that to its users): freed when the renderer goes, after the materials and passes that use
-    // them, before the storage.
+    // The stand-in's cameras (RendererSceneCull's Camera, checkpoint 2): the CameraSpec Render last gave a viewport's.
+    using CameraOwner = Core::RidOwner<CameraSpec, false>;
+
+    // The texture storage's textures and the viewports (each with its camera) the renderer's users made and have not
+    // freed (Godot's RenderingServer leaves that to its users): freed when the renderer goes, after the materials and
+    // passes that use them, before the viewports' owner and the compositor's storages.
     struct UserResources {
-        explicit UserResources(Detail::TextureStorage &storage) : storage(storage) {}
+        UserResources(Detail::TextureStorage &storage, Detail::RendererViewport &viewport, CameraOwner &cameras)
+            : storage(storage), viewport(viewport), cameras(cameras) {}
         ~UserResources() {
-            for (const Core::Rid &renderTarget : renderTargets) {
-                storage.Free(renderTarget);
+            for (const auto &[viewportRid, camera] : viewports) {
+                viewport.Free(viewportRid);
+                cameras.Free(camera);
             }
             for (const Core::Rid &texture : textures2d) {
                 storage.Free(texture);
@@ -221,8 +231,10 @@ struct SceneRenderer::Impl {
         UserResources &operator=(const UserResources &) = delete;
 
         Detail::TextureStorage &storage;
+        Detail::RendererViewport &viewport;
+        CameraOwner &cameras;
         std::unordered_set<Core::Rid, Core::RidHash> textures2d;
-        std::unordered_set<Core::Rid, Core::RidHash> renderTargets;
+        std::unordered_map<Core::Rid, Core::Rid, Core::RidHash> viewports; // each with its camera
     };
 
     // The mesh storage's meshes the renderer's users made (Godot's Mesh resources' RIDs) and have not freed: freed when
@@ -262,37 +274,37 @@ struct SceneRenderer::Impl {
         std::unordered_map<Core::Rid, Core::Rid> materials;
     };
 
-    // The members go in reverse order: materials and shaders before the storage they use, the framebuffer and
-    // uniform set caches after the render targets and textures their framebuffers and sets hold.
+    // The members go in reverse order (Godot's RenderingServerDefault::_finish: the rasterizer's finalize, then the
+    // viewports, the rasterizer and the camera attributes): the users' materials and shaders before the meshes, the
+    // meshes before the textures and viewports, those before the viewports' owner, and all before the compositor, whose
+    // finalize frees the texture blit shader and its storages, the camera attributes last. Godot finalizes the
+    // rasterizer before it deletes the viewports, whose owner its users have emptied by then; here the users' viewports
+    // are freed with their render targets, then their owner goes, then the compositor.
     RenderDevice &device;
-    Detail::FramebufferCacheRd framebufferCache; // Godot's FramebufferCacheRD singleton
-    Detail::UniformSetCacheRd uniformSetCache;   // Godot's UniformSetCacheRD singleton
-    Detail::TextureStorage textures;
+    std::unique_ptr<Detail::RendererCameraAttributes> cameraAttributes; // Godot's RSG::camera_attributes
+    std::unique_ptr<Detail::RendererCompositorRd> compositor;           // Godot's RSG::rasterizer
+    // The compositor's storages and scene renderer (Godot's RSG::texture_storage, material_storage, mesh_storage,
+    // utilities and scene_render).
+    Detail::TextureStorage &textures;
+    Detail::MaterialStorage &materials;
+    Detail::MeshStorage &meshes;
+    Detail::Utilities &utilities;
+    Detail::RenderForwardClustered &forward;
+    Detail::RendererViewport viewport; // Godot's RSG::viewport
+    // The scene cull's stand-in (D136): the cameras, and the scenarios with their environment.
+    CameraOwner cameras;
+    Core::RidOwner<Core::Rid, false> scenarios;
     UserResources userResources;
-    Detail::MaterialStorage materials;
-    Detail::MeshStorage meshes;
     UserMeshes userMeshes;
-    Detail::Utilities utilities; // Godot's RendererRD::Utilities over the storages
-    SceneShaderForwardClustered sceneShader;
     UserMaterials userMaterials;
-    Detail::RendererCameraAttributes cameraAttributes; // Godot's RSG::camera_attributes
-    Detail::RenderForwardClustered forward;
     Detail::DebugLayerRenderer debugLayers;
     Detail::DebugLayerRenderer physicsLayer; // the physics geometry (slice 11)
-    Detail::ScreenBlit blit;
-
-    // A render target's 3D buffers (Godot's viewport render_buffers: made by render_buffers_create, configured again by
-    // _configure_3d_render_buffers when the target's size changes), with the size they were configured for.
-    struct TargetBuffers {
-        std::shared_ptr<Detail::RenderSceneBuffers> buffers;
-        Extent size;
-    };
-    std::unordered_map<Core::Rid, TargetBuffers, Core::RidHash> renderBuffers; // by render target
 
     HandlePool<Instance> instances;
     HandlePool<Light> lights;
     EnvironmentSpec environment;
     Core::Rid environmentRid; // the scene renderer's environment, as SetEnvironment last described it
+    Core::Rid scenarioRid;    // the stand-in's scenario, whose environment is environmentRid
     RenderStats stats;
     std::array<bool, kDebugLayerCount> layersVisible{};
     ViewMode viewMode = ViewMode::Normal;
@@ -377,39 +389,94 @@ struct SceneRenderer::Impl {
                                       environment.white);
     }
 
-    // A render target's 3D buffers for a frame: made by the first frame (render_buffers_create), configured again when
-    // the target's size changed (RendererViewport::_configure_3d_render_buffers).
-    std::shared_ptr<Detail::RenderSceneBuffers> BuffersFor(Core::Rid renderTarget, Extent size) {
-        TargetBuffers &target = renderBuffers[renderTarget];
-        if (!target.buffers) {
-            target.buffers = forward.RenderBuffersCreate();
-        } else if (target.size == size) {
-            return target.buffers;
+    // RendererSceneCull::render_camera and _render_scene for the stand-in's camera and scenario (D136), until
+    // checkpoint 2 brings the cull: the cell offsets from the camera's origin (REN-5), the instances synced and culled
+    // by Phase A's cull, the debug layers, the directional lights' stand-in, then the scene renderer's render_scene
+    // with the environment _render_get_environment finds, the viewport's occluder debug texture and its previous camera
+    // data, which this frame's then replaces. The facade's viewports have no TAA, so no jitter.
+    void RenderCamera(const std::shared_ptr<Detail::RenderSceneBuffers> &renderBuffers, Core::Rid cameraRid,
+                      Core::Rid scenario, Core::Rid viewportRid, Math::Vec2 viewportSize, float screenMeshLodThreshold,
+                      Core::Rid shadowAtlas, float windowOutputMaxValue,
+                      Detail::RenderingServerTypes::RenderInfo *renderInfo) {
+        const CameraSpec *camera = cameras.GetOrNull(cameraRid);
+        RUNIC_ERR_FAIL_NULL(camera);
+
+        const Extent size{static_cast<std::uint32_t>(viewportSize.x), static_cast<std::uint32_t>(viewportSize.y)};
+        // REN-5: one offset per cell within the camera's reach, worked out in 64 bits from its origin; an instance is
+        // its cell's offset plus its transform inside the cell. Instances in cells out of reach are culled here.
+        cellOffsets.Begin(camera->origin, static_cast<double>(camera->zFar) + kCellReachMarginM);
+        std::vector<Detail::SceneCull::Instance> &culled = visible;
+        culled.clear();
+        std::uint32_t outOfReach = 0;
+        instances.ForEach([&](std::uint64_t, Instance &instance) {
+            // A mesh the storage no longer owns draws nothing (Godot sets the instance's base to none when it goes).
+            const Core::Rid mesh = Core::Rid::FromUint64(instance.mesh.value);
+            if (!meshes.OwnsMesh(mesh)) {
+                FreeGeometry(instance);
+                return;
+            }
+            const Math::Vec3 *offset = cellOffsets.Offset(instance.cell);
+            if (offset == nullptr) {
+                ++outOfReach;
+                return;
+            }
+            Math::Mat4 transform = instance.transform;
+            transform[3] += Math::Vec4(*offset, 0.0f);
+            SyncGeometry(instance, mesh, transform);
+            if (instance.geometry != nullptr) {
+                culled.push_back({instance.geometry, instance.geometryTransformedAabb});
+            }
+        });
+        std::vector<Detail::SceneCull::Light> sceneLights;
+        lights.ForEach(
+            [&](std::uint64_t, const Light &light) { sceneLights.push_back({light.spec, light.transform}); });
+        Detail::CulledScene data = Detail::SceneCull::Cull(culled, sceneLights, *camera, size, environment);
+        stats.visibleInstances = data.visibleInstances;
+        stats.culledInstances = data.culledInstances + outOfReach;
+        stats.cellOffsets = cellOffsets.Count();
+        // RendererSceneRenderRD::render_scene: the unshaded and overdraw modes draw with no light.
+        if (viewMode == ViewMode::Unshaded || viewMode == ViewMode::Overdraw) {
+            data.lights.clear();
         }
-        target.size = size;
+        if (layersVisible[static_cast<std::size_t>(DebugLayer::Shapes)]) {
+            debugLayers.AppendInstances(*camera, size, data.instances, stats);
+        }
+        if (layersVisible[static_cast<std::size_t>(DebugLayer::Physics)]) {
+            physicsLayer.AppendInstances(*camera, size, data.instances, stats);
+        }
 
-        const Math::IVec2 targetSize(static_cast<int>(size.width), static_cast<int>(size.height));
-        Detail::RenderSceneBuffersConfiguration config;
-        config.SetRenderTarget(renderTarget);
-        config.SetInternalSize(targetSize);
-        config.SetTargetSize(targetSize);
-        config.SetViewCount(kViewportViewCount);
-        config.SetScaling3dMode(RSE::VIEWPORT_SCALING_3D_MODE_OFF);
-        config.SetMsaa3d(RSE::VIEWPORT_MSAA_DISABLED);
-        config.SetScreenSpaceAa(RSE::VIEWPORT_SCREEN_SPACE_AA_DISABLED);
-        config.SetFsrSharpness(kViewportFsrSharpness);
-        config.SetTextureMipmapBias(kViewportTextureMipmapBias);
-        config.SetAnisotropicFilteringLevel(RSE::VIEWPORT_ANISOTROPY_4X);
-        config.SetUseTaa(kViewportUseTaa);
-        config.SetUseDebanding(kViewportUseDebanding);
-        target.buffers->Configure(&config);
-        return target.buffers;
-    }
+        Detail::RendererSceneRender::CameraData cameraData;
+        cameraData.SetCamera(data.camTransform, data.camProjection, Detail::IsOrthogonal(data.camProjection),
+                             kCameraVaspect, kNoTaaJitter, kNoTaaFrameCount, kCameraCullMask);
 
-    // The texture a render target is shown with: its viewport texture (render_target_get_texture), whose view reads the
-    // alpha as one when the target is not transparent.
-    TextureId ViewportTexture(Core::Rid renderTarget) {
-        return textures.TextureGetRdTexture(textures.RenderTargetGetTexture(renderTarget));
+        // _render_get_environment: the camera has none; the scenario's, if it is one.
+        const Core::Rid *scenarioEnvironment = scenarios.GetOrNull(scenario);
+        const Core::Rid sceneEnvironment = scenarioEnvironment != nullptr && forward.IsEnvironment(*scenarioEnvironment)
+                                               ? *scenarioEnvironment
+                                               : Core::Rid();
+
+        // _render_scene: the viewport's occluder debug texture and previous camera data.
+        const Core::Rid occludersTex = viewport.ViewportGetOccluderDebugTexture(viewportRid);
+        const Detail::RendererSceneRender::CameraData *prevCameraData = viewport.ViewportGetPrevCameraData(viewportRid);
+
+        // The light storage's light instances come with checkpoint 3: the cull's directional lights stand for them
+        // during the frame (D97).
+        forward.SetDirectionalLightsStandIn(&data.lights);
+        const std::vector<Core::Rid> none;
+        forward.RenderScene(renderBuffers, &cameraData, prevCameraData, data.instances, none, none, none, none, none,
+                            none, sceneEnvironment, Core::Rid(), Core::Rid(), shadowAtlas, occludersTex, Core::Rid(),
+                            Core::Rid(), kNoReflectionProbePass, screenMeshLodThreshold, nullptr, 0, nullptr, 0,
+                            windowOutputMaxValue, nullptr, renderInfo);
+        forward.SetDirectionalLightsStandIn(nullptr);
+
+        viewport.ViewportSetPrevCameraData(viewportRid, &cameraData);
+
+        // The casters of the shadows drawn.
+        for (const Detail::RenderLight &light : data.lights) {
+            if (light.shadow) {
+                stats.shadowCasters += std::uint32_t(light.shadow->casters.size());
+            }
+        }
     }
 
     // RendererSceneRenderRD's debug draw mode for a view mode.
@@ -432,40 +499,56 @@ SceneRenderer::SceneRenderer(std::unique_ptr<Impl> impl) : m_Impl(std::move(impl
 SceneRenderer::~SceneRenderer() = default;
 
 Core::Result<std::unique_ptr<SceneRenderer>> SceneRenderer::Create(RenderDevice &device) {
-    // The texture storage makes its default textures as it is built (Godot's TextureStorage constructor).
-    auto impl = std::make_unique<Impl>(device);
-    // The material storage makes its default samplers as it is built (Godot's MaterialStorage constructor).
-    if (!impl->materials.SamplersRdGetDefault().IsValid()) {
-        return Core::Fail("the scene renderer's default samplers");
+    // RenderingServerDefault::_init: the camera attributes, then the rasterizer, made (RendererCompositorRD's
+    // constructor: the caches, the storages with their defaults, the texture blit shader and the scene renderer) and
+    // initialized (the blit's shaders, quad and sampler), and the viewports (Godot makes their owner first: it reaches
+    // the rasterizer only when it draws).
+    auto cameraAttributes =
+        std::make_unique<Detail::RendererCameraAttributes>(device.GetRenderingDevice().GetSpec().renderingMethod);
+    Core::Result<std::unique_ptr<Detail::RendererCompositorRd>> compositor =
+        Detail::RendererCompositorRd::Create(device, *cameraAttributes);
+    if (!compositor) {
+        return Core::Fail("the compositor: " + compositor.GetError().message);
     }
-    // RendererCompositorRD's constructor: the texture blit shader, then the scene renderer.
-    impl->textures.TexBlitShaderInitialize(device, impl->materials);
-    if (Core::Result<void> shader =
-            impl->sceneShader.Init(impl->materials, Detail::RenderForwardClustered::SceneShaderDefines());
-        !shader) {
-        return Core::Fail("the scene shader: " + shader.GetError().message);
+    if (Core::Result<void> initialized = compositor.Value()->Initialize(); !initialized) {
+        return Core::Fail("the compositor: " + initialized.GetError().message);
     }
-    if (Core::Result<void> forward = impl->forward.Initialize(); !forward) {
-        return Core::Fail("the forward renderer: " + forward.GetError().message);
-    }
-    // RendererCompositorRD's constructor: the scene renderer's init, once it is made.
-    impl->forward.Init();
-    // The mesh storage reads the compositor storage's count of the effects that need motion vectors, as Godot's reads
-    // its singleton (D115).
-    Detail::RendererCompositorStorage &compositors = impl->forward.GetCompositorStorage();
-    impl->meshes.SetMotionVectorsSources(
-        NoMotionVectorUsers, [&compositors] { return compositors.GetNumCompositorEffectsWithMotionVectors(); });
-    impl->environmentRid = impl->forward.EnvironmentAllocate();
-    impl->forward.EnvironmentInitialize(impl->environmentRid);
-    impl->ApplyEnvironment();
-    if (Core::Result<void> debug = impl->debugLayers.Initialize(); !debug) {
+    auto impl = std::make_unique<Impl>(device, std::move(cameraAttributes), std::move(compositor.Value()));
+    Impl &d = *impl;
+    // Godot's Main: rendering/environment/defaults/default_clear_color.
+    d.textures.SetDefaultClearColor(Detail::kDefaultClearColorSetting);
+    // The mesh storage reads the viewports' count of those that need motion vectors and the compositor storage's of its
+    // effects, as Godot's reads their singletons (D115).
+    Detail::RendererCompositorStorage &compositors = d.forward.GetCompositorStorage();
+    d.meshes.SetMotionVectorsSources([&d] { return d.viewport.GetNumViewportsWithMotionVectors(); },
+                                     [&compositors] { return compositors.GetNumCompositorEffectsWithMotionVectors(); });
+    d.environmentRid = d.forward.EnvironmentAllocate();
+    d.forward.EnvironmentInitialize(d.environmentRid);
+    d.ApplyEnvironment();
+    // The scene cull's calls the viewports make, the facade's stand-in until checkpoint 2 (D136); the scenario's
+    // visibility mask and render_empty_scene (for a canvas background, which the facade's environment never has) are
+    // the cull's own: none until then.
+    d.scenarioRid = d.scenarios.MakeRid(d.environmentRid);
+    Detail::RendererViewport::RenderingMethodCalls scene;
+    scene.isCamera = [&d](Core::Rid camera) { return d.cameras.Owns(camera); };
+    scene.isScenario = [&d](Core::Rid scenario) { return d.scenarios.Owns(scenario); };
+    scene.scenarioGetEnvironment = [&d](Core::Rid scenario) {
+        const Core::Rid *environment = d.scenarios.GetOrNull(scenario);
+        return environment != nullptr ? *environment : Core::Rid();
+    };
+    scene.renderCamera = [&d](const std::shared_ptr<Detail::RenderSceneBuffers> &renderBuffers, Core::Rid camera,
+                              Core::Rid scenario, Core::Rid viewport, Math::Vec2 viewportSize, std::uint32_t,
+                              float screenMeshLodThreshold, Core::Rid shadowAtlas, float windowOutputMaxValue,
+                              Detail::RenderingServerTypes::RenderInfo *renderInfo) {
+        d.RenderCamera(renderBuffers, camera, scenario, viewport, viewportSize, screenMeshLodThreshold, shadowAtlas,
+                       windowOutputMaxValue, renderInfo);
+    };
+    d.viewport.SetRenderingMethodCalls(std::move(scene));
+    if (Core::Result<void> debug = d.debugLayers.Initialize(); !debug) {
         return Core::Fail("the debug layers: " + debug.GetError().message);
     }
-    if (Core::Result<void> physics = impl->physicsLayer.Initialize(); !physics) {
+    if (Core::Result<void> physics = d.physicsLayer.Initialize(); !physics) {
         return Core::Fail("the physics geometry layer: " + physics.GetError().message);
-    }
-    if (Core::Result<void> blit = impl->blit.Initialize(); !blit) {
-        return Core::Fail("the screen blit: " + blit.GetError().message);
     }
     return std::unique_ptr<SceneRenderer>(new SceneRenderer(std::move(impl)));
 }
@@ -700,31 +783,43 @@ RenderTargetId SceneRenderer::CreateRenderTarget(Extent size) {
     if (size.width == 0 || size.height == 0) {
         return {};
     }
-    // Godot's RenderingServer viewport: the render target is made, then sized; none when its color was refused.
-    Detail::TextureStorage &textures = m_Impl->textures;
-    const Core::Rid renderTarget = textures.RenderTargetCreate();
-    textures.RenderTargetSetSize(renderTarget, int(size.width), int(size.height), kSingleView);
-    if (!textures.RenderTargetGetRdTexture(renderTarget)) {
-        textures.Free(renderTarget);
+    Impl &d = *m_Impl;
+    // Godot's Viewport node: the viewport made (its render target with it) and sized; none when its color was refused.
+    const Core::Rid viewportRid = d.viewport.ViewportAllocate();
+    d.viewport.ViewportInitialize(viewportRid);
+    d.viewport.ViewportSetSize(viewportRid, static_cast<int>(size.width), static_cast<int>(size.height),
+                               static_cast<int>(kSingleView));
+    if (!d.textures.RenderTargetGetRdTexture(d.viewport.ViewportGetRenderTarget(viewportRid))) {
+        d.viewport.Free(viewportRid);
         return {};
     }
-    m_Impl->userResources.renderTargets.insert(renderTarget);
-    return RenderTargetId{renderTarget.GetId()};
+    // Active, drawn when Render asks, with the view mode, a camera of its own and the scenario.
+    d.viewport.ViewportSetActive(viewportRid, kViewportActive);
+    d.viewport.ViewportSetUpdateMode(viewportRid, RSE::VIEWPORT_UPDATE_DISABLED);
+    d.viewport.ViewportSetDebugDraw(viewportRid, Impl::DebugDrawOf(d.viewMode));
+    const Core::Rid camera = d.cameras.MakeRid(CameraSpec{});
+    d.viewport.ViewportAttachCamera(viewportRid, camera);
+    d.viewport.ViewportSetScenario(viewportRid, d.scenarioRid);
+    d.userResources.viewports.emplace(viewportRid, camera);
+    return RenderTargetId{viewportRid.GetId()};
 }
 
 TextureId SceneRenderer::GetRenderTargetTexture(RenderTargetId target) const {
-    const Core::Rid renderTarget = Core::Rid::FromUint64(target.value);
-    if (!m_Impl->userResources.renderTargets.contains(renderTarget)) {
+    const Core::Rid viewportRid = Core::Rid::FromUint64(target.value);
+    if (!m_Impl->userResources.viewports.contains(viewportRid)) {
         return {};
     }
-    return m_Impl->ViewportTexture(renderTarget);
+    // viewport_get_texture: the render target's texture (render_target_get_texture), whose view reads the alpha as one
+    // when the target is not transparent.
+    return m_Impl->textures.TextureGetRdTexture(m_Impl->viewport.ViewportGetTexture(viewportRid));
 }
 
 void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
     Impl &d = *m_Impl;
     d.stats = {};
-    const Core::Rid renderTarget = Core::Rid::FromUint64(target.value);
-    if (!d.userResources.renderTargets.contains(renderTarget)) {
+    const Core::Rid viewportRid = Core::Rid::FromUint64(target.value);
+    const auto user = d.userResources.viewports.find(viewportRid);
+    if (user == d.userResources.viewports.end()) {
         return;
     }
     // RendererSceneCull::update: the scene renderer's update (the pipeline requirements), then update_dirty_instances,
@@ -732,83 +827,36 @@ void SceneRenderer::Render(RenderTargetId target, const CameraSpec &camera) {
     // queued materials, the dirty multimeshes).
     d.forward.Update();
     d.utilities.UpdateDirtyResources();
-    const Math::IVec2 targetSize = d.textures.RenderTargetGetSize(renderTarget);
-    const Extent size{std::uint32_t(targetSize.x), std::uint32_t(targetSize.y)};
-    // REN-5: one offset per cell within the camera's reach, worked out in 64 bits from its origin; an instance is
-    // its cell's offset plus its transform inside the cell. Instances in cells out of reach are culled here.
-    d.cellOffsets.Begin(camera.origin, static_cast<double>(camera.zFar) + kCellReachMarginM);
-    std::vector<Detail::SceneCull::Instance> &instances = d.visible;
-    instances.clear();
-    std::uint32_t outOfReach = 0;
-    d.instances.ForEach([&](std::uint64_t, Impl::Instance &instance) {
-        // A mesh the storage no longer owns draws nothing (Godot sets the instance's base to none when it goes).
-        const Core::Rid mesh = Core::Rid::FromUint64(instance.mesh.value);
-        if (!d.meshes.OwnsMesh(mesh)) {
-            d.FreeGeometry(instance);
-            return;
-        }
-        const Math::Vec3 *offset = d.cellOffsets.Offset(instance.cell);
-        if (offset == nullptr) {
-            ++outOfReach;
-            return;
-        }
-        Math::Mat4 transform = instance.transform;
-        transform[3] += Math::Vec4(*offset, 0.0f);
-        d.SyncGeometry(instance, mesh, transform);
-        if (instance.geometry != nullptr) {
-            instances.push_back({instance.geometry, instance.geometryTransformedAabb});
-        }
-    });
-    std::vector<Detail::SceneCull::Light> lights;
-    d.lights.ForEach([&](std::uint64_t, const Impl::Light &light) { lights.push_back({light.spec, light.transform}); });
-    Detail::CulledScene data = Detail::SceneCull::Cull(instances, lights, camera, size, d.environment);
-    d.stats.visibleInstances = data.visibleInstances;
-    d.stats.culledInstances = data.culledInstances + outOfReach;
-    d.stats.cellOffsets = d.cellOffsets.Count();
-    // RendererSceneRenderRD::render_scene: the unshaded and overdraw modes draw with no light.
-    if (d.viewMode == ViewMode::Unshaded || d.viewMode == ViewMode::Overdraw) {
-        data.lights.clear();
-    }
-    if (d.layersVisible[static_cast<std::size_t>(DebugLayer::Shapes)]) {
-        d.debugLayers.AppendInstances(camera, size, data.instances, d.stats);
-    }
-    if (d.layersVisible[static_cast<std::size_t>(DebugLayer::Physics)]) {
-        d.physicsLayer.AppendInstances(camera, size, data.instances, d.stats);
-    }
-    std::shared_ptr<Detail::RenderSceneBuffers> buffers = d.BuffersFor(renderTarget, size);
+    // The viewport's camera sees the scene from camera (a Camera3D's transform and projection).
+    *d.cameras.GetOrNull(user->second) = camera;
+    // RendererViewport::draw_viewports, the viewport drawn once (its update mode) into its render target; no screen.
+    d.viewport.ViewportSetUpdateMode(viewportRid, RSE::VIEWPORT_UPDATE_ONCE);
+    d.viewport.DrawViewports(kDrawNoScreens);
 
-    // RendererSceneCull::render_camera's camera data; the viewport keeps the previous frame's (step 6, part 5): this
-    // frame's until then.
-    Detail::RendererSceneRender::CameraData cameraData;
-    cameraData.SetCamera(data.camTransform, data.camProjection, Detail::IsOrthogonal(data.camProjection),
-                         kCameraVaspect, kNoTaaJitter, kNoTaaFrameCount, kCameraCullMask);
-
-    // The light storage's light instances come with checkpoint 3: the cull's directional lights stand for them during
-    // the frame (D97).
-    d.forward.SetDirectionalLightsStandIn(&data.lights);
-    Detail::RenderingServerTypes::RenderInfo renderInfo;
-    const std::vector<Core::Rid> none;
-    d.forward.RenderScene(buffers, &cameraData, &cameraData, data.instances, none, none, none, none, none, none,
-                          d.environmentRid, Core::Rid(), Core::Rid(), Core::Rid(), Core::Rid(), Core::Rid(),
-                          Core::Rid(), kNoReflectionProbePass, kViewportMeshLodThreshold / float(size.width), nullptr,
-                          0, nullptr, 0, kWindowOutputMaxValue, nullptr, &renderInfo);
-    d.forward.SetDirectionalLightsStandIn(nullptr);
-
-    // The render info Godot counted, as Phase A's stats, and the casters of the shadows drawn.
-    const int *visible = renderInfo.info[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE];
-    d.stats.visible.objects += std::uint32_t(visible[RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME]);
-    d.stats.visible.primitives += std::uint32_t(visible[RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME]);
-    d.stats.visible.drawCalls += std::uint32_t(visible[RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]);
-    const int *shadow = renderInfo.info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW];
-    d.stats.shadow.objects += std::uint32_t(shadow[RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME]);
-    d.stats.shadow.primitives += std::uint32_t(shadow[RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME]);
-    d.stats.shadow.drawCalls += std::uint32_t(shadow[RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]);
-    for (const Detail::RenderLight &light : data.lights) {
-        if (light.shadow) {
-            d.stats.shadowCasters += std::uint32_t(light.shadow->casters.size());
-        }
-    }
+    // The render info Godot counted, as Phase A's stats.
+    const auto info = [&](RSE::ViewportRenderInfoType type, RSE::ViewportRenderInfo kind) {
+        return static_cast<std::uint32_t>(d.viewport.ViewportGetRenderInfo(viewportRid, type, kind));
+    };
+    d.stats.visible.objects = info(RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME);
+    d.stats.visible.primitives =
+        info(RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME);
+    d.stats.visible.drawCalls =
+        info(RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME);
+    d.stats.shadow.objects = info(RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW, RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME);
+    d.stats.shadow.primitives =
+        info(RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW, RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME);
+    d.stats.shadow.drawCalls =
+        info(RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW, RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME);
 }
+
+void SceneRenderer::BeginFrame(double frameStep) {
+    Impl &d = *m_Impl;
+    // RenderingServerDefault::_draw: the rasterizer's begin_frame, then TIMESTAMP_BEGIN.
+    d.compositor->BeginFrame(frameStep);
+    RUNIC_TIMESTAMP_BEGIN(d.utilities);
+}
+
+void SceneRenderer::EndFrame(bool present) { m_Impl->compositor->EndFrame(present); }
 
 // ---- the presenter (REN-5) ------------------------------------------------------------------------
 
@@ -964,15 +1012,25 @@ bool SceneRenderer::IsDebugLayerVisible(DebugLayer layer) const {
 
 void SceneRenderer::SetViewMode(ViewMode mode) {
     m_Impl->viewMode = mode;
-    m_Impl->forward.SetDebugDrawMode(Impl::DebugDrawOf(mode));
+    // Every viewport draws with it (viewport_set_debug_draw); draw_viewports gives it to the scene renderer.
+    for (const auto &[viewportRid, camera] : m_Impl->userResources.viewports) {
+        m_Impl->viewport.ViewportSetDebugDraw(viewportRid, Impl::DebugDrawOf(mode));
+    }
 }
 ViewMode SceneRenderer::GetViewMode() const { return m_Impl->viewMode; }
 
 void SceneRenderer::BlitRenderTargetToScreen(DrawListId list, WindowId screen, RenderTargetId target) {
-    const TextureId texture = GetRenderTargetTexture(target);
-    if (texture) {
-        m_Impl->blit.Blit(list, screen, texture);
+    Impl &d = *m_Impl;
+    const Core::Rid viewportRid = Core::Rid::FromUint64(target.value);
+    if (!d.userResources.viewports.contains(viewportRid)) {
+        return;
     }
+    // draw_viewports' blit of a viewport attached to the whole screen, into the caller's list.
+    Detail::RenderingServerTypes::BlitToScreen blit;
+    blit.renderTarget = d.viewport.ViewportGetRenderTarget(viewportRid);
+    blit.dstRect.position = Math::IVec2(0);
+    blit.dstRect.size = Math::IVec2(d.device.ScreenGetWidth(screen), d.device.ScreenGetHeight(screen));
+    d.compositor->BlitRenderTargetsToScreenList(list, screen, &blit, kOneBlit);
 }
 
 const RenderStats &SceneRenderer::LastRenderStats() const { return m_Impl->stats; }
@@ -1005,13 +1063,15 @@ void SceneRenderer::Free(InstanceId id) { m_Impl->RemoveInstance(id.value); }
 void SceneRenderer::Free(LightId id) { m_Impl->lights.Remove(id.value); }
 
 void SceneRenderer::Free(RenderTargetId id) {
-    const Core::Rid renderTarget = Core::Rid::FromUint64(id.value);
-    if (m_Impl->userResources.renderTargets.erase(renderTarget) == 0) {
+    Impl &d = *m_Impl;
+    const auto user = d.userResources.viewports.find(Core::Rid::FromUint64(id.value));
+    if (user == d.userResources.viewports.end()) {
         return;
     }
-    m_Impl->renderBuffers.erase(renderTarget);
-    m_Impl->blit.Forget(m_Impl->ViewportTexture(renderTarget));
-    m_Impl->textures.Free(renderTarget);
+    // The viewport with its render target and 3D buffers, then its camera.
+    d.viewport.Free(user->first);
+    d.cameras.Free(user->second);
+    d.userResources.viewports.erase(user);
 }
 
 } // namespace Runic::Renderer

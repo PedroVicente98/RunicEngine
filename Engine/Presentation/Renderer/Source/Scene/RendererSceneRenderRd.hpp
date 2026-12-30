@@ -73,6 +73,7 @@ class MeshStorage;
 class RendererCameraAttributes;
 class RenderingDevice;
 class TextureStorage;
+class Utilities;
 
 // GI's render buffer scopes and textures (gi.h's RB_SCOPE_GI, RB_SCOPE_SDFGI, RB_TEX_AMBIENT and RB_TEX_REFLECTION) and
 // the volumetric fog's scope (fog.h's RB_SCOPE_FOG): the scene renderers ask whether a frame's render buffers hold
@@ -96,7 +97,7 @@ class RendererSceneRenderRd : public RendererSceneRender, public RenderingShader
     // Godot's constructor sets the singleton; the storages, the camera attributes and the framebuffer cache it reads
     // through singletons are given here (D58). The rendering method names the environment storage's warnings.
     RendererSceneRenderRd(RenderDevice &device, TextureStorage &textureStorage, MaterialStorage &materialStorage,
-                          MeshStorage &meshStorage, RendererCameraAttributes &cameraAttributes,
+                          MeshStorage &meshStorage, Utilities &utilities, RendererCameraAttributes &cameraAttributes,
                           FramebufferCacheRd &framebufferCache, std::string renderingMethod);
     ~RendererSceneRenderRd() override;
     RendererSceneRenderRd(const RendererSceneRenderRd &) = delete;
@@ -107,6 +108,7 @@ class RendererSceneRenderRd : public RendererSceneRender, public RenderingShader
     TextureStorage &m_TextureStorage;
     MaterialStorage &m_MaterialStorage;
     MeshStorage &m_MeshStorage;
+    Utilities &m_Utilities;                       // RSG::utilities: the render timestamps
     RendererCameraAttributes &m_CameraAttributes; // RSG::camera_attributes
     FramebufferCacheRd &m_FramebufferCache;       // FramebufferCacheRD::get_singleton()
 
