@@ -28,10 +28,11 @@ things wait for that end, with the owner at the computer: `programs.runic_editor
 2. The first line below that is not Done is the next work. **Next step** says exactly where a stopped session was.
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
-**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 6 below, the scene renderer (steps 1 to
-5 are done), part 6, Godot's material resources (`scene/resources/material`). Step 6 goes in six parts (provisional split:
-D120 made four, and D125 splits the scene renderer in three once its files were read; Open items), each read whole,
-built, checked on the three presets and committed on its own, as step 5 was:
+**Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 7 below (steps 1 to 6 are done): the
+checkpoint's reference scenes in Godot 4.8 (texture types and formats, materials, meshes with LODs) and the comparison,
+the parity rows, the issue comment. Step 6, the scene renderer, went in six parts (provisional split: D120 made four,
+and D125 split the scene renderer in three once its files were read; Open items), each read whole, built, checked on the
+three presets and committed on its own, as step 5 was:
 
    1. `scene_shader_forward_clustered` whole, on Godot's pipeline hash map (`pipeline_hash_map_rd`, brought forward
       from checkpoint 7, D121). **Done** (ecbf548): the 50 variants in Godot's four groups, the pipeline key and its
@@ -91,7 +92,12 @@ built, checked on the three presets and committed on its own, as step 5 was:
       timestamps, which part 3 had left out, are in the forward and RD scene renderers (P83); the texture storage's
       default clear color starts as Godot's (P84). The first lit scene is unchanged (99.997% within 8/255).
    6. `scene/resources/material`: Godot's `Material`, `ShaderMaterial` and `BaseMaterial3D` with its shader generation,
-      which slice 18's material editor edits.
+      which slice 18's material editor edits. **Done** (9f81f3e): Godot's material resources whole and the Shader
+      resource they draw with (`scene/resources/shader`, found on the way; the include loader stands for ShaderInclude)
+      (D141), on a `ResourceServer` the facade gives and BaseMaterial3D's shared state, flushed as each frame begins
+      (D142), with Godot's object model on property tables (D143); StandardMaterial3D's 3.x quirk kept (P87); a texture
+      RID checked against the storage before its type is read (P88); the debug layer's materials made by
+      StandardMaterial3D (D144). The shaders, parameters and property lists of 52 configurations equal Godot 4.8's.
 
 What calls a later checkpoint's module comes with that checkpoint, named in place (D97), as in step 5.
 
@@ -177,7 +183,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) in progress in six parts: parts 1 to 4 done (the scene shader whole, on Godot's pipeline hash map; the scene renderer's interface and data, with Godot's environment, camera attributes and compositor storages; the forward renderer's geometry instances, pipelines compiled ahead, render lists and shadow passes; the frame: Godot's RD scene renderer, `_render_scene` and its passes, `update_ubo`, the tonemapper; the compositor and the viewports: the server's frame, the blits, the boot image, `draw_viewports`, the facade on them), part 6 (Godot's material resources) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 6), f089b82 (2 of 6), 11b3941 (3 of 6), 54f5c5b (4 of 6), 6109241 (5 of 6) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) done in six parts (the scene shader whole, on Godot's pipeline hash map; the scene renderer's interface and data, with Godot's environment, camera attributes and compositor storages; the forward renderer's geometry instances, pipelines compiled ahead, render lists and shadow passes; the frame: Godot's RD scene renderer, `_render_scene` and its passes, `update_ubo`, the tonemapper; the compositor and the viewports: the server's frame, the blits, the boot image, `draw_viewports`, the facade on them; Godot's material resources and the Shader resource); step 7 (the reference scenes and the comparison) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 6), f089b82 (2 of 6), 11b3941 (3 of 6), 54f5c5b (4 of 6), 6109241 (5 of 6), 9f81f3e (6 of 6) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -563,6 +569,33 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   `_resize_occlusion_culling_buffer` are declared by Godot and never defined (P85). Godot's `WARN_PRINT_ONCE` statics
   are flags per viewport object. Stand-ins for the buffers or the atlas are the other way (code checkpoints 2 and 3
   would replace); changing costs nothing now, as those checkpoints fill the named places.
+- **Godot's material resources come whole, with the Shader resource (provisional, D141):** `material.h` and `.cpp` whole
+  as `Scene/Material` (Material, ShaderMaterial, BaseMaterial3D, StandardMaterial3D, ORMMaterial3D, PlaceholderMaterial)
+  and the Shader resource ShaderMaterial draws with as `Scene/Shader` (found on the way, given a port map row).
+  ShaderInclude is not a class: the include loader the caller gives resolves an `#include`, the Shader resource keeps
+  the paths its code includes and `DependencyChanged` compiles it again, as a ShaderInclude's changed signal does.
+  `_mark_initialized` (REN-7), texture streaming (checkpoint 6) and the editor's calls (slice 18) are named in place;
+  what Godot keeps while `DISABLE_DEPRECATED` is off is kept; the NOTE line names RunicEngine and its version.
+  BaseMaterial3D alone is the other way (not one to one); changing the NOTE line costs one format string.
+- **The scene resources' server and BaseMaterial3D's shared state (provisional, D142):** the resources are given a
+  `ResourceServer` (the material and texture storages, the utilities, the include loader, the editor hint and the
+  physical light units) instead of Godot's singleton, and BaseMaterial3D's statics are its `Shared`, one per renderer
+  (`init_shaders` and `finish_shaders`); the facade makes both and calls `FlushChanges` as each frame begins (Godot's
+  scene tree calls `flush_changes` when idle). Process-wide statics are the other way (two renderers would share shaders
+  of another device); changing costs the constructors' first argument and the facade's two members.
+- **Godot's object model on property tables (provisional, D143):** `Ref<Material>` and `Ref<Shader>` are
+  `std::shared_ptr`s, a `Ref<Texture2D>` the texture storage's RID; ClassDB's registration is each class's property
+  table, which `Set`, `Get` and `GetPropertyList` read in the order Godot's Object reads its class's, with
+  `VariantCasterAndValidate`'s checks; `emit_changed` and `notify_property_list_changed` are revisions; the meta
+  `_stencil_owned` is a field; an object property is listed and set only by its typed function. A generic Object and
+  ClassDB is the other way (a reflection system the Engine does not have); changing costs the generated tables and the
+  three functions that read them.
+- **The debug layer's materials are StandardMaterial3Ds (provisional, D144):** made as
+  `EditorNode3DGizmoPlugin::create_material` makes a gizmo's (unshaded, alpha blending, both faces, no fog, the sRGB
+  vertex color as albedo), the text's with the font as its albedo texture; the layer keeps REN-4's priorities (0 and 1)
+  and its overlay's alpha blending without the depth test, where Godot's selected on-top gizmo is opaque at the highest
+  priority. The hand-copied shader code is gone (P89). Keeping it is the other way (two copies of the generator's
+  output); changing costs the layer's `MakeGizmoMaterial`.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
@@ -580,6 +613,7 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 | The first lit scene through Godot's render lists (REN-6 checkpoint 1, step 6, part 3) | 99.997% within 8/255 (Phase A's passes) | 99.997% within 8/255, largest difference 100/255; the Renderer's debug tests 256 s for 253 tests | the reference | NVIDIA, 29 December 2026 |
 | The first lit scene on Godot's frame (REN-6 checkpoint 1, step 6, part 4) | 99.997% within 8/255 (Godot's lists, Phase A's frame) | 99.997% within 8/255, largest difference 100/255; the Renderer's debug tests 304 s for 266 tests | the reference | NVIDIA, 30 December 2026 |
 | The first lit scene through Godot's viewport (REN-6 checkpoint 1, step 6, part 5) | 99.997% within 8/255 (the facade standing for the viewport) | 99.997% within 8/255, largest difference 100/255; the Renderer's debug tests 313 s for 284 tests | the reference | NVIDIA, 30 December 2026 |
+| Godot's material resources against Godot 4.8 (REN-6 checkpoint 1, step 6, part 6) | the debug layer's two hand-copied shaders | 52 of 52 configurations: the shader (the NOTE line aside), every parameter's value, the property list and the next pass equal, each shader compiled by the scene shader; the ShaderMaterial's 16 properties, values and revert values equal; the Renderer's debug tests 316 s for 294 tests | the reference | NVIDIA, 30 December 2026 |
 | Culling, 10,000 and 50,000 instances | | | | |
 
 ## Hours
