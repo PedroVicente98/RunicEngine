@@ -29,7 +29,7 @@ things wait for that end, with the owner at the computer: `programs.runic_editor
 3. RunicDocs › Godot port map lists the Godot files of each line; the Godot parity table, the techniques.
 
 **Next step:** REN-6 checkpoint 1 (slice 14b), device, shaders and storage, step 6 below, the scene renderer (steps 1 to
-5 are done), part 5, the compositor and the viewport. Step 6 goes in six parts (provisional split:
+5 are done), part 6, Godot's material resources (`scene/resources/material`). Step 6 goes in six parts (provisional split:
 D120 made four, and D125 splits the scene renderer in three once its files were read; Open items), each read whole,
 built, checked on the three presets and committed on its own, as step 5 was:
 
@@ -81,7 +81,15 @@ built, checked on the three presets and committed on its own, as step 5 was:
       (D135); the cull's directional lights and their shadows stand for the light storage until checkpoint 3, and the
       mesh storage reads the compositor storage's motion vector count. The first lit scene is unchanged (99.997%
       within 8/255).
-   5. `renderer_compositor` and `renderer_compositor_rd`, `renderer_viewport`.
+   5. `renderer_compositor` and `renderer_compositor_rd`, `renderer_viewport`. **Done** (6109241): Godot's compositor (the
+      caches, storages, utilities, scene shader and forward renderer it makes and owns; the blit's shaders, quad and
+      sampler; the frame's clock; `blit_render_targets_to_screen`; the boot image; `finalize`) and Godot's viewports
+      whole but for what waits (the canvases with REN-7, the occlusion culling's buffers with checkpoint 2, the shadow
+      atlas with checkpoint 3; XR and the Compatibility renderer excluded), `draw_viewports` reaching the scene cull
+      through the calls the server gives (D136); the facade on them: a render target is a viewport with its camera,
+      `BeginFrame` and `EndFrame` are the server's frame, Phase A's ScreenBlit is gone (D137 to D140). Godot's render
+      timestamps, which part 3 had left out, are in the forward and RD scene renderers (P83); the texture storage's
+      default clear color starts as Godot's (P84). The first lit scene is unchanged (99.997% within 8/255).
    6. `scene/resources/material`: Godot's `Material`, `ShaderMaterial` and `BaseMaterial3D` with its shader generation,
       which slice 18's material editor edits.
 
@@ -169,7 +177,7 @@ work). Commits are the contract's and the code's.
 |  | IMP-3 | Done | a59682d |
 | | Slice check: seven presets, runnable result, note | Done | d48dd71 |
 | 14b · The Godot port | IMP-4 | Done | 011df2a |
-|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) in progress in six parts: parts 1 to 4 done (the scene shader whole, on Godot's pipeline hash map; the scene renderer's interface and data, with Godot's environment, camera attributes and compositor storages; the forward renderer's geometry instances, pipelines compiled ahead, render lists and shadow passes; the frame: Godot's RD scene renderer, `_render_scene` and its passes, `update_ubo`, the tonemapper), part 5 (the compositor and the viewport) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 6), f089b82 (2 of 6), 11b3941 (3 of 6), 54f5c5b (4 of 6) |
+|  | REN-6 checkpoint 1 · Device, shaders and storage | In progress: steps 1 to 4 done (the device's common types; the driver interface and the Vulkan driver whole, ray tracing included; the device and the graph whole, Godot's public API, the callers on it; the shader side: Godot's CryptoCore in Core on Mbed TLS 4.1.2, ShaderRD whole, the shading language's editor side in development builds); step 5 (storage) done in seven parts (the foundations; Godot's Image in Core and its decompressors; the texture storage's textures; its render targets; the material storage; the mesh storage, the surface packing and the utilities; the render scene buffers and data); step 6 (the scene renderer) in progress in six parts: parts 1 to 4 done (the scene shader whole, on Godot's pipeline hash map; the scene renderer's interface and data, with Godot's environment, camera attributes and compositor storages; the forward renderer's geometry instances, pipelines compiled ahead, render lists and shadow passes; the frame: Godot's RD scene renderer, `_render_scene` and its passes, `update_ubo`, the tonemapper; the compositor and the viewports: the server's frame, the blits, the boot image, `draw_viewports`, the facade on them), part 6 (Godot's material resources) next | step 1: c77dc3e; step 2: 0d57f3b; step 3: 3e7d3e9; step 4: 61ced99, f653f78, e7b4661; step 5: 193e632 (1 of 7), 02e97d5 (2 of 7), 03e0a72 (3 of 7), 1e21e81 (4 of 7), c40efbe (5 of 7), 434a668 (6 of 7), f7ea4fc (7 of 7); step 6: ecbf548 (1 of 6), f089b82 (2 of 6), 11b3941 (3 of 6), 54f5c5b (4 of 6), 6109241 (5 of 6) |
 |  | REN-6 checkpoint 2 · Scene culling | Not started | |
 |  | REN-6 checkpoint 3 · Clusters, lights and shadows | Not started | |
 |  | REN-6 checkpoint 4 · Sky, fog and GI | Not started | |
@@ -515,7 +523,46 @@ Decisions the run takes alone are **provisional**: each says the alternative and
   Godot, the opaque pass clears the alpha to 0 behind the scene, so the first lit scene's test reads the image as
   Godot's capture does (RGB8 for a target that is not transparent). The buffers kept in the forward renderer (Phase
   A's place) are the other way, not Godot's; changing costs moving them back, and part 5 moves them into the viewport
-  anyway.
+  anyway. **Replaced in part 5** by Godot's viewports and D136 to D140.
+- **The viewports reach the scene cull through calls the server gives (provisional, D136):** Godot's `RendererViewport`
+  calls `RSG::scene` (the RenderingMethod, `RendererSceneCull`: is a camera, is a scenario, the scenario's environment
+  and visibility mask, `render_empty_scene`, `render_camera`). Runic has no singletons (D58): the viewports hold
+  `RenderingMethodCalls` the server sets, and a call not given is the cull's "nothing there". Until the scene cull
+  comes (checkpoint 2) the facade gives them: a camera per viewport, one scenario holding the facade's environment, and
+  `render_camera` with Phase A's cull and Godot's camera data (no TAA jitter: the facade's viewports have no TAA). An
+  interface class with a stand-in cull behind it is the other way (a second cull to replace); changing costs the
+  viewports' six calls.
+- **Godot's compositor makes and owns the storages and the scene renderer (provisional, D137):** as
+  `RendererCompositorRD`'s constructor does: the caches, the storages, the utilities, the texture blit shader, the
+  scene shader and the forward renderer; the camera attributes stay the server's (the facade's), as Godot's
+  `RSG::camera_attributes`. `Create` and `Initialize` report what the device refused (Godot prints it and goes on), and
+  the shader cache's folder is the device spec's `shaderCachePath` (Godot's `user://` cache; empty: none). GL's
+  `create`, `make_current` and `is_viable` are the Compatibility renderer's (excluded). The facade making the storages
+  itself, as before, is the other way (not Godot's ownership); changing costs the facade's `Create`.
+- **Godot's blit replaces Phase A's ScreenBlit (provisional, D138):** `blit_render_targets_to_screen` whole (the lens
+  distortion, the screen's rotation, sRGB and debanding, the HDR reference multiplier and output range), sampling
+  `render_target_get_rd_texture` as Godot's does. `BlitRenderTargetsToScreenList` is Runic's: the same blits into a
+  list the caller opened and ends, so the debug overlay and the editor draw after them, as `BlitRenderTargetToScreen`
+  offers. ScreenBlit's `Forget` goes: Godot drops a target's uniform set through the dependency cascade. An overlay in
+  a second list is the other way (a second render pass per frame); changing costs the list variant.
+- **The facade is the rendering server's front (provisional, D139):** `SceneRenderer::Create` makes the server's parts
+  in `_init`'s order and sets Main's default clear color (0.3 grey); a render target is a viewport (its RID the
+  target's id) with its camera, drawn once by `Render` (`VIEWPORT_UPDATE_ONCE`, then `draw_viewports` without a
+  swap), so a target of a pixel is not drawn, as in Godot; `BeginFrame` and `EndFrame` are `_draw`'s `begin_frame`
+  (with the timestamps' frame begin) and `end_frame`: RunicClient calls both, the RunicEditor `BeginFrame` (EditorUI
+  swaps). The facade frees its viewports, then the viewports, then the compositor (Godot finalizes the compositor
+  first; Runic's viewports free their render targets in the texture storage the compositor owns). The programs keeping
+  the device's `SwapBuffers` is the other way (no frame clock for the scene renderer); changing costs the two programs'
+  calls.
+- **What the viewports wait for (provisional, D140):** the occlusion culling's buffers (checkpoint 2; Godot's base
+  occlusion cull keeps none, so the settings are kept and the sizing is named in place in `_draw_3d`), the shadow atlas
+  (checkpoint 3; its size is kept), the canvases with their 2D lights, SDF and layers (REN-7; until then Godot's path
+  without a canvas, which marks the SDF off). `viewport_set_use_xr` and the canvas calls are left out, as are
+  `viewport_set_positional_shadow_atlas_quadrant_subdivision` and `viewport_set_occlusion_culling_build_quality`, whose
+  whole bodies are the light storage's and the occlusion culling's (D131); `viewport_set_vflip` and
+  `_resize_occlusion_culling_buffer` are declared by Godot and never defined (P85). Godot's `WARN_PRINT_ONCE` statics
+  are flags per viewport object. Stand-ins for the buffers or the atlas are the other way (code checkpoints 2 and 3
+  would replace); changing costs nothing now, as those checkpoints fill the named places.
 - Phase A's own open items stay in [phase-a/README.md](../phase-a/README.md).
 
 ## Measurements
@@ -532,6 +579,7 @@ Decisions the run takes alone are **provisional**: each says the alternative and
 | A scene shader's start, debug build (REN-6 checkpoint 1, step 6, part 1) | 0.8 s: Phase A's two variants per material, two materials | 3.2 s: Godot's eight base variants per material, three materials, on one thread (D124); the Renderer's debug tests 232 s for 227 tests (73 s for 215) | the base group compiled on its worker thread pool | NVIDIA, 29 December 2026 |
 | The first lit scene through Godot's render lists (REN-6 checkpoint 1, step 6, part 3) | 99.997% within 8/255 (Phase A's passes) | 99.997% within 8/255, largest difference 100/255; the Renderer's debug tests 256 s for 253 tests | the reference | NVIDIA, 29 December 2026 |
 | The first lit scene on Godot's frame (REN-6 checkpoint 1, step 6, part 4) | 99.997% within 8/255 (Godot's lists, Phase A's frame) | 99.997% within 8/255, largest difference 100/255; the Renderer's debug tests 304 s for 266 tests | the reference | NVIDIA, 30 December 2026 |
+| The first lit scene through Godot's viewport (REN-6 checkpoint 1, step 6, part 5) | 99.997% within 8/255 (the facade standing for the viewport) | 99.997% within 8/255, largest difference 100/255; the Renderer's debug tests 313 s for 284 tests | the reference | NVIDIA, 30 December 2026 |
 | Culling, 10,000 and 50,000 instances | | | | |
 
 ## Hours
